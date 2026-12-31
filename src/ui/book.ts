@@ -308,9 +308,9 @@ export class Book {
     const level = el('div', 'level');
     const bar = el('div', 'bar');
     const fill = el('i');
-    fill.style.width = `${Math.min(1, this.world.xp / GROWTH.xp(this.world.level)) * 100}%`;
+    fill.style.width = `${Math.min(1, p.xp / GROWTH.xp(p.level)) * 100}%`;
     bar.append(fill);
-    level.append(el('span', '', BOOK.level(this.world.level)), bar);
+    level.append(el('span', '', BOOK.level(p.level)), bar);
     head.append(el('strong', '', TEXT.player[p.id]), level, tabs);
     return head;
   }
@@ -369,7 +369,7 @@ export class Book {
 
   /** How much more damage everything does, without the weapon's own numbers. */
   private power(p: Player) {
-    return weaponPower(this.world.held(p)) * (1 + this.world.bonus.power + p.build.power / 100 + GROWTH.power * grown(this.world.level));
+    return this.world.edge(p) * (1 + this.world.bonus.power + p.build.power / 100 + GROWTH.power * grown(this.world.might(p)));
   }
 
   private totals(p: Player): HTMLElement {
@@ -551,7 +551,7 @@ export class Book {
       line.append(name);
       ULTS[kind].forEach((u, n) => {
         const at = row * 2 + n;
-        const shut = n === 1 && this.world.level < ULT.second;
+        const shut = n === 1 && p.level < ULT.second;
         const box = el('div', 'choice2');
         if ((p.hero.ults[kind] ?? 0) === n) box.classList.add('on');
         if (shut) box.classList.add('shut');
@@ -568,7 +568,7 @@ export class Book {
     const box = el('div', 'detail');
     const title = el('h3', '', u.name);
     const on = (p.hero.ults[kind] ?? 0) === n;
-    title.append(el('small', '', `${WEAPONS[kind].name}　${on ? BOOK.ultNow : n && this.world.level < ULT.second ? BOOK.ultLocked(ULT.second) : ''}`));
+    title.append(el('small', '', `${WEAPONS[kind].name}　${on ? BOOK.ultNow : n && p.level < ULT.second ? BOOK.ultLocked(ULT.second) : ''}`));
     const top = el('div', 'ulttop');
     const words = el('div');
     words.append(title, el('p', '', u.text));
@@ -619,7 +619,7 @@ export class Book {
     const mine = Object.entries(build.sets) as [SetId, number][];
     if (mine.length) for (const [id, n] of mine) sets.append(this.set(id, n));
     else sets.append(el('p', 'about', BOOK.noSets));
-    return [stats, el('p', 'about', BOOK.growth(w.level, GROWTH.soft)), el('h4', '', BOOK.effects), perks, el('h4', '', BOOK.sets), sets];
+    return [stats, el('p', 'about', w.might(p) === p.level ? BOOK.growth(p.level, GROWTH.soft) : BOOK.visiting(p.level, w.might(p))), el('h4', '', BOOK.effects), perks, el('h4', '', BOOK.sets), sets];
   }
 
   private footer(p: Player, h: Half): HTMLElement {

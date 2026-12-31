@@ -5,10 +5,10 @@ import { KEYS } from './input/keys';
 import { holdStill, isTouch } from './input/touch';
 import { cleanCode, Room } from './net/room';
 import { GameScene } from './render/scene';
-import { OpenWorld } from './sim/openworld';
+import { cameHome, OpenWorld, type Save } from './sim/openworld';
 import { carryOut, type Give } from './sim/orders';
 import { World } from './sim/world';
-import { loadGame, storeGame, wipeGame } from './save';
+import { choose, chosen, loadGame, storeGame, wipeGame } from './save';
 import { Book } from './ui/book';
 import { idleCommand, type Command } from './sim/types';
 import { Hud } from './ui/hud';
@@ -37,23 +37,34 @@ const give: Give = (id, name, args, then) => {
   then?.(result as never);
 };
 
+/** Which room this tab was a guest in. After reloading the page it goes straight back. */
+const VISIT = 'twinroot-visit';
+
 const room = open && new Room(open, {
   changed: () => {
     menu.refresh('online');
     hud.refresh();
     // The friend's world cannot be kept, so a guest who is turned away goes back to their own journey.
-    if (room!.state === 'off' && room!.me === 1 && !saving) setTimeout(leaveRoom, 2500);
+    if (room!.state === 'off' && room!.me === 1 && visiting) setTimeout(leaveRoom, 2500);
+  },
+  hero: () => {
+    if (!visiting) own = open.save();
+    return open.character(visiting ? 1 : 0);
   },
   started: () => {
-    // The guest plays in the host's world. Their own journey stays as it was.
-    if (room!.me === 1) saving = false;
+    // The guest plays in the host's world. Only the hero they brought along is kept, in their own journey.
+    if (room!.me === 1) { visiting = true; sessionStorage.setItem(VISIT, room!.code); }
     input.settle(room!.me, fingers ? 'touch' : 'kbm');
     scene.focus = book.only = hud.only = room!.me;
     if (minimap) minimap.only = room!.me;
     book.hide();
     minimap?.hide();
     menu.hide();
+    const { level } = open.players[room!.me];
+    const might = open.might(open.players[room!.me]);
     hud.say(NET.came, NET.cameAbout);
+    // Told once the land has been introduced.
+    if (level !== might) setTimeout(() => { if (room!.playing) hud.say(NET.near(level, might), NET.nearAbout); }, 7500);
     keep();
   },
   parted: () => {
@@ -62,7 +73,7 @@ const room = open && new Room(open, {
     scene.focus = book.only = hud.only = null;
     if (minimap) minimap.only = null;
     book.hide();
-    open.leave(1);
+    open.farewell();
     hud.say(NET.gone, NET.goneAbout);
     keep();
   },
@@ -70,6 +81,9 @@ const room = open && new Room(open, {
 const minimap = open && new Minimap(hudRoot, open, give, () => { input.clear(); keep(); });
 let saveIn = 0;
 let saving = true;
+/** True once this device has gone over to a friend's world, and the journey that was left behind. */
+let visiting = false;
+let own: Save | null = null;
 
 const hud = new Hud(hudRoot, {
   newCycle,
@@ -77,6 +91,7 @@ const hud = new Hud(hudRoot, {
   controls: () => menu.show('controls'),
   help: () => menu.show('help'),
   online: () => menu.show('online'),
+  pick,
   start: () => { wide(); input.touch(); input.confirm(); },
 });
 
@@ -88,6 +103,19 @@ function wide() {
   if (!fingers || document.fullscreenElement) return;
   void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape')).catch(() => { /* Not every phone allows it. */ });
   void navigator.wakeLock?.request('screen').catch(() => { /* The screen may go dark then. */ });
+}
+
+/** Goes on with another of the three characters. */
+function pick(n: number) {
+  if (!open || visiting || room?.step || n === chosen()) return;
+  keep();
+  choose(n);
+  book.hide();
+  minimap?.hide();
+  open.become(loadGame(), Date.now());
+  input.slots.forEach((d, i) => { if (d) open.join(i as 0 | 1); });
+  hud.restart();
+  menu.refresh('online');
 }
 
 function newCycle() {
@@ -117,6 +145,7 @@ const menu = new Menu(hudRoot, world, input, KEYS, {
   joinRoom: (code) => { wide(); keep(); void room!.join(code); },
   openRoom: () => { wide(); void room!.open(); },
   leaveRoom,
+  pick,
   give: (name, args) => give(me(), name, args),
   leave: (slot) => { leave(slot); resume(); },
   switchMode: () => {
@@ -147,17 +176,19 @@ const touch = new Touch(hudRoot, [
 if (fingers) holdStill([surface, ...hudRoot.querySelectorAll<HTMLElement>('.touch .zone, .tk')]);
 
 function leaveRoom() {
-  const guest = room!.me === 1 && (room!.step || !saving);
+  const guest = room!.me === 1 && visiting;
   const partner = room!.playing && room!.me === 0;
+  keep();
   room!.close();
   if (guest) {
+    sessionStorage.removeItem(VISIT);
     // Back to their own journey.
     const u = new URL(location.href);
     u.searchParams.delete('room');
     setTimeout(() => location.replace(u.href), 350);
     return;
   }
-  if (partner) { input.settle(null, fingers ? 'touch' : 'kbm'); scene.focus = book.only = hud.only = null; if (minimap) minimap.only = null; open!.leave(1); }
+  if (partner) { input.settle(null, fingers ? 'touch' : 'kbm'); scene.focus = book.only = hud.only = null; if (minimap) minimap.only = null; open!.farewell(); keep(); }
   menu.refresh('online');
 }
 
@@ -178,7 +209,9 @@ function resume() {
 const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch']);
 
 function keep() {
-  if (open && saving) storeGame(open.save());
+  if (!open || !saving) return;
+  if (!visiting) storeGame(open.save());
+  else if (own && open.players[1].visitor) storeGame(own = cameHome(own, open.character(1)));
 }
 
 addEventListener('keydown', () => sound.unlock());
@@ -272,7 +305,11 @@ game.scene.add('game', scene, true, {
 
 // A link from a friend leads straight into their room.
 const invited = cleanCode(new URLSearchParams(location.search).get('room') ?? '');
-if (room && invited) { menu.show('online'); void room.join(invited); }
+if (room && invited) {
+  menu.show('online');
+  if (sessionStorage.getItem(VISIT) === invited) void room.join(invited);
+  else { room.code = invited; menu.refresh('online'); }
+}
 
 // Lets browser checks look inside the running game. Removed from release builds.
 if (import.meta.env.DEV) Object.assign(window, { __game: { world, input, open, game, scene, minimap, book, menu, hud, KEYS, room, give, touch } });

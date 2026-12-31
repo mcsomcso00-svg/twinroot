@@ -28,7 +28,8 @@ export const TEXT = {
   toCamp: '回到神龕',
   toArena: '挑戰房間',
   toLand: '回到大世界',
-  newGame: '刪除進度，重新開始',
+  newGame: '刪除這個角色，重新開始',
+  hero: (n: number) => `角色${'一二三'[n]}`, heroNew: '新角色',
   newGameSure: '確定刪除？再按一次',
   steps: (way: string, steps: number) => (steps > 0 ? `${way} ${steps} 步` : '就在旁邊'),
   acts: {
@@ -231,6 +232,7 @@ export const BOOK = {
   effects: '特殊效果', noEffects: '還沒有。傳說裝備、遺物和技能樹會帶來特殊效果。',
   sets: '套裝', noSets: '稀有以上的防具有機會屬於一種套裝，穿兩件和四件各有加成。',
   setLine: (name: string, n: number) => `${name}　${n} 件`, two: '兩件', four: '四件',
+  visiting: (level: number, might: number) => `你是 ${level} 級，在朋友的世界裡用約 ${might} 級的實力作戰。回到自己的世界就恢復。`,
   growth: (level: number, soft: number) => (level < soft ? `沒有等級上限。${soft} 級以前每級完整成長，之後每級成長四成。` : `已過 ${soft} 級，之後每級成長四成，永遠不會停。`),
 };
 
@@ -252,15 +254,15 @@ export const TOUCH = {
 };
 
 export const NET = {
-  title: '連線雙人', about: '兩個人各用自己的電腦或手機，打開同一個網址就能一起玩。',
-  open: '開房間', openAbout: '用你的進度玩。把房間號或連結傳給朋友。',
-  join: '加入房間', joinAbout: '輸入朋友的房間號。這次用朋友的進度玩，你自己的進度不會變。',
+  title: '連線雙人', about: '兩個人各用自己的電腦或手機，打開同一個網址就能一起玩。', who: '先選要用的角色',
+  open: '開房間', openAbout: '在這個角色的世界裡玩。把房間號或連結傳給朋友。',
+  join: '加入房間', joinAbout: '帶這個角色去朋友的世界。得到的經驗和裝備會存回你這裡，地圖進度留在朋友那邊。',
   code: '房間號', opening: '正在開房間…', waiting: '等朋友加入。等的時候可以先自己玩。',
   joining: '正在連線…', retry: '還沒找到房間，繼續嘗試中。請確認房間號，並請房主把遊戲留在畫面上。',
   playing: (ms: number) => `連線中，延遲約 ${ms} 毫秒`, broken: '連線斷了，正在重新連線…',
-  copy: '複製連結', share: '分享連結', copied: '已複製', leave: '離開房間', cancel: '取消', first: '開始', guestLeave: '離開房間，回到自己的進度',
+  copy: '複製連結', share: '分享連結', copied: '已複製', leave: '離開房間', cancel: '取消', first: '開始', guestLeave: '離開房間，帶著收穫回自己的世界',
   problems: { missing: '找不到這個房間，請檢查房間號', full: '這個房間已經有兩個人了', version: '兩邊的遊戲版本不同，請兩邊都重新整理網頁', network: '連不上配對服務，請檢查網路後再試' },
-  came: '兩個人到齊了', cameAbout: '從最近的神龕一起出發', gone: '朋友離線了', goneAbout: '你可以繼續玩，朋友用同一個房間號就能回來', wait: '等待朋友的訊號…', mate: '朋友',
+  came: '兩個人到齊了', cameAbout: '從最近的神龕一起出發', near: (level: number, might: number) => `實力調到約 ${might} 級（你是 ${level} 級）`, nearAbout: '經驗和裝備照你自己的等級拿，會存回你的角色', gone: '朋友離線了', goneAbout: '你可以繼續玩，朋友用同一個房間號就能回來', wait: '等待朋友的訊號…', mate: '朋友',
   privacy: '配對使用公共的 PeerJS 服務。連線時，對方的裝置會看到你的網路位址，請只和認識的人玩。',
 };
 
@@ -282,7 +284,9 @@ export const MENU = {
 export const HELP: { name: string; lines: string[] }[] = [
   { name: '連線・手機', lines: [
     '連線雙人：一人「開房間」，把連結或房間號傳給朋友，朋友打開就能加入。',
-    '用的是房主的進度，朋友操作玩家二。朋友自己的進度不會變。',
+    '每人有三個角色，各有自己的等級、裝備和世界。開房間或加入前可以選要用哪一個。',
+    '地圖和 Boss 進度跟房主的世界。朋友帶自己的角色來，經驗和裝備會存回自己的裝置。',
+    '等級差很多也能一起玩：朋友的實力會調到接近房主，掉的裝備仍照自己的等級。',
     '連線時，打開背包、地圖和選單不會暫停，先找安全的地方。',
     '斷線了不用擔心：房主可以繼續玩，朋友會自動重新連上。',
     '手機：左半邊是搖桿，手指放哪裡就在哪裡。按住攻擊會一直打，往旁邊拖可以瞄準。',

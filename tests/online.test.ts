@@ -63,6 +63,25 @@ describe('playing on two devices', () => {
     expect(worlds.every((w) => w.players.every((p) => p.active))).toBe(true);
   });
 
+  it.each([4, 60])('keeps both the same with a guest of level %i, also after starting over', { timeout: 60000 }, (level) => {
+    const { sides, worlds, run, apart } = pair(2);
+    const own = worlds[1].character(0);
+    sides[0].start(JSON.parse(JSON.stringify({ ...own, level, xp: 3 })) as typeof own);
+    run(25, (me) => botCommand(worlds[me], me, 0.4));
+    expect(apart).toEqual([0, 0]);
+    expect(worlds.map((w) => w.players[1].visitor)).toEqual([true, true]);
+    expect(worlds[1].players[1].level).toBeGreaterThanOrEqual(level);
+    const before = worlds[0].character(1);
+    const had = [before.level, before.xp, before.hero.bag.length];
+    sides[0].start();
+    run(0.5, () => idleCommand());
+    const after = worlds[1].character(1);
+    expect([after.level, after.xp, after.hero.bag.length]).toEqual(had);
+    // The host's own second player is still there.
+    expect(worlds[0].save().heroes[1].gear.main.id).toBeDefined();
+    expect(worlds[0].save().level).toBe(worlds[0].level);
+  });
+
   it('carries out orders on both sides and answers the one who gave them', () => {
     const { sides, worlds, run } = pair();
     sides[0].start();

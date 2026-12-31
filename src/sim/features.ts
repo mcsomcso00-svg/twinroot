@@ -113,13 +113,13 @@ export function useFeature(w: OpenWorld, p: Player, i: number) {
       break;
     case 'smith': {
       const item = w.held(p);
-      const need = smithPrice(w.level);
-      if (item.level >= w.level) { say('這把武器現在很好，不用重鑄'); break; }
+      const need = smithPrice(p.level);
+      if (item.level >= p.level) { say('這把武器現在很好，不用重鑄'); break; }
       if (p.hero.essence < need) { say(`重鑄要 ${need} 點精華`); break; }
       p.hero.essence -= need;
-      item.level = w.level;
+      item.level = p.level;
       w.refresh(p);
-      say(`武器重鑄到等級 ${w.level}`);
+      say(`武器重鑄到等級 ${p.level}`);
       break;
     }
   }
@@ -144,9 +144,9 @@ export function stepFeatures(w: OpenWorld, here: Player[]) {
       const p = up.find((q) => dist(q, f) < 22);
       if (!p) return;
       w.found.add(i);
-      w.sparks++;
+      for (const q of w.players) q.sparks++;
       const left = SPARKS - (w.sparks % SPARKS);
-      w.events.push({ type: 'feature', kind: 'spark', x: f.x, y: f.y, player: p.id, text: left === SPARKS ? '星露集滿了，兩人各得一個技能點' : `星露：再 ${left} 顆就有技能點` });
+      w.events.push({ type: 'feature', kind: 'spark', x: f.x, y: f.y, player: p.id, text: left === SPARKS ? '星露集滿了，得到一個技能點' : `星露：再 ${left} 顆就有技能點` });
     }
   });
   for (const ring of Object.values(w.around.bells)) for (const k of [0, 1]) ring[k] = Math.max(0, ring[k] - STEP);

@@ -1,9 +1,10 @@
 // Two devices, one world. Both calculate everything themselves from the same start, and only send each other
 // what their player presses. A press takes effect a few steps later, at the same step on both sides.
 import { STEP } from '../data/tuning';
+import { readCharacter } from '../sim/gear';
 import { OpenWorld, readSave } from '../sim/openworld';
 import { carryOut, type Give } from '../sim/orders';
-import { idleCommand, type Command } from '../sim/types';
+import { idleCommand, type Character, type Command } from '../sim/types';
 
 const FLAGS = ['attack', 'interact', 'dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 'skill2', 'skill3', 'ult', 'lock'] as const;
 /** A command in as few characters as possible: walking in 64ths, aim in thousandths, one bit for each button. */
@@ -29,7 +30,7 @@ export function unpack(raw: unknown): Command {
 
 type SentOrder = [string, unknown[]];
 export type Message =
-  | { k: 'start'; e: number; seed: number; save: string }
+  | { k: 'start'; e: number; seed: number; save: string; guest: string }
   | { k: 'c'; e: number; t: number; c: Packed[]; o?: SentOrder[] }
   | { k: 'h'; e: number; t: number; h: number }
   | { k: 'ping' | 'pong'; at: number };
@@ -43,16 +44,16 @@ export function fingerprint(w: OpenWorld): number {
   let h = 17;
   const add = (v: number) => { h = (Math.imul(h, 31) + (Math.round(v * 1024) | 0)) | 0; };
   add(w.landIndex); add(w.level); add(w.xp); add(w.enemies.length); add(w.shots.length); add(w.time);
-  for (const p of w.players) { add(p.x); add(p.y); add(p.hp); add(p.mana); add(p.rage); add(p.hero.bag.length); add(p.hero.essence); }
+  for (const p of w.players) { add(p.x); add(p.y); add(p.hp); add(p.mana); add(p.rage); add(p.hero.bag.length); add(p.hero.essence); add(p.level); add(p.xp); }
   for (const e of w.enemies) { add(e.x); add(e.y); add(e.hp); }
   return h;
 }
 
 /** Puts the world into the state both devices start from. The object stays the same, so everything that shows it keeps working. */
-export function settle(w: OpenWorld, epoch: number, seed: number, save: string) {
-  Object.assign(w, new OpenWorld(seed, readSave(JSON.parse(save))));
-  // Numbers from before never come back, so no picture is mistaken for a new thing.
-  (w as unknown as { nextId: number }).nextId = epoch * 100000 + 1;
+export function settle(w: OpenWorld, epoch: number, seed: number, save: string, guest: string) {
+  w.become(readSave(JSON.parse(save)), seed, epoch * 100000 + 1);
+  const friend = readCharacter(JSON.parse(guest));
+  if (friend) w.welcome(friend);
   w.join(0);
   w.join(1);
   const go = { ...idleCommand(), confirm: true };
@@ -91,16 +92,17 @@ export class Lockstep {
   private now() { return this.hooks.now?.() ?? performance.now(); }
   get mate(): 0 | 1 { return this.me ? 0 : 1; }
 
-  /** The host decides what both start from, at the beginning and whenever the worlds have drifted apart. */
-  start() {
+  /** The host decides what both start from, at the beginning and whenever the worlds have drifted apart. The guest brings a hero. */
+  start(friend: Character | null = this.world.players[1].visitor ? this.world.character(1) : null) {
     const save = JSON.stringify(this.world.save());
     const seed = this.hooks.seed?.() ?? Math.floor(Math.random() * 1e9);
-    this.begin(this.epoch + 1, seed, save);
-    this.send({ k: 'start', e: this.epoch, seed, save });
+    const guest = JSON.stringify(friend);
+    this.begin(this.epoch + 1, seed, save, guest);
+    this.send({ k: 'start', e: this.epoch, seed, save, guest });
   }
 
-  private begin(epoch: number, seed: number, save: string) {
-    settle(this.world, epoch, seed, save);
+  private begin(epoch: number, seed: number, save: string, guest: string) {
+    settle(this.world, epoch, seed, save, guest);
     this.epoch = epoch;
     this.tick = this.clock = this.waited = 0;
     this.cmds = [new Map(), new Map()];
@@ -128,7 +130,7 @@ export class Lockstep {
     }
     if (m.k === 'start') {
       // Only the host says where to start.
-      if (this.me === 1 && m.e > this.epoch && readSave(JSON.parse(m.save))) this.begin(m.e, m.seed, m.save);
+      if (this.me === 1 && m.e > this.epoch && readSave(JSON.parse(m.save))) this.begin(m.e, m.seed, m.save, m.guest);
       return;
     }
     if (!this.running || (m.k !== 'c' && m.k !== 'h') || m.e !== this.epoch) return;

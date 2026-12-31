@@ -154,6 +154,8 @@ export const GROWTH = {
   /** Rises steeply through the first playthrough, then evenly, so that the third one ends near level 100. */
   xp: (level: number) => { const l = Math.min(level, 36); return Math.round(34 + l * 34 + l * l * 1.6 + (level - l) * 50); },
 };
+/** A friend's hero fights at most this far below or above the level of the host. */
+export const VISIT = { below: 2, above: 2 };
 export const grown = (level: number) => Math.min(level, GROWTH.soft) - 1 + Math.max(0, level - GROWTH.soft) * GROWTH.after;
 /** Enemies more than `free` levels below the players give less experience, down to a tenth. */
 export const LAGGING = { free: 5, each: 0.12, least: 0.1 };

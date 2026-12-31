@@ -9,14 +9,14 @@ import type { Biome } from '../sim/map';
 import { OpenWorld } from '../sim/openworld';
 import type { World } from '../sim/world';
 import { button, el, picture } from './dom';
-import { controlCards } from './lobby';
+import { characters, controlCards } from './lobby';
 import { isTouch } from '../input/touch';
 import { cleanCode, type Room } from '../net/room';
 import type { OrderArgs, OrderName } from '../sim/orders';
 import { ACT_NAMES, HELP, MENU, NET, TEXT } from './strings';
 import { keepSettings, settings } from './settings';
 
-export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string): void; leaveRoom(): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
+export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
 type Page = 'main' | 'controls' | 'help' | 'lands' | 'online';
 
 export class Menu {
@@ -147,7 +147,7 @@ export class Menu {
       line.append(field, button(NET.join, enter, 'first'));
       theirs.append(el('h3', '', NET.join), el('p', 'sub', NET.joinAbout), line);
       ways.append(mine, theirs);
-      sheet.append(el('p', 'sub', NET.about), ways, ...(trouble ? [trouble] : []), el('p', 'sub dim', NET.privacy));
+      sheet.append(el('p', 'sub', NET.about), el('h3', '', NET.who), characters(this.world as OpenWorld, (n) => this.actions.pick(n)), ways, ...(trouble ? [trouble] : []), el('p', 'sub dim', NET.privacy));
       return [sheet];
     }
     const host = room.me === 0;

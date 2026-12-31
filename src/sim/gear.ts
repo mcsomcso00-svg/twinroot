@@ -1,10 +1,10 @@
 // Items, loadouts and the numbers that come out of them.
 import {
-  BASES, LEGEND_PERKS, LOOT, PERKS, RARE_PERKS, RARITY, SETS, STATS, UPGRADE, WEAPON_NAMES, type Base,
+  BASES, GROWTH, LEGEND_PERKS, LOOT, PERKS, RARE_PERKS, RARITY, SETS, STATS, UPGRADE, WEAPON_NAMES, type Base,
 } from '../data/gear';
 import { NODE_OF, SKILL } from '../data/skills';
 import { WEAPON_GROWTH, WEAPON_KINDS, WEAPONS } from '../data/weapons';
-import type { Build, GearSlot, Hero, Item, Knack, Perk, SetId, SkillId, Slot, Stat, WeaponKind } from './types';
+import type { Build, Character, GearSlot, Hero, Item, Knack, Perk, SetId, SkillId, Slot, Stat, WeaponKind } from './types';
 
 const BASE = Object.fromEntries(BASES.map((b) => [b.id, b])) as Record<string, Base>;
 export const GEAR_SLOTS: GearSlot[] = ['main', 'off', 'head', 'body', 'feet', 'charm', 'ring', 'relic'];
@@ -82,6 +82,17 @@ export const rarityName = (item: Item) => RARITY[item.rarity];
 export const weaponPower = (item: Item) =>
   (1 + WEAPON_GROWTH.level * (item.level - 1)) * WEAPON_GROWTH.rarity[item.rarity] * (1 + WEAPON_GROWTH.plus * item.plus);
 
+/** The lowest and the highest level at which gear counts. */
+export type Span = [number, number];
+const middle = (stat: Stat, level: number) => (STATS[stat].roll[0] + STATS[stat].roll[1]) / 2 + STATS[stat].level * (level - 1);
+
+/** The same item as if it had been found at another level. */
+export function fit(item: Item, span?: Span): Item {
+  const level = span ? Math.max(span[0], Math.min(span[1], item.level)) : item.level;
+  if (level === item.level) return item;
+  return { ...item, level, affixes: item.affixes.map((a) => ({ stat: a.stat, value: Math.max(1, Math.round((a.value * middle(a.stat, level)) / middle(a.stat, item.level))) })) };
+}
+
 /** All stats an item gives, with level and upgrades included. */
 export function itemStats(item: Item): Partial<Record<Stat, number>> {
   const out: Partial<Record<Stat, number>> = {};
@@ -104,7 +115,7 @@ export function itemScore(item: Item): number {
 
 const KNACKS: Knack[] = ['melee', 'ranged', 'shot', 'dodge', 'heavy', 'grace'];
 
-export function buildOf(hero: Hero, hand: 0 | 1): Build {
+export function buildOf(hero: Hero, hand: 0 | 1, span?: Span): Build {
   const b = Object.fromEntries([...Object.keys(STATS), ...KNACKS].map((k) => [k, 0])) as unknown as Build;
   b.perks = new Set();
   b.sets = {};
@@ -115,7 +126,7 @@ export function buildOf(hero: Hero, hand: 0 | 1): Build {
     const item = hero.gear[slot];
     // Only the weapon in hand counts.
     if (!item || (slot === 'main' && hand === 1) || (slot === 'off' && hand === 0)) continue;
-    add(itemStats(item));
+    add(itemStats(fit(item, span)));
     for (const perk of perksOf(item)) b.perks.add(perk);
     if (item.set) b.sets[item.set] = (b.sets[item.set] ?? 0) + 1;
     const w = item.kind && WEAPONS[item.kind];
@@ -182,4 +193,24 @@ export function readHero(raw: unknown): Hero {
     gear: { main: hold('main'), off: hold('off'), head: wear('head'), body: wear('body'), feet: wear('feet'), charm: wear('charm'), ring: wear('ring'), relic: wear('relic') },
     bag, skills, actives, essence: h.essence ?? 0, ults, nextItem,
   };
+}
+
+const count = (v: unknown, least: number, most: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(least, Math.min(most, Math.floor(v))) : least);
+
+/** Reads a hero that came over the network. Null when there is none in it. */
+export function readCharacter(raw: unknown): Character | null {
+  const c = raw as Partial<Character> | null | undefined;
+  if (!c || typeof c !== 'object' || !c.hero || typeof c.hero !== 'object') return null;
+  let hero: Hero;
+  try { hero = readHero(c.hero); } catch { return null; }
+  for (const item of [...Object.values(hero.gear), ...hero.bag]) {
+    if (!item) continue;
+    item.level = count(item.level, 1, 9999);
+    item.plus = count(item.plus, 0, UPGRADE.max);
+    for (const a of item.affixes) a.value = count(a.value, 0, 99999);
+  }
+  hero.essence = count(hero.essence, 0, 1e9);
+  hero.nextItem = count(hero.nextItem, 1, 1e9);
+  const level = count(c.level, 1, 9999);
+  return { hero, level, xp: typeof c.xp === 'number' && c.xp >= 0 && c.xp < GROWTH.xp(level) ? c.xp : 0, sparks: count(c.sparks, 0, 99999) };
 }

@@ -214,8 +214,11 @@ export class GameScene extends Phaser.Scene {
     this.night = this.add.rectangle(0, 0, 10, 10, 0xffffff).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(SKY - 30);
     for (let i = 0; i < 2; i++) this.lamps.push(this.lamp(2.4));
     this.buildLand();
-    this.built = `${this.landIndex}|${this.open?.cycle}`;
+    this.built = this.place;
   }
+
+  /** Changes whenever the land has to be drawn anew: another land, another playthrough or another journey. */
+  private get place() { return `${this.landIndex}|${this.open?.cycle}|${this.open?.journey}`; }
 
   /** Lets go of the old land and sets up the one the players are in now. */
   private buildLand() {
@@ -440,6 +443,7 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+    if (this.built !== this.place) { this.built = this.place; this.buildLand(); }
     for (const e of this.world.events) {
       this.react(e);
       this.hooks.event(e);
@@ -1290,8 +1294,6 @@ export class GameScene extends Phaser.Scene {
       case 'altar': { const a = this.open!.plan.altars[e.index]; this.puff(a.x, a.y - 14, 60, e.done ? 0x8ff0a0 : 0xff5a8a, 180, 1); this.shake = Math.max(this.shake, 7); break; }
       case 'trade': { const p = this.world.players[e.player]; if (e.ok) this.puff(p.x, p.y - 14, 18, 0xc77af0, 80, 0.6); break; }
       case 'travel': {
-        if (this.built !== `${e.to}|${this.open!.cycle}`) this.buildLand();
-        this.built = `${e.to}|${this.open!.cycle}`;
         const [p] = this.world.players;
         this.view.x = p.x;
         this.view.y = p.y;
@@ -1309,7 +1311,7 @@ export class GameScene extends Phaser.Scene {
       case 'saved':
       case 'level':
         this.world.players.forEach((p) => {
-          if (!p.active || (e.type === 'saved' && p.id !== e.player)) return;
+          if (!p.active || (e.player !== null && p.id !== e.player)) return;
           this.fx.burst(p.x, p.y - 4, 46, 0xffe08a);
           this.puff(p.x, p.y - 12, 34, 0xffe08a, 130, 0.9);
         });

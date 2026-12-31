@@ -240,6 +240,18 @@ div.lobby .go { margin-top: 18px; }
 .card dl.join { display: grid; gap: 6px; }
 .card dl.join div { display: grid; grid-template-columns: 11em 1fr; gap: 8px; }
 
+/* ---- three characters ---- */
+
+.heroes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: min(720px, 94vw); margin: 14px auto 0; pointer-events: auto; }
+.sheet .heroes { width: 100%; margin: 8px 0 0; }
+.heroes button { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 8px 12px; text-align: left; }
+.heroes .stand { width: 46px; height: 54px; flex: none; margin: -6px 0 -2px; }
+.heroes .plus { width: 46px; flex: none; text-align: center; font-style: normal; font-size: 26px; opacity: .6; }
+.heroes span { display: grid; min-width: 0; line-height: 1.3; }
+.heroes b { font-weight: 900; }
+.heroes small { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pause.online .sheet h3 { font-size: 17px; margin-top: 12px; }
+
 /* ---- pause ---- */
 
 .pause { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 20px; padding: 24px 16px; overflow: auto; pointer-events: auto; background: rgba(20, 14, 32, .84); }
@@ -776,3 +788,16 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
 }
 /* The keys of someone at another device mean nothing here. */
 .panel.mate kbd, .panel.mate .badge { display: none; }
+@media (max-height: 520px) {
+  .heroes { gap: 8px; margin-top: 8px; }
+  .heroes button { padding: 4px 9px; gap: 7px; }
+  .heroes .stand { width: 34px; height: 40px; margin: -3px 0 -1px; }
+  .heroes .plus { width: 34px; font-size: 20px; }
+  .heroes small { font-size: 12px; }
+}
+@media (max-width: 620px) {
+  .heroes { gap: 7px; }
+  .heroes button { flex-direction: column; gap: 3px; padding: 8px 4px; text-align: center; }
+  .heroes .stand { margin: 0; }
+  .heroes small { white-space: normal; }
+}

@@ -87,6 +87,9 @@ export interface Hero {
   nextItem: number;
 }
 
+/** What someone takes along to a friend, and home again. */
+export interface Character { hero: Hero; level: number; xp: number; sparks: number }
+
 /** Totals from gear and skills. Percent values are whole numbers. */
 export interface Build extends Record<Stat | Knack, number> {
   perks: Set<Perk>;
@@ -120,6 +123,13 @@ export interface Player {
   /** How full the gauge of the ultimate is, from 0 to 100. */
   rage: number;
   hero: Hero;
+  /** Two at one device rise together. A visitor has a level of their own. */
+  level: number;
+  xp: number;
+  /** Star dew collected in all playthroughs. */
+  sparks: number;
+  /** A friend from another device, here with a hero from their own journey. */
+  visitor: boolean;
   build: Build;
   /** Which of the two weapons is held. */
   hand: 0 | 1;
@@ -392,7 +402,8 @@ export type GameEvent =
   | { type: 'saved'; player: 0 | 1 }
   | { type: 'loot'; player: 0 | 1; item: Item }
   | { type: 'full'; player: 0 | 1 }
-  | { type: 'level'; level: number }
+  /** Without a player it is everybody who lives here. */
+  | { type: 'level'; level: number; player: 0 | 1 | null }
   | { type: 'jump'; x: number; y: number; player: 0 | 1; spring?: boolean }
   | { type: 'fall'; x: number; y: number; player: 0 | 1 }
   | { type: 'ring'; x: number; y: number }

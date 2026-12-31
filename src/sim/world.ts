@@ -5,10 +5,10 @@ import {
 } from '../data/tuning';
 import { bodyOf, BOSSES } from '../data/bosses';
 import { BOSS, bossHealth, foeScale, HARD, tempo } from '../data/land';
-import { GROWTH, grown, UPGRADE, salvageValue, upgradeCost } from '../data/gear';
+import { GROWTH, grown, UPGRADE, VISIT, salvageValue, upgradeCost } from '../data/gear';
 import { ACTIVES, CRY, NODE_OF, pointsAt, SKILL, STONE, WHIRL, WIND } from '../data/skills';
 import { BURN, CHILL, CRIT, POISON, WEAPONS, type Melee, type Shooter } from '../data/weapons';
-import { buildOf, canLearn, improve, newHero, slotOf, spentPoints, weaponPower } from './gear';
+import { buildOf, canLearn, fit, improve, newHero, slotOf, spentPoints, weaponPower, type Span } from './gear';
 import { BossMind } from './boss';
 import { SMALL_MINDS } from './small';
 import { addSpell, rankPower, reach, stepAllies, stepBlooms, stepSpells, useSkill } from './spells';
@@ -46,7 +46,7 @@ function newPlayer(id: 0 | 1, at: Point, hero: Hero, hand: 0 | 1 = 0): Player {
     id, active: false, played: false, x, y, px: x, py: y, kx: 0, ky: 0,
     facing: id === 0 ? 0 : Math.PI, moving: false, heading: 0,
     hp: PLAYER.hp, stamina: PLAYER.stamina, staminaWait: 0, mana: PLAYER.mana, potions: PLAYER.potions,
-    rage: 0, lock: -1, hero, hand, build: buildOf(hero, hand), weapon: (hand ? hero.gear.off : hero.gear.main).kind!,
+    rage: 0, lock: -1, hero, hand, level: 1, xp: 0, sparks: 0, visitor: false, build: buildOf(hero, hand), weapon: (hand ? hero.gear.off : hero.gear.main).kind!,
     cools: {}, fury: 0, stone: 0, wind: 0, shield: 0, shieldT: 0, ward: 0, spree: 0, spreeT: 0, stars: 0, sure: 0, eager: 0, pressing: false, slam: null,
     whirl: 0, gale: 0, ambush: 0, saver: 0, swing: 0, swingDur: 0, combo: 0, comboWait: 0, swingHits: [], shot: 0, shotDur: 1,
     dodge: 0, dodgeDir: 0, invuln: 0, air: 0, airTime: 1, thrown: null, safeX: x, safeY: y, using: false, downed: false, revive: 0, reviving: false,
@@ -74,9 +74,6 @@ export class World {
   /** Things players have called up, and helpers that fight by themselves. */
   spells: Spell[] = [];
   allies: Ally[] = [];
-  /** Shared by both players. Levels bring skill points. */
-  level = 1;
-  xp = 0;
   /** Things that happened since the list was last emptied, for sound and effects. */
   events: GameEvent[] = [];
   /** Obstacles and hidden traps that a fight has brought. */
@@ -111,13 +108,26 @@ export class World {
     this.players = [newPlayer(0, map.start, newHero()), newPlayer(1, map.start, newHero())];
   }
 
-  maxHp(p: Player) { return PLAYER.hp + this.bonus.hp + p.build.hp + GROWTH.hp * grown(this.level); }
+  /** The level of this journey: that of player one, and of whoever sits beside them. Levels bring skill points. */
+  get level() { return this.players[0].level; }
+  set level(v) { for (const p of this.players) if (!p.visitor) p.level = v; }
+  get xp() { return this.players[0].xp; }
+  set xp(v) { for (const p of this.players) if (!p.visitor) p.xp = v; }
+
+  /** At which levels the gear of a player counts. Visitors are brought close to the level of the host, from above and from below. */
+  span(p: Player): Span | undefined { return p.visitor ? [Math.max(1, this.level - VISIT.below), this.level + VISIT.above] : undefined; }
+  /** The level a player fights at. */
+  might(p: Player) { const s = this.span(p); return s ? Math.max(s[0], Math.min(s[1], p.level)) : p.level; }
+  /** Damage multiplier of the weapon in hand. */
+  edge(p: Player) { return weaponPower(fit(this.held(p), this.span(p))); }
+
+  maxHp(p: Player) { return PLAYER.hp + this.bonus.hp + p.build.hp + GROWTH.hp * grown(this.might(p)); }
   maxStamina(p: Player) { return PLAYER.stamina + this.bonus.stamina + p.build.stamina; }
-  maxMana(p: Player) { return PLAYER.mana + p.build.mana + GROWTH.mana * grown(this.level); }
+  maxMana(p: Player) { return PLAYER.mana + p.build.mana + GROWTH.mana * grown(this.might(p)); }
   get maxPotions() { return PLAYER.potions + this.bonus.potions; }
 
   held(p: Player): Item { return p.hand ? p.hero.gear.off : p.hero.gear.main; }
-  points(p: Player) { return pointsAt(this.level) - spentPoints(p.hero); }
+  points(p: Player) { return pointsAt(p.level) - spentPoints(p.hero); }
 
   radius(e: Enemy) { return (e.boss ? bodyOf(e.boss, e.stage).radius : ENEMIES[e.kind].radius) * e.size; }
 
@@ -170,7 +180,9 @@ export class World {
     const at = this.spawnPoint();
     const [a, b] = this.players;
     this.players = [newPlayer(0, at, a.hero, a.hand), newPlayer(1, at, b.hero, b.hand)];
+    [a, b].forEach(({ level, xp, sparks, visitor }, i) => Object.assign(this.players[i], { level, xp, sparks, visitor }));
     this.players.forEach((p, i) => {
+      this.refresh(p);
       p.hp = this.maxHp(p);
       p.stamina = this.maxStamina(p);
       p.mana = this.maxMana(p);
@@ -448,7 +460,7 @@ export class World {
       p.swing = p.whirl = 0;
       p.ambush = 0.9;
       if (p.build.perks.has('gale')) p.gale = 2;
-      if (p.build.perks.has('trail')) for (let i = 0; i < 3; i++) addSpell(this, p, 'trail', p.x + cos(p.dodgeDir) * i * 24, p.y + sin(p.dodgeDir) * i * 24, 15, 2.4, 4 + this.level);
+      if (p.build.perks.has('trail')) for (let i = 0; i < 3; i++) addSpell(this, p, 'trail', p.x + cos(p.dodgeDir) * i * 24, p.y + sin(p.dodgeDir) * i * 24, 15, 2.4, 4 + this.might(p));
       this.events.push({ type: 'dodge', x: p.x, y: p.y, player: p.id });
     }
 
@@ -762,7 +774,7 @@ export class World {
 
   /** Base damage after the weapon's own level and rarity. */
   scaled(p: Player, damage: number) {
-    return damage * weaponPower(this.held(p));
+    return damage * this.edge(p);
   }
 
   newId() { return this.nextId++; }
@@ -814,7 +826,7 @@ export class World {
 
   /** Call after anything about a loadout changes. */
   refresh(p: Player) {
-    p.build = buildOf(p.hero, p.hand);
+    p.build = buildOf(p.hero, p.hand, this.span(p));
     p.weapon = this.held(p).kind!;
     p.hp = Math.min(p.hp, this.maxHp(p));
     p.stamina = Math.min(p.stamina, this.maxStamina(p));
@@ -880,7 +892,7 @@ export class World {
 
   /** Which of the two ultimates a kind of weapon uses. The second one opens later. */
   chooseUlt(id: 0 | 1, weapon: WeaponKind, n: 0 | 1): boolean {
-    if (n && this.level < ULT.second) return false;
+    if (n && this.players[id].level < ULT.second) return false;
     this.players[id].hero.ults[weapon] = n;
     return true;
   }
@@ -1016,7 +1028,7 @@ export class World {
     p.invuln = Math.max(p.invuln, PLAYER.hurtInvuln + p.build.grace / 100);
     if (p.build.perks.has('frostskin')) for (const e of this.enemies) if (!this.untouchable(e) && dist(p, e) < 85) this.chill(e, 2);
     if (p.build.perks.has('thorns')) {
-      for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(p, e) < 60) this.strike(e, p, 12 + this.level * 2, { school: 'none', dir: angleTo(p, e) });
+      for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(p, e) < 60) this.strike(e, p, 12 + this.might(p) * 2, { school: 'none', dir: angleTo(p, e) });
     }
     if (p.stone === 0) {
       const a = angleTo(from, p);
@@ -1078,7 +1090,7 @@ export class World {
     const b = by.build;
     const { school, heavy = false } = hit;
     const mate = this.players[by.id === 0 ? 1 : 0];
-    let bonus = 1 + this.bonus.power + b.power / 100 + (school === 'none' ? 0 : b[school] / 100) + GROWTH.power * grown(this.level) + this.boost.power;
+    let bonus = 1 + this.bonus.power + b.power / 100 + (school === 'none' ? 0 : b[school] / 100) + GROWTH.power * grown(this.might(by)) + this.boost.power;
     if (by.fury > 0) bonus += CRY.power;
     if (b.perks.has('kin')) bonus += !mate.active ? 0.08 : !mate.downed && dist(by, mate) < 130 ? 0.15 : 0;
     if (b.perks.has('rage') && by.hp < this.maxHp(by) * 0.4) bonus += 0.3;
@@ -1109,11 +1121,11 @@ export class World {
     if (lucky('venom', 0.25)) { e.poison = POISON.time; e.poisonBy = by.id; }
     if (lucky('static', 0.15)) {
       this.events.push({ type: 'zap', points: [{ x: e.x + 8, y: e.y - 90 }, { x: e.x, y: e.y }] });
-      for (const o of [...this.enemies]) if (!this.untouchable(o) && dist(o, e) < 34 + this.radius(o)) this.strike(o, by, 9 + this.level * 2, { school: 'none', dir: hit.dir });
+      for (const o of [...this.enemies]) if (!this.untouchable(o) && dist(o, e) < 34 + this.radius(o)) this.strike(o, by, 9 + this.might(by) * 2, { school: 'none', dir: hit.dir });
     }
     if (perks.has('starfall') && ++by.stars >= 12) {
       by.stars = 0;
-      addSpell(this, by, 'meteor', e.x, e.y, 34, 0.45, 18 + this.level * 4);
+      addSpell(this, by, 'meteor', e.x, e.y, 34, 0.45, 18 + this.might(by) * 4);
     }
   }
 
@@ -1259,7 +1271,7 @@ export class World {
       if (Math.ceil(e[left] / rule.every) === beat) continue;
       const p = this.players[e[by]];
       const skilled = 1 + Math.max(p.build.magic, p.build.ranged) / 200;
-      this.hitEnemy(e, p, Math.round(rule.damage * (1 + 0.2 * (this.level - 1)) * skilled), false, 0, false, true);
+      this.hitEnemy(e, p, Math.round(rule.damage * (1 + 0.2 * (this.might(p) - 1)) * skilled), false, 0, false, true);
       if (e.hp <= 0) return;
     }
 
@@ -1931,9 +1943,9 @@ export class World {
         this.events.push({ type: 'mana', x: h.x, y: h.y, amount: PICKUP.mana });
       } else {
         // Shared: whoever picks it up, both get it.
-        const amount = 1 + Math.floor(this.level / 5);
-        for (const p of this.players) if (p.active) p.hero.essence += amount;
-        this.events.push({ type: 'essence', x: h.x, y: h.y, amount });
+        const amount = (p: Player) => 1 + Math.floor(p.level / 5);
+        for (const p of this.players) if (p.active) p.hero.essence += amount(p);
+        this.events.push({ type: 'essence', x: h.x, y: h.y, amount: amount(taker) });
       }
     }
     this.pickups = this.pickups.filter((h) => h.life > 0);

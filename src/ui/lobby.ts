@@ -2,10 +2,12 @@
 import type { Device } from '../input/input';
 import { hash } from '../sim/noise';
 import { hero } from '../render/people';
-import { OpenWorld } from '../sim/openworld';
+import { begun, OpenWorld } from '../sim/openworld';
 import type { World } from '../sim/world';
 import { button, el, picture } from './dom';
 import { isTouch } from '../input/touch';
+import { chosen, loadGame, SLOTS } from '../save';
+import { LANDS } from '../data/land';
 import { ACTIONS, DEVICE_NAMES, joinWays, keyLabels, MENU, NET, TEXT, TOUCH } from './strings';
 
 export const deviceName = (d: Device) => DEVICE_NAMES[d.startsWith('pad') ? 'pad' : (d as 'kbm' | 'kb2' | 'touch')];
@@ -60,19 +62,40 @@ function logo(): HTMLImageElement {
   return img;
 }
 
-export function lobby(w: World, slots: [Device | null, Device | null], actions: { controls(): void; help(): void; online(): void; start(): void }): HTMLElement {
+export function lobby(w: World, slots: [Device | null, Device | null], actions: { controls(): void; help(): void; online(): void; pick(n: number): void; start(): void }): HTMLElement {
   const box = el('div', 'lobby');
   const any = slots.some(Boolean);
   const saved = w instanceof OpenWorld && w.time > 60;
-  box.append(logo(), el('p', 'sub', TEXT.subtitle), controlCards(slots, w));
+  box.append(logo(), el('p', 'sub', TEXT.subtitle));
+  if (w instanceof OpenWorld) box.append(characters(w, actions.pick));
+  box.append(controlCards(slots, w));
   if (isTouch()) box.append(button(NET.first, () => actions.start(), 'first big'));
   else box.append(el('p', any ? 'go' : 'go still', any ? (saved ? TEXT.startSaved : TEXT.start) : '先按下任一組的攻擊或閃避鍵加入'));
-  if (saved) box.append(el('p', 'sub', `${TEXT.land(w.plan.element, w.plan.name)}　${TEXT.level(w.level)}${TEXT.cycle(w.cycle)}`));
   const row = el('div', 'row');
   if (w instanceof OpenWorld) row.append(button(MENU.online, () => actions.online(), 'first'));
   row.append(button(MENU.controls, () => actions.controls()), button(MENU.help, () => actions.help()));
   box.append(row, el('p', 'sub dim', isTouch() ? TOUCH.turn : TEXT.startSub));
   return box;
+}
+
+/** The three characters to choose from. The one being played is shown as it is right now. */
+export function characters(w: OpenWorld, pick: (n: number) => void): HTMLElement {
+  const row = el('div', 'heroes');
+  for (const n of SLOTS) {
+    const now = n === chosen();
+    const save = now ? w.save() : loadGame(n);
+    const some = begun(save);
+    const b = button('', () => pick(n), now ? 'on' : '');
+    b.setAttribute('aria-pressed', String(now));
+    const words = el('span');
+    words.append(el('b', '', TEXT.hero(n)), el('small', '', some ? `${TEXT.level(save.level)}${TEXT.cycle(save.cycle)}` : TEXT.heroNew));
+    if (some) words.append(el('small', 'where', TEXT.land(LANDS[save.land].element, LANDS[save.land].name)));
+    if (some) b.append(picture(hero(0, save.heroes[0].gear, false, -1).canvas().toDataURL(), 'stand'));
+    else b.append(el('i', 'plus', '＋'));
+    b.append(words);
+    row.append(b);
+  }
+  return row;
 }
 
 export function controlCards(slots: [Device | null, Device | null], w?: World): HTMLElement {

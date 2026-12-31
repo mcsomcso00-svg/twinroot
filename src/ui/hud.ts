@@ -31,7 +31,7 @@ interface Panel {
   buffs: HTMLElement; buffKey: string; news: HTMLElement; badge: HTMLElement; level: HTMLElement; note: HTMLElement; tired: number; dry: number; trail: number;
 }
 
-export interface HudActions { newCycle(): void; onward(): void; controls(): void; help(): void; online(): void; start(): void }
+export interface HudActions { newCycle(): void; onward(): void; controls(): void; help(): void; online(): void; pick(n: number): void; start(): void }
 
 /** Seconds before the first tip, and for each one. */
 const TIP = { first: 7, each: 8 };
@@ -149,7 +149,7 @@ export class Hud {
       this.news(e.player, itemName(e.item), RARITY_COLOURS[e.item.rarity], itemIcon(e.item), better);
     } else if (e.type === 'full') this.news(e.player, TEXT.bagFull, '#ff9aa8');
     else if (e.type === 'saved') this.news(e.player, TEXT.saved, '#ffe08a');
-    else if (e.type === 'level') this.announce(TEXT.levelUp(e.level), TEXT.levelUpSub(pointsAt(e.level) - pointsAt(e.level - 1), this.menuKeys()));
+    else if (e.type === 'level' && (e.player === null || this.only === null || e.player === this.only)) this.announce(TEXT.levelUp(e.level), TEXT.levelUpSub(pointsAt(e.level) - pointsAt(e.level - 1), this.menuKeys()));
     else if (e.type === 'tired') this.panels[e.player].tired = performance.now() + 300;
     else if (e.type === 'dry') this.panels[e.player].dry = performance.now() + 450;
     else if (e.type === 'cast' && e.boss) this.casts.set(e.enemy, { name: e.name, until: performance.now() + 1900 });
@@ -286,8 +286,8 @@ export class Hud {
     v.mana.style.width = `${(p.mana / w.maxMana(p)) * 100}%`;
     put(v.manaText, `${Math.floor(p.mana)} / ${Math.round(w.maxMana(p))}`);
     v.stamina.style.width = `${(p.stamina / w.maxStamina(p)) * 100}%`;
-    v.xp.style.width = `${Math.min(1, w.xp / GROWTH.xp(w.level)) * 100}%`;
-    put(v.level, String(w.level));
+    v.xp.style.width = `${Math.min(1, p.xp / GROWTH.xp(p.level)) * 100}%`;
+    put(v.level, String(p.level));
     [p.hero.gear.main, p.hero.gear.off].forEach((item, n) => {
       const img = v.weapons[n];
       source(img, itemIcon(item));
@@ -487,7 +487,7 @@ export class Hud {
     const say = TEXT.thing;
     switch (thing.kind) {
       case 'stone': return `「${plan.stones[thing.index].text}」`;
-      case 'merchant': return say.merchant(key, tradePrice(w.level), p.hero.essence);
+      case 'merchant': return say.merchant(key, tradePrice(p.level), p.hero.essence);
       case 'task':
         if (plan.quest.kind === 'dial') return say.use(key, '觸碰石柱', `上面有${'一二三四'[notches(w)[thing.index] - 1]}道刻痕，已經碰對 ${w.quest.turned} 根`);
         if (plan.quest.kind === 'beacons') return say.use(key, '點燃潮燈', TEXT.holdHint);
@@ -497,7 +497,7 @@ export class Hud {
         const f = w.land.features[thing.index];
         const { name, about } = FEATURES[f.kind];
         if (f.kind === 'folk') return say.use(key, `和${f.name}說話`, '');
-        if (f.kind === 'smith') return say.use(key, `找${name}重鑄`, `手上的武器升到等級 ${w.level}，要 ${smithPrice(w.level)} 精華（現有 ${p.hero.essence}）`);
+        if (f.kind === 'smith') return say.use(key, `找${name}重鑄`, `手上的武器升到等級 ${p.level}，要 ${smithPrice(p.level)} 精華（現有 ${p.hero.essence}）`);
         if (f.kind === 'well') return say.use(key, '許願', `${WISH} 精華（現有 ${p.hero.essence}）`);
         return say.use(key, { fire: '煮東西', cage: '打開籠子', totem: '敲響圖騰', race: '碰追光石', bells: '敲鈴', dig: '挖開', tower: '爬上瞭望塔' }[f.kind as 'fire'] ?? name, about);
       }
@@ -525,6 +525,9 @@ export class Hud {
 
   /** Forces the middle to be drawn again, after keys have changed. */
   refresh() { this.lastKey = ''; }
+
+  /** Another journey: its land is introduced again. */
+  restart() { this.landSeen = -1; this.refresh(); }
 
   /** Rebuilt only when what it shows changes. */
   private showCentre(w: World, slots: Slots) {

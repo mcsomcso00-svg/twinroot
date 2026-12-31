@@ -13,7 +13,7 @@ import { crowd, featureThing, freshFeatures, stepFeatures, useFeature, type Feat
 import { freshQuest, questDone, questGoal, questKilled, questThing, questUse, stepQuest, type Goal, type QuestState } from './quests';
 import { itemScore, readHero, rollItem, slotOf } from './gear';
 import { openLand, type Biome, type Land, type Obstacle, type Point, type Trap } from './map';
-import type { BossId, Enemy, EnemyKind, Hero, Item, Player, SkillId, Stats } from './types';
+import type { BossId, Character, Enemy, EnemyKind, Hero, Item, Player, SkillId, Stats } from './types';
 import { World } from './world';
 
 const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
@@ -103,11 +103,18 @@ export function readSave(raw: unknown): Save | null {
   };
 }
 
+/** The same journey, with what its hero has won while visiting a friend. */
+export const cameHome = (own: Save, c: Character): Save => ({ ...own, level: c.level, xp: c.xp, sparks: c.sparks, heroes: [c.hero, own.heroes[1]] });
+/** Whether anything has happened in it that is worth showing. */
+export const begun = (s: Save | null): s is Save => !!s && (s.time > 60 || s.level > 1 || s.xp > 0);
+
 const emptyStats = (): Stats => ({ kills: 0, damage: 0, revives: 0, downs: 0 });
 
 /** Something the interact key works on. */
 export interface Thing extends Point { kind: 'gate' | 'altar' | 'merchant' | 'shrine' | 'stone' | 'feature' | 'task' | 'root'; index: number }
 
+/** How much more a monster teaches with every level. */
+const XP_GROWTH = 0.25;
 /** Extra potions stop here; later ones turn into health. */
 const MOST_POTIONS = 3;
 
@@ -127,7 +134,8 @@ export class OpenWorld extends World {
   /** Features that are used up. */
   found = new Set<number>();
   around: FeatureState = freshFeatures();
-  sparks = 0;
+  get sparks() { return this.players[0].sparks; }
+  set sparks(v) { for (const p of this.players) if (!p.visitor) p.sparks = v; }
   wins: Record<string, number> = {};
   known = 0;
   /** Food by the fire: what it was and how long it lasts. */
@@ -152,6 +160,10 @@ export class OpenWorld extends World {
   fuses: { index: number; t: number; by: 0 | 1 }[] = [];
   private hunts: string[] = [];
   private places: (Place | null)[] = [];
+  /** Counts how often another journey has taken the place of this one. */
+  journey = 0;
+  /** Who usually plays second here, while a friend has taken their place. */
+  private resting: { hero: Hero; stats: Stats } | null = null;
   private packs: PackState[] = [];
   private propAt: Obstacle[] = [];
 
@@ -164,7 +176,7 @@ export class OpenWorld extends World {
   get plan() { return this.land.plan; }
   /** How many are playing. */
   get crew() { return this.players.filter((p) => p.active).length; }
-  override points(p: Player) { return super.points(p) + Math.floor(this.sparks / SPARKS); }
+  override points(p: Player) { return super.points(p) + Math.floor(p.sparks / SPARKS); }
 
   // ---- progress ----
 
@@ -175,11 +187,12 @@ export class OpenWorld extends World {
   }
 
   save(): Save {
+    const second = this.resting ?? this.players[1];
     const places = LANDS.map((_, i) => (i === this.landIndex ? this.note() : this.places[i] ?? null));
     return {
       version: 5, sparks: this.sparks, wins: { ...this.wins }, known: this.known, land: this.landIndex, unlocked: this.unlocked, cycle: this.cycle, finished: this.finished, hard: this.hard, places,
       bonus: { ...this.bonus }, time: this.time, level: this.level, xp: this.xp,
-      heroes: [this.players[0].hero, this.players[1].hero], stats: [this.players[0].stats, this.players[1].stats],
+      heroes: [this.players[0].hero, second.hero], stats: [this.players[0].stats, second.stats],
     };
   }
 
@@ -201,6 +214,43 @@ export class OpenWorld extends World {
     this.reset();
     this.players.forEach((p, i) => { p.stats = { ...emptyStats(), ...s.stats?.[i] }; });
   }
+
+  /** Puts another journey in place of this one. The object stays the same, so everything that shows it keeps working. */
+  become(save: Save | null, seed: number, firstId = this.nextId) {
+    const journey = this.journey + 1;
+    Object.assign(this, new OpenWorld(seed, save), { journey });
+    // Numbers from before never come back, so no picture is mistaken for a new thing.
+    this.nextId = firstId;
+  }
+
+  /** A friend comes in with their own hero and plays second. */
+  welcome(c: Character) {
+    const p = this.players[1];
+    this.resting ??= { hero: p.hero, stats: p.stats };
+    Object.assign(p, c, { visitor: true, played: false, hand: 0, stats: emptyStats() });
+    this.refresh(p);
+  }
+
+  /** The friend goes home. Whoever usually plays second is back. */
+  farewell() {
+    this.leave(1);
+    if (!this.resting) return;
+    const p = this.players[1];
+    const { level, xp, sparks } = this.players[0];
+    Object.assign(p, this.resting, { level, xp, sparks, visitor: false, played: false, hand: 0 });
+    this.resting = null;
+    this.loot = this.loot.filter((l) => l.owner === 0);
+    this.refresh(p);
+  }
+
+  /** What a player takes home. */
+  character(id: 0 | 1): Character {
+    const { hero, level, xp, sparks } = this.players[id];
+    return { hero, level, xp, sparks };
+  }
+
+  /** How far above the level of this journey a visitor is. What they win suits their own level, just as at home. */
+  private apart(p: Player) { return p.visitor ? p.level - this.level : 0; }
 
   /** Loads a land and what was done there before. */
   private enter(index: number) {
@@ -575,12 +625,24 @@ export class OpenWorld extends World {
   }
 
   gainXp(amount: number) {
+    const worth = (level: number) => 1 + XP_GROWTH * (level - 1);
+    const home = this.level;
+    const cheer = (p: Player) => { if (p.active && !p.downed) p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * 0.35); };
     this.xp += amount;
     while (this.xp >= GROWTH.xp(this.level)) {
       this.xp -= GROWTH.xp(this.level);
       this.level++;
-      for (const p of this.players) if (p.active && !p.downed) p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * 0.35);
-      this.events.push({ type: 'level', level: this.level });
+      for (const p of this.players) { this.refresh(p); if (!p.visitor) cheer(p); }
+      this.events.push({ type: 'level', level: this.level, player: this.resting ? 0 : null });
+    }
+    const [, guest] = this.players;
+    if (!guest.visitor) return;
+    guest.xp += (amount * worth(guest.level)) / worth(home);
+    while (guest.xp >= GROWTH.xp(guest.level)) {
+      guest.xp -= GROWTH.xp(guest.level);
+      guest.level++;
+      cheer(guest);
+      this.events.push({ type: 'level', level: guest.level, player: 1 });
     }
   }
 
@@ -588,7 +650,7 @@ export class OpenWorld extends World {
     // Anything far below the players' level teaches them little.
     const behind = Math.max(0, this.level - e.level - LAGGING.free);
     const special = e.traits.length ? TRAIT.xp : 1;
-    const worth = (e.role || e.kin >= 0 ? 0.25 : 1) * special * XP[e.kind] * (1 + 0.25 * (e.level - 1)) * (e.size > 1 ? 6 : 1) * Math.max(LAGGING.least, 1 - behind * LAGGING.each);
+    const worth = (e.role || e.kin >= 0 ? 0.25 : 1) * special * XP[e.kind] * (1 + XP_GROWTH * (e.level - 1)) * (e.size > 1 ? 6 : 1) * Math.max(LAGGING.least, 1 - behind * LAGGING.each);
     // Two players meet more enemies, so each one is worth a little less.
     this.gainXp(worth / (this.coop ? 1.5 : 1));
     if (e.role) return;
@@ -637,7 +699,7 @@ export class OpenWorld extends World {
   }
 
   private roll(p: Player, level: number, minRarity = 0) {
-    return rollItem(this.random, level, Math.max(minRarity, Math.min(2, this.cycle)), undefined, [p.hero.gear.main.kind!, p.hero.gear.off.kind!], p.build.luck);
+    return rollItem(this.random, Math.max(1, level + this.apart(p)), Math.max(minRarity, Math.min(2, this.cycle)), undefined, [p.hero.gear.main.kind!, p.hero.gear.off.kind!], p.build.luck);
   }
 
   private drop(owner: 0 | 1, x: number, y: number, item: Item) {
@@ -1022,7 +1084,7 @@ export class OpenWorld extends World {
 
   /** Essence for a surprise that is at least rare. */
   private trade(p: Player) {
-    const need = tradePrice(this.level);
+    const need = tradePrice(p.level);
     const ok = p.hero.essence >= need && p.hero.bag.length < LOOT.bag;
     this.events.push({ type: 'trade', player: p.id, ok, need });
     if (!ok) return;

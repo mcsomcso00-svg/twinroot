@@ -1,7 +1,9 @@
 // Finding each other: one device opens a room and gets a short code, the other one enters it.
 // A free public service (PeerJS) introduces them; after that they talk to each other directly.
 import type { DataConnection, Peer } from 'peerjs';
+import { readCharacter } from '../sim/gear';
 import type { OpenWorld } from '../sim/openworld';
+import type { Character } from '../sim/types';
 import { Lockstep, type Message } from './lockstep';
 
 declare const __BUILD__: string;
@@ -16,13 +18,15 @@ const PATIENCE = { silent: 15, open: 12000, again: 3500, tries: 40 };
 
 export type RoomState = 'off' | 'opening' | 'waiting' | 'joining' | 'playing' | 'broken';
 export type Problem = '' | 'missing' | 'full' | 'version' | 'network';
-type Note = Message | { k: 'hello'; build: string; who: string } | { k: 'no'; why: Problem } | { k: 'bye' };
+type Note = Message | { k: 'hello'; build: string; who: string; hero: Character } | { k: 'no'; why: Problem } | { k: 'bye' };
 
 export interface RoomHooks {
   /** Something to show has changed. */
   changed(): void;
   /** Both start from the same world now. Also called when they start over together. */
   started(): void;
+  /** The hero to bring along as a guest. */
+  hero(): Character;
   /** The other device is gone. The host plays on alone. */
   parted(): void;
 }
@@ -117,7 +121,7 @@ export class Room {
       if (this.peer !== peer) return;
       const conn = peer.connect(PREFIX + code, { reliable: true });
       this.conn = conn;
-      conn.on('open', () => this.tell({ k: 'hello', build: BUILD, who: this.who }));
+      conn.on('open', () => this.tell({ k: 'hello', build: BUILD, who: this.who, hero: this.hooks.hero() }));
       conn.on('data', (raw) => this.hear(conn, raw));
       conn.on('close', () => { if (this.conn === conn) this.lost(); });
     });
@@ -155,7 +159,7 @@ export class Room {
     this.step?.receive(note);
   }
 
-  private welcome(conn: DataConnection, note: { build: string; who: string }) {
+  private welcome(conn: DataConnection, note: { build: string; who: string; hero: unknown }) {
     const no = (why: Problem) => { conn.send(JSON.stringify({ k: 'no', why })); setTimeout(() => conn.close(), 800); };
     if (note.build !== BUILD) { no('version'); return; }
     // The same guest may come back before we noticed that they were gone.
@@ -168,7 +172,7 @@ export class Room {
     const epoch = this.step?.epoch ?? this.lastEpoch;
     this.step = this.together();
     this.step.epoch = epoch;
-    this.step.start();
+    this.step.start(readCharacter(note.hero));
   }
   private lastEpoch = 0;
 

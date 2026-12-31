@@ -59,7 +59,7 @@ export class Minimap {
   /** The players may have walked into another land. */
   private rebuild() {
     const w = this.world;
-    const key = `${w.landIndex}|${w.cycle}`;
+    const key = `${w.landIndex}|${w.cycle}|${w.journey}`;
     if (key === this.built) return this.land;
     this.built = key;
     this.known = -1;

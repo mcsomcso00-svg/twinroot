@@ -6,6 +6,9 @@ import { itemScore, slotOf } from '../src/sim/gear';
 import { idleCommand, type Command, type SkillId } from '../src/sim/types';
 import { inGap, type World } from '../src/sim/world';
 import { SKILLS } from '../src/data/skills';
+import { heatAt } from '../src/sim/harsh';
+import { lamp } from '../src/sim/seals';
+import { spiky } from '../src/sim/gifts';
 
 export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
   const c = idleCommand();
@@ -14,6 +17,10 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
   const go = (angle: number) => { c.mx = Math.cos(angle); c.my = Math.sin(angle); };
 
   if (p.hp < w.maxHp(p) * 0.45) c.potion = true;
+
+  const seal = w.seal && w.seal.t > 0 && w.phase === 'fight' ? w.seal : null;
+  // Nothing attacks during red and green light, so standing still is always right.
+  if (seal?.kind === 'freeze') { if (lamp(seal) === 'green' && seal.beat < 1 && heatAt(w, p.x, p.y) !== 'cool') go(0); return c; }
 
   // Waves and beams along the ground are jumped just before they arrive, unless an opening passes by.
   for (const o of w.rings) {
@@ -50,6 +57,11 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
     c.attack = true;
     return c;
   }
+  // Only what is dodged at the last moment counts here.
+  if (seal?.kind === 'evade') {
+    const near = w.zones.find((z) => z.shape === 'circle' && Math.hypot(p.x - z.x, p.y - z.y) < z.r);
+    if (near) { c.dodge = near.dur - near.t < 0.13 && near.dur - near.t > 0.02; return c; }
+  }
   for (const m of w.mines) if (m.t > reaction && Math.hypot(p.x - m.x, p.y - m.y) < m.r + 12) { go(Math.atan2(p.y - m.y, p.x - m.x)); return c; }
 
   for (const z of w.zones) {
@@ -67,6 +79,17 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
         go(z.angle + (off >= 0 ? Math.PI / 2 : -Math.PI / 2));
         return c;
       }
+    }
+  }
+
+  // Away from ground that drains, or is about to.
+  if (reaction < 5 && w.phase === 'fight' && heatAt(w, p.x, p.y) !== 'cool') {
+    for (let r = 16; r < 170; r += 14) for (let k = 0; k < 12; k++) {
+      const a = p.facing + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * (Math.PI / 6);
+      const [x, y] = [p.x + Math.cos(a) * r, p.y + Math.sin(a) * r];
+      if (heatAt(w, x, y) !== 'cool' || Math.hypot(x - w.field.x, y - w.field.y) > w.field.r - 14) continue;
+      go(a);
+      return c;
     }
   }
 
@@ -92,13 +115,30 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
     return c;
   }
 
+  if (seal) {
+    const to = task(w, p, mate, reaction);
+    if (to) {
+      const gap = Math.hypot(to.x - p.x, to.y - p.y);
+      if (gap > 5) go(around(w, p, Math.atan2(to.y - p.y, to.x - p.x)));
+      // Numbers that are not next are walked around.
+      if (seal.kind === 'order' || seal.kind === 'memory') for (const o of seal.spots) {
+        const far = Math.hypot(o.x - p.x, o.y - p.y);
+        if (o === to || o.on || far > 40 || gap < 40) continue;
+        const side = Math.sin(Math.atan2(o.y - p.y, o.x - p.x) - Math.atan2(c.my, c.mx)) > 0 ? -1 : 1;
+        go(Math.atan2(c.my, c.mx) + side * 1.3);
+      }
+      return c;
+    }
+  }
+
   // Nobody fights what is on the other side of a wall.
   const targets = w.enemies.filter((e) => e.state !== 'spawn' && e.awake && !e.hidden && (e.boss || Math.hypot(e.x - p.x, e.y - p.y) < 45 || w.sees(p, e)));
   if (!targets.length) return c;
   // What protects or feeds a boss comes first, and nobody hits what cannot be hurt.
   const first = targets.filter((t) => t.kind === 'totem' || t.kind === 'egg');
-  const open = targets.filter((t) => t.guard <= 0.05);
+  const open = targets.filter((t) => t.guard <= 0.05 && !(reaction < 5 && spiky(w, t) && targets.length > 1));
   const e = first.length ? nearest(first, p) : open.length ? nearest(open.filter((t) => t.kind !== 'thief' || t.task >= 0).concat(open).slice(0, open.length), p) : targets.concat(targets).slice(0, targets.length).reduce((a, b) => (Math.hypot(a.x - p.x, a.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? a : b));
+  const spikes = reaction < 5 && spiky(w, e);
   const gap = Math.hypot(e.x - p.x, e.y - p.y);
   const toward = Math.atan2(e.y - p.y, e.x - p.x);
   c.aim = toward;
@@ -127,7 +167,40 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
     if (gap > stats.range * 0.65 + w.radius(e)) go(around(w, p, toward));
     c.attack = gap < stats.range * 0.95 + w.radius(e) && p.stamina > 22 + stats.cost;
   }
+  // Hands off while it is covered in spikes.
+  if (spikes) { c.attack = c.ult = c.skill = c.skill2 = c.skill3 = false; if (gap < 90) go(toward + Math.PI); }
   return c;
+}
+
+/** Where the seal of the present boss wants this player, or null when hitting things is right. */
+function task(w: World, p: World['players'][number], mate: World['players'][number], reaction: number): Spot | null {
+  const s = w.seal!;
+  const boss = w.enemies.find((e) => e.id === s.boss);
+  // Somebody who watches nothing also reads nothing.
+  if (!boss || reaction > 5) return null;
+  const left = s.spots.filter((o) => !o.on);
+  const both = mate.active && !mate.downed;
+  switch (s.kind) {
+    case 'plates': case 'together': case 'lights': {
+      if (!left.length) return null;
+      const sorted = [...left].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+      // Whoever is closer takes it. The other one looks for something else.
+      return (both && left.length > 1 ? sorted.find((o) => Math.hypot(o.x - p.x, o.y - p.y) <= Math.hypot(o.x - mate.x, o.y - mate.y)) : null) ?? sorted[0];
+    }
+    case 'order': case 'memory': {
+      const next = s.spots.find((o) => o.n === s.step + 1);
+      if (!next || (s.kind === 'memory' && s.beat < 3)) return { x: p.x, y: p.y };
+      return both && Math.hypot(next.x - p.x, next.y - p.y) > Math.hypot(next.x - mate.x, next.y - mate.y) + 10 ? s.spots.find((o) => o.n === s.step + 2) ?? null : next;
+    }
+    case 'lure': case 'ring': return s.spots[0];
+    case 'carry': {
+      if (s.spots.some((o) => !o.on && o.by === p.id)) return boss;
+      const free = left.filter((o) => o.by === undefined);
+      return free.length ? nearest(free, p) : null;
+    }
+    case 'evade': return Math.hypot(boss.x - p.x, boss.y - p.y) > 90 ? boss : { x: p.x, y: p.y };
+    default: return null;
+  }
 }
 
 type Spot = { x: number; y: number };

@@ -1,7 +1,9 @@
 // The bones of each land. Every element is built in its own way, so that no two lands can be walked alike:
 // tree rings, a maze on the sea floor, dunes and a city, islands in the sky, plates on lava, and caves.
 // Everything is first decided on a coarse grid and then turned into distances, which walls, holes and paint all share.
-import { atan2, cos, hypot, sin, sq } from './exact';
+import { WIDER } from '../data/land';
+import { atan2, cos, hypot, sin } from './exact';
+import { Near } from './near';
 import { hash, noise, rng } from './noise';
 import type { Bridge, FluidKind, Point } from './map';
 
@@ -52,41 +54,44 @@ function segmentGap(p: Point, a: Point, b: Point): number {
   return hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
 }
 
-/** Exact distance from every square to the nearest marked one, in squares. */
+/**
+ * Distance from every square to the nearest marked one, in squares. Two sweeps with the steps of a knight and a king:
+ * never more than two in a hundred off, and always a little too short rather than too long.
+ */
 function distances(marked: Uint8Array, w: number, h: number): Float32Array {
-  const far = 1e9;
+  const FAR = 1e6;
   const out = new Float32Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = marked[i] ? 0 : far;
-  const n = Math.max(w, h);
-  const f = new Float64Array(n);
-  const v = new Int32Array(n);
-  const z = new Float64Array(n + 1);
-  const line = (start: number, step: number, len: number) => {
-    for (let i = 0; i < len; i++) f[i] = out[start + i * step];
-    let k = 0;
-    v[0] = 0;
-    z[0] = -far;
-    z[1] = far;
-    for (let q = 1; q < len; q++) {
-      let s = 0;
-      do {
-        const r = v[k];
-        s = (f[q] + q * q - f[r] - r * r) / (2 * q - 2 * r);
-      } while (s <= z[k] && --k > -1);
-      k++;
-      v[k] = q;
-      z[k] = s;
-      z[k + 1] = far;
+  for (let i = 0; i < out.length; i++) out[i] = marked[i] ? 0 : FAR;
+  const A = 0.98;
+  const B = 1.386;
+  const C = 2.191;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? FAR : out[y * w + x]);
+  for (let pass = 0; pass < 2; pass++) {
+    const d = pass ? 1 : -1;
+    for (let n = 0; n < h; n++) {
+      const y = pass ? h - 1 - n : n;
+      const calm = y > 1 && y < h - 2;
+      for (let m = 0; m < w; m++) {
+        const x = pass ? w - 1 - m : m;
+        const i = y * w + x;
+        let v = out[i];
+        if (v === 0) continue;
+        if (calm && x > 1 && x < w - 2) {
+          const near = i + d * w;
+          const next = near + d * w;
+          let t = out[i + d] + A; if (t < v) v = t;
+          t = out[near] + A; if (t < v) v = t;
+          t = out[near - 1] + B; if (t < v) v = t;
+          t = out[near + 1] + B; if (t < v) v = t;
+          t = out[near - 2] + C; if (t < v) v = t;
+          t = out[near + 2] + C; if (t < v) v = t;
+          t = out[next - 1] + C; if (t < v) v = t;
+          t = out[next + 1] + C; if (t < v) v = t;
+        } else v = Math.min(v, at(x + d, y) + A, at(x, y + d) + A, at(x - 1, y + d) + B, at(x + 1, y + d) + B, at(x - 2, y + d) + C, at(x + 2, y + d) + C, at(x - 1, y + 2 * d) + C, at(x + 1, y + 2 * d) + C);
+        out[i] = v;
+      }
     }
-    k = 0;
-    for (let q = 0; q < len; q++) {
-      while (z[k + 1] < q) k++;
-      out[start + q * step] = sq(q - v[k]) + f[v[k]];
-    }
-  };
-  for (let x = 0; x < w; x++) line(x, w, h);
-  for (let y = 0; y < h; y++) line(y * w, 1, w);
-  for (let i = 0; i < out.length; i++) out[i] = Math.sqrt(out[i]);
+  }
   return out;
 }
 
@@ -128,16 +133,19 @@ export function shapeLand(plan: ShapePlan): Shape {
     const HALL = 292;
     const across = (p: Point) => hypot((p.x - c.x) / flat, p.y - c.y) + (bend(p.x, p.y) - 0.5) * 150;
     const outer = plan.h * 0.56;
-    paint(SOLID, (p) => across(p) > outer);
+    const out = new Float32Array(W * H);
+    for (let i = 0; i < out.length; i++) out[i] = across(mid(i));
+    paint(SOLID, (_, i) => out[i] > outer);
     for (let ring = 1; ring * HALL < outer; ring++) {
       const doors = Array.from({ length: 2 + Math.floor(ring * 0.9) }, () => rand() * TAU);
       const wet = ring % 4 === 3;
-      paint(wet ? HOLE : SOLID, (p) => {
-        const d = Math.abs(across(p) - ring * HALL);
-        if (d > (wet ? 38 : 15)) return false;
+      for (let i = 0; i < out.length; i++) {
+        const d = Math.abs(out[i] - ring * HALL);
+        if (d > (wet ? 38 : 15)) continue;
+        const p = mid(i);
         const a = atan2((p.y - c.y) * flat, p.x - c.x);
-        return wet || !doors.some((t) => Math.abs(atan2(sin(a - t), cos(a - t))) * ring * HALL < 58);
-      });
+        if (wet || !doors.some((t) => Math.abs(atan2(sin(a - t), cos(a - t))) * ring * HALL < 58)) grid[i] = wet ? HOLE : SOLID;
+      }
       // Cracks run outward and part the halls into rooms.
       for (let k = 0; k < 2 + ring; k++) {
         const t = rand() * TAU;
@@ -185,7 +193,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       }
     }
     // Large chambers here and there, with a pillar of coral in some.
-    for (let k = 0; k < 26; k++) {
+    for (let k = 0; k < 26 * WIDER; k++) {
       const p = { x: ox + size * (1 + Math.floor(rand() * (nx - 2)) + 0.5), y: oy + size * (1 + Math.floor(rand() * (ny - 2)) + 0.5) };
       disc(p, 176 + rand() * 80);
       if (k % 3 === 0) disc(p, 46, k % 2 ? HOLE : SOLID);
@@ -198,7 +206,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       const from = index({ x: p.x + (lump(p.x, p.y) - 0.5) * 74, y: p.y + (lump(p.y + 500, p.x) - 0.5) * 74 });
       grid[i] = edge(p) < 40 ? SOLID : old[from];
     }
-    for (let k = 0; k < 900 && flows.length < 46; k++) {
+    for (let k = 0; k < 900 * WIDER && flows.length < 46 * WIDER; k++) {
       const x = 1 + Math.floor(rand() * (nx - 2));
       const y = 1 + Math.floor(rand() * (ny - 2));
       const flat = !!right[y * nx + x];
@@ -213,7 +221,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     const wall = plan.w * 0.5;
     const drift = noise(seed + 1, 700);
     const border = (y: number) => wall + (drift(0, y) - 0.5) * 520;
-    for (let k = 0; k < 900; k++) {
+    for (let k = 0; k < 900 * WIDER; k++) {
       const p = { x: rand() * wall * 1.1, y: 120 + rand() * (plan.h - 240) };
       if (p.x > border(p.y) - 170 || !away(p, 110)) continue;
       const r = 90 + rand() * 170;
@@ -252,30 +260,42 @@ export function shapeLand(plan: ShapePlan): Shape {
     }
   } else if (style === 'islands') {
     const isles = places.map((p) => ({ x: p.x, y: p.y, r: p.r + 74 }));
-    for (let k = 0; k < 5200; k++) {
-      const p = { x: 200 + rand() * (plan.w - 400), y: 200 + rand() * (plan.h - 400), r: k < 900 ? 210 + rand() * 170 : 105 + rand() * 90 };
-      if (isles.every((q) => gap(p, q) > p.r + q.r + 62)) isles.push(p);
+    // The largest one is less than this from its middle to its shore, with the gap to the next.
+    const AROUND = 460;
+    const around = new Near<(typeof isles)[number]>(AROUND);
+    for (const s of isles) around.add(s, AROUND);
+    for (let k = 0; k < 5200 * WIDER; k++) {
+      const p = { x: 200 + rand() * (plan.w - 400), y: 200 + rand() * (plan.h - 400), r: k < 900 * WIDER ? 210 + rand() * 170 : 105 + rand() * 90 };
+      if (!isles.slice(0, places.length).every((q) => gap(p, q) > p.r + q.r + 62) || !around.at(p).every((q) => gap(p, q) > p.r + q.r + 62)) continue;
+      isles.push(p);
+      around.add(p, p.r + AROUND);
     }
     const ragged = noise(seed + 1, 130);
     paint(HOLE, () => true);
     for (const s of isles) {
       const lean = rand() * TAU;
-      paint(OPEN, (p) => {
+      const far = s.r * 1.25;
+      for (let y = Math.max(0, Math.floor((s.y - far) / CELL)); y <= Math.min(H - 1, (s.y + far) / CELL); y++) for (let x = Math.max(0, Math.floor((s.x - far) / CELL)); x <= Math.min(W - 1, (s.x + far) / CELL); x++) {
+        const p = mid(y * W + x);
         const d = gap(p, s);
-        if (d > s.r * 1.25) return false;
+        if (d > far) continue;
         const a = atan2(p.y - s.y, p.x - s.x);
-        return d < s.r * (1 + cos((a - lean) * 2) * 0.1) + (ragged(p.x, p.y) - 0.62) * 90;
-      });
+        if (d < s.r * (1 + cos((a - lean) * 2) * 0.1) + (ragged(p.x, p.y) - 0.62) * 90) grid[y * W + x] = OPEN;
+      }
     }
     for (const s of places) disc(s, s.r + 10);
     // Bridges of light: enough to reach every island, and some more so there is a choice.
-    const pairsOf = isles.flatMap((a, i) => isles.slice(i + 1).map((b) => ({ a, b, far: gap(a, b) - a.r - b.r }))).filter((e) => e.far < 520).sort((a, b) => a.far - b.far);
+    const pairsOf: { a: (typeof isles)[number]; b: (typeof isles)[number]; far: number }[] = [];
+    isles.forEach((a, i) => { for (let k = i + 1; k < isles.length; k++) { const b = isles[k]; const far = gap(a, b) - a.r - b.r; if (far < 520) pairsOf.push({ a, b, far }); } });
+    pairsOf.sort((a, b) => a.far - b.far);
     const group = new Map(isles.map((s, i) => [s, i]));
     const linked: [Point, Point][] = [];
     for (const { a, b, far } of pairsOf) {
       const [ga, gb] = [group.get(a)!, group.get(b)!];
-      const free = !linked.some(([p, q]) => crosses(a, b, p, q)) && isles.every((s) => s === a || s === b || segmentGap(s, a, b) > s.r * 0.9);
-      if (ga === gb ? !(free && far < 190 && rand() < 0.36) : !free && far < 400) continue;
+      if (ga === gb && far >= 190) continue;
+      const close = (p: Point) => Math.abs(p.x - a.x) < 1500 && Math.abs(p.y - a.y) < 1500;
+      const free = !linked.some(([p, q]) => close(p) && crosses(a, b, p, q)) && isles.every((s) => s === a || s === b || !close(s) || segmentGap(s, a, b) > s.r * 0.9);
+      if (ga === gb ? !(free && rand() < 0.36) : !free && far < 400) continue;
       linked.push([a, b]);
       if (ga !== gb) for (const [s, g] of group) if (g === gb) group.set(s, ga);
     }
@@ -291,7 +311,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       const q = { x: p.x + (crack(p.x, p.y) - 0.5) * 90, y: p.y + (crack(p.y + 900, p.x) - 0.5) * 90 };
       const [cx, cy] = [Math.floor(q.x / size) + 1, Math.floor(q.y / size) + 1];
       let [a, b, na, nb] = [1e9, 1e9, 0, 0];
-      for (let j = cy - 2; j <= cy + 2; j++) for (let i = cx - 2; i <= cx + 2; i++) {
+      for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
         const n = j * cols + i;
         if (i < 0 || i >= cols || !seeds[n]) continue;
         const d = gap(q, seeds[n]);
@@ -318,7 +338,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     disc(peak, 176, HOLE);
     // Two ways up to the crater.
     for (const a of [0.5, 0.5 + Math.PI]) strip({ x: peak.x + cos(a) * 200, y: peak.y + sin(a) * 200 }, { x: peak.x + cos(a) * 420, y: peak.y + sin(a) * 420 }, 50);
-    for (let k = 0; k < 240; k++) {
+    for (let k = 0; k < 240 * WIDER; k++) {
       const p = { x: rand() * plan.w, y: rand() * plan.h };
       if (gap(p, peak) > 1300 && away(p, 150)) { const r = 34 + rand() * 60; for (let i = 0; i < 4; i++) disc({ x: p.x + (rand() - 0.5) * r * 2, y: p.y + (rand() - 0.5) * r }, r * (0.45 + rand() * 0.4), SOLID); }
     }
@@ -352,7 +372,7 @@ export function shapeLand(plan: ShapePlan): Shape {
   }
   if (style === 'caves') {
     const pool = noise(seed + 4, 260);
-    const depth = distances(Uint8Array.from(grid, (v) => +(v !== OPEN)), W, H);
+    const depth = distances(grid, W, H);
     paint(HOLE, (p, i) => grid[i] === OPEN && depth[i] * CELL > 74 && pool(p.x, p.y) > 0.66);
   }
   const ragged = noise(seed + 6, 60);
@@ -370,6 +390,10 @@ export function shapeLand(plan: ShapePlan): Shape {
   const bridges: Bridge[] = [];
   const decks: [Point, Point][] = [];
   const deckAt = new Uint8Array(W * H);
+  /** Which planks are anywhere near, by place. */
+  const deckNet = new Map<number, [Point, Point][]>();
+  const NET = 256;
+  const planksBy = (x: number, y: number): readonly [Point, Point][] => deckNet.get(Math.floor(y / NET) * 65536 + Math.floor(x / NET)) ?? [];
   /** Lays planks across the hole between two points on firm ground. */
   const span = (a: Point, b: Point) => {
     const far = gap(a, b);
@@ -382,7 +406,12 @@ export function shapeLand(plan: ShapePlan): Shape {
       const [p, q] = [at(Math.max(0, from - 20)), at(Math.min(far, t + 20))];
       const len = Math.round(gap(p, q));
       bridges.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, angle: atan2(q.y - p.y, q.x - p.x), len });
-      decks.push([p, q]);
+      const planks: [Point, Point] = [p, q];
+      decks.push(planks);
+      for (let y = Math.floor((Math.min(p.y, q.y) - 210) / NET); y <= Math.floor((Math.max(p.y, q.y) + 210) / NET); y++) for (let x = Math.floor((Math.min(p.x, q.x) - 210) / NET); x <= Math.floor((Math.max(p.x, q.x) + 210) / NET); x++) {
+        const list = deckNet.get(y * 65536 + x);
+        if (list) list.push(planks); else deckNet.set(y * 65536 + x, [planks]);
+      }
       for (let k = 0; k <= len; k += 6) {
         const c = index({ x: p.x + ((q.x - p.x) * k) / len, y: p.y + ((q.y - p.y) * k) / len });
         deckAt[c] = 1;
@@ -411,19 +440,38 @@ export function shapeLand(plan: ShapePlan): Shape {
     if (deck) return 0.7;
     return (used[c] ? 0.45 : 0.8 + wander(x * 32, y * 32) * 0.9) + (solid ? 5 + solid * 3 : 0) + (hole ? 5 + hole * 3 : 0) + border;
   };
-  let costs = new Float32Array(rw * rh);
-  const price = () => { for (let i = 0; i < costs.length; i++) costs[i] = cost(i); };
+  const costs = new Float32Array(rw * rh);
+  /** Works out again what walking costs, everywhere or only around a new way. */
+  const price = (line?: Point[]) => {
+    if (!line) { for (let i = 0; i < costs.length; i++) costs[i] = cost(i); return; }
+    for (const p of line) {
+      const c = cellOf(p);
+      const [x, y] = [c % rw, Math.floor(c / rw)];
+      for (let j = Math.max(0, y - 3); j <= Math.min(rh - 1, y + 3); j++) for (let i = Math.max(0, x - 3); i <= Math.min(rw - 1, x + 3); i++) costs[j * rw + i] = cost(j * rw + i);
+    }
+  };
   const cellOf = (p: Point) => Math.min(rh - 1, Math.floor(p.y / CELL / S)) * rw + Math.min(rw - 1, Math.floor(p.x / CELL / S));
   const centre = (c: number): Point => ({ x: ((c % rw) + 0.5) * CELL * S, y: (Math.floor(c / rw) + 0.5) * CELL * S });
   const roads: Point[][] = [];
+  const best = new Float32Array(rw * rh).fill(1e9);
+  const back = new Int32Array(rw * rh);
+  const touched: number[] = [];
   /** The cheapest way from a point to another, or to the nearest way there already is. */
   const lead = (from: Point, to: Point | null) => {
     const start = cellOf(from);
     const goal = to ? cellOf(to) : -1;
-    const best = new Float32Array(rw * rh).fill(1e9);
-    const back = new Int32Array(rw * rh).fill(-1);
+    for (const c of touched) best[c] = 1e9;
+    touched.length = 0;
     const heap = new Heap();
     best[start] = 0;
+    touched.push(start);
+    // A guess makes the search head for the goal. The way it finds is good, not perfect, and that is how paths are.
+    const [gx, gy] = [goal % rw, Math.floor(goal / rw)];
+    const hope = (c: number) => {
+      if (goal < 0) return 0;
+      const [dx, dy] = [Math.abs((c % rw) - gx), Math.abs(Math.floor(c / rw) - gy)];
+      return (Math.max(dx, dy) + 0.42 * Math.min(dx, dy)) * 0.95;
+    };
     heap.push(start, 0);
     let end = -1;
     for (let c = heap.pop(); c >= 0; c = heap.pop()) {
@@ -434,12 +482,13 @@ export function shapeLand(plan: ShapePlan): Shape {
         const n = (y + dy) * rw + x + dx;
         const total = best[c] + costs[n] * (dx && dy ? 1.42 : 1);
         if (total >= best[n]) continue;
+        if (best[n] === 1e9) touched.push(n);
         best[n] = total;
         back[n] = c;
-        heap.push(n, total);
+        heap.push(n, total + hope(n));
       }
     }
-    if (end < 0) return;
+    if (end < 0) return [];
     const cells: number[] = [];
     for (let c = end; c !== start; c = back[c]) cells.push(c);
     cells.push(start);
@@ -448,7 +497,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     // Holes on the way get a bridge or, on lava, a causeway. Walls get a doorway.
     let dry = 0;
     for (let i = 1; i < line.length; i++) {
-      const wet = grid[index(line[i])] === HOLE && !decks.some(([a, b]) => segmentGap(line[i], a, b) < 26);
+      const wet = grid[index(line[i])] === HOLE && !planksBy(line[i].x, line[i].y).some(([a, b]) => segmentGap(line[i], a, b) < 26);
       if (wet && i < line.length - 1) continue;
       if (i - dry > 1) {
         if (style === 'plates') for (let k = dry + 1; k <= i; k++) strip(line[k - 1], line[k], 46);
@@ -469,12 +518,13 @@ export function shapeLand(plan: ShapePlan): Shape {
       }
     }
     // Along the edge of a hole a way needs firm ground too, except where planks lie.
-    for (const p of line) if (!decks.some(([a, b]) => segmentGap(p, a, b) < 40)) {
+    for (const p of line) if (!planksBy(p.x, p.y).some(([a, b]) => segmentGap(p, a, b) < 40)) {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const c = index({ x: p.x + dx * CELL, y: p.y + dy * CELL }); if (hypot(dx, dy) < 2.3 && grid[c] === HOLE) grid[c] = OPEN; }
     }
     for (const c of cells) used[c] = 1;
     roads.push(line.filter((_, i) => i % 3 === 0 || i === line.length - 1));
-    price();
+    price(line);
+    return line;
   };
   price();
   for (const road of plan.roads) for (let i = 1; i < road.length; i++) lead(road[i - 1], road[i]);
@@ -498,25 +548,28 @@ export function shapeLand(plan: ShapePlan): Shape {
     }
     return list;
   };
-  let seen = new Uint8Array(W * H);
+  const seen = new Uint8Array(W * H);
   spread(index(places[0]), seen);
   const tried = new Uint8Array(W * H);
   for (let i = 0; i < grid.length; i++) {
     if (seen[i] || tried[i] || !roomy(i)) continue;
     const pocket = spread(i, tried);
     if (pocket.length > 60) {
-      lead(mid(pocket[pocket.length >> 1]), null);
-      seen = new Uint8Array(W * H);
-      spread(index(places[0]), seen);
+      // What the new way has opened belongs to the rest from now on.
+      for (const p of lead(mid(pocket[pocket.length >> 1]), null)) if (!seen[index(p)] && firm(index(p))) spread(index(p), seen);
+      if (!seen[i]) spread(i, seen);
     } else for (const c of pocket) for (const n of [c, c - 1, c + 1, c - W, c + W]) if (grid[n] === OPEN) grid[n] = style === 'plates' || style === 'islands' ? HOLE : SOLID;
   }
 
   // ---- distances ----
 
   const signed = (what: number): Float32Array => {
-    const inside = distances(Uint8Array.from(grid, (v) => +(v !== what)), W, H);
-    const outside = distances(Uint8Array.from(grid, (v) => +(v === what)), W, H);
-    return outside.map((v, i) => (Math.min(v, 90) - Math.min(inside[i], 90) + (v > 0 ? -0.5 : 0.5)) * CELL);
+    const [here, rest] = [new Uint8Array(grid.length), new Uint8Array(grid.length)];
+    for (let i = 0; i < grid.length; i++) { if (grid[i] === what) here[i] = 1; else rest[i] = 1; }
+    const inside = distances(rest, W, H);
+    const out = distances(here, W, H);
+    for (let i = 0; i < out.length; i++) out[i] = (out[i] > 0 ? Math.min(out[i], 90) - 0.5 : 0.5 - Math.min(inside[i], 90)) * CELL;
+    return out;
   };
   const read = (field: Float32Array) => (x: number, y: number) => {
     const fx = Math.max(0, Math.min(W - 1.001, x / CELL - 0.5));
@@ -536,7 +589,7 @@ export function shapeLand(plan: ShapePlan): Shape {
   const onDeck = (x: number, y: number) => {
     if (deckNear[index({ x, y })] * CELL > 200) return -999;
     let near = 999;
-    for (const [a, b] of decks) { if (Math.abs(a.x - x) > 700 || Math.abs(a.y - y) > 700) continue; near = Math.min(near, segmentGap({ x, y }, a, b)); }
+    for (const [a, b] of planksBy(x, y)) near = Math.min(near, segmentGap({ x, y }, a, b));
     return DECK + 3 - near;
   };
   const roadNear = distances(roadAt, W, H);

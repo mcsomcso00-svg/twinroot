@@ -1,7 +1,7 @@
 // Which key does what. Every keyboard side and every gamepad has its own table, and players can change all of it.
 import type { Device } from './input';
 
-export const ACTS = ['up', 'down', 'left', 'right', 'attack', 'dodge', 'jump', 'swap', 'skill1', 'skill2', 'skill3', 'ult', 'lock', 'potion', 'interact', 'menu'] as const;
+export const ACTS = ['up', 'down', 'left', 'right', 'attack', 'dodge', 'jump', 'swap', 'skill1', 'skill2', 'skill3', 'ult', 'lock', 'potion', 'interact', 'menu', 'ride'] as const;
 export type Act = (typeof ACTS)[number];
 /** Up to two keys for each action. Mouse buttons are called Mouse0 to Mouse4, gamepad buttons Pad0 and up. */
 export type Binds = Record<Act, [string, string]>;
@@ -9,15 +9,15 @@ export type Binds = Record<Act, [string, string]>;
 const one = (a: string, b = ''): [string, string] => [a, b];
 const KBM: Binds = {
   up: one('KeyW'), down: one('KeyS'), left: one('KeyA'), right: one('KeyD'), attack: one('Mouse0', 'KeyG'), dodge: one('Space'), jump: one('KeyV'),
-  swap: one('KeyQ'), skill1: one('Digit1', 'Mouse2'), skill2: one('Digit2', 'KeyR'), skill3: one('Digit3', 'KeyT'), ult: one('KeyZ', 'Mouse1'), lock: one('KeyX'), potion: one('KeyF'), interact: one('KeyE'), menu: one('KeyC'),
+  swap: one('KeyQ'), skill1: one('Digit1', 'Mouse2'), skill2: one('Digit2', 'KeyR'), skill3: one('Digit3', 'KeyT'), ult: one('KeyZ', 'Mouse1'), lock: one('KeyX'), potion: one('KeyF'), interact: one('KeyE'), menu: one('KeyC'), ride: one('KeyB'),
 };
 const KB2: Binds = {
   up: one('ArrowUp'), down: one('ArrowDown'), left: one('ArrowLeft'), right: one('ArrowRight'), attack: one('Period', 'Numpad0'), dodge: one('Slash', 'NumpadDecimal'), jump: one('Semicolon', 'NumpadEnter'),
-  swap: one('Comma', 'Numpad4'), skill1: one('KeyL', 'Numpad1'), skill2: one('KeyO', 'Numpad2'), skill3: one('KeyP', 'Numpad3'), ult: one('KeyJ', 'Numpad9'), lock: one('KeyI', 'Numpad7'), potion: one('KeyN', 'Numpad5'), interact: one('KeyM', 'Numpad6'), menu: one('KeyK', 'Numpad8'),
+  swap: one('Comma', 'Numpad4'), skill1: one('KeyL', 'Numpad1'), skill2: one('KeyO', 'Numpad2'), skill3: one('KeyP', 'Numpad3'), ult: one('KeyJ', 'Numpad9'), lock: one('KeyI', 'Numpad7'), potion: one('KeyN', 'Numpad5'), interact: one('KeyM', 'Numpad6'), menu: one('KeyK', 'Numpad8'), ride: one('KeyU', 'NumpadAdd'),
 };
 const PAD: Binds = {
   up: one(''), down: one(''), left: one(''), right: one(''), attack: one('Pad2', 'Pad7'), dodge: one('Pad0'), jump: one('Pad6'),
-  swap: one('Pad13'), skill1: one('Pad5'), skill2: one('Pad4'), skill3: one('Pad3'), ult: one('Pad15'), lock: one('Pad10'), potion: one('Pad12'), interact: one('Pad1'), menu: one('Pad11'),
+  swap: one('Pad13'), skill1: one('Pad5'), skill2: one('Pad4'), skill3: one('Pad3'), ult: one('Pad15'), lock: one('Pad10'), potion: one('Pad12'), interact: one('Pad1'), menu: one('Pad11'), ride: one('Pad14'),
 };
 /** Directions on a gamepad always come from the stick. */
 export const FIXED: Act[] = ['up', 'down', 'left', 'right'];
@@ -47,6 +47,15 @@ export class Keys {
       }
     }
     this.mouseAim = s.mouseAim !== false;
+    // Saved before an action existed: its usual key may be taken by now, and then it has to be chosen by hand.
+    for (const b of BOARDS) {
+      const shared: Board[] = b.startsWith('pad') ? [b] : ['kbm', 'kb2'];
+      for (const a of ACTS) {
+        if (s.binds[b]?.[a]) continue;
+        const taken = new Set(shared.flatMap((o) => ACTS.filter((x) => s.binds![o]?.[x]).flatMap((x) => this.binds[o][x])));
+        this.binds[b][a] = this.binds[b][a].map((k) => (taken.has(k) ? '' : k)) as [string, string];
+      }
+    }
   }
 
   static load(): Keys {

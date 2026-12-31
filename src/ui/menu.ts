@@ -6,18 +6,19 @@ import { ACTS, boardOf, BOARDS, FIXED, keyName, type Act, type Board, type Keys 
 import { boss } from '../render/bosses';
 import { foe } from '../render/foes';
 import type { Biome } from '../sim/map';
-import { OpenWorld } from '../sim/openworld';
+import { begun, OpenWorld } from '../sim/openworld';
+import { backup, canUndo, readBackup, restore, undoRestore, type Backup } from '../save';
 import type { World } from '../sim/world';
 import { button, el, picture } from './dom';
 import { characters, controlCards } from './lobby';
 import { isTouch } from '../input/touch';
 import { cleanCode, type Room } from '../net/room';
 import type { OrderArgs, OrderName } from '../sim/orders';
-import { ACT_NAMES, HELP, MENU, NET, TEXT } from './strings';
+import { ACT_NAMES, BACKUP, HELP, MENU, NET, TEXT } from './strings';
 import { keepSettings, settings } from './settings';
 
-export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
-type Page = 'main' | 'controls' | 'help' | 'lands' | 'online';
+export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string, back?: boolean): void; keep(): void; reload(): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
+type Page = 'main' | 'controls' | 'help' | 'lands' | 'online' | 'backup';
 
 export class Menu {
   open = false;
@@ -75,7 +76,7 @@ export class Menu {
 
   private draw() {
     this.root.className = `pause ${this.page}`;
-    this.root.replaceChildren(...(this.page === 'main' ? this.main() : this.page === 'controls' ? this.controls() : this.page === 'lands' ? this.lands() : this.page === 'online' ? this.online() : this.help()));
+    this.root.replaceChildren(...(this.page === 'main' ? this.main() : this.page === 'controls' ? this.controls() : this.page === 'lands' ? this.lands() : this.page === 'online' ? this.online() : this.page === 'backup' ? this.backup() : this.help()));
   }
 
   private main(): HTMLElement[] {
@@ -91,6 +92,7 @@ export class Menu {
       ...(open ? [button(MENU.lands, () => this.go('lands')), button(MENU.online, () => this.go('online'))] : []),
       button(MENU.controls, () => this.go('controls')),
       button(MENU.help, () => this.go('help')),
+      ...(open ? [button(MENU.backup, () => this.go('backup'))] : []),
       button(open ? TEXT.toCamp : TEXT.restart, () => this.actions.restart()),
       ...(far ? [] : [button(open ? TEXT.toArena : TEXT.toLand, () => this.actions.switchMode())]),
     );
@@ -107,14 +109,13 @@ export class Menu {
     const group = el('div', 'choice');
     HARD.forEach((h, i) => group.append(button(h.name, (b) => { this.actions.give('hard', [i]); for (const o of group.children) o.classList.toggle('on', o === b); }, w.hard === i ? 'on' : '')));
     row(TEXT.hard, group);
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.min = '0';
-    slider.max = '100';
-    slider.value = String(Math.round(settings.volume * 100));
-    slider.setAttribute('aria-label', MENU.sound);
-    slider.addEventListener('input', () => { settings.volume = Number(slider.value) / 100; keepSettings(); this.actions.volume(); });
-    row(MENU.sound, slider);
+    for (const [key, name] of [['volume', MENU.sound], ['music', MENU.music]] as const) {
+      const slider = document.createElement('input');
+      Object.assign(slider, { type: 'range', min: '0', max: '100', value: String(Math.round(settings[key] * 100)) });
+      slider.setAttribute('aria-label', name);
+      slider.addEventListener('input', () => { settings[key] = Number(slider.value) / 100; keepSettings(); this.actions.volume(); });
+      row(name, slider);
+    }
     for (const key of ['shake', 'numbers'] as const) {
       const b = button(settings[key] ? MENU.on : MENU.off, () => { settings[key] = !settings[key]; keepSettings(); b.textContent = settings[key] ? MENU.on : MENU.off; b.classList.toggle('on', settings[key]); }, settings[key] ? 'on' : '');
       row(MENU[key], b);
@@ -141,11 +142,14 @@ export class Menu {
       const field = document.createElement('input');
       Object.assign(field, { type: 'text', maxLength: 5, placeholder: 'ABC23', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, className: 'code', value: room.code });
       field.setAttribute('aria-label', NET.code);
-      const enter = () => { if (cleanCode(field.value).length === 5) this.actions.joinRoom(field.value); else field.focus(); };
+      const enter = (back = false) => { if (cleanCode(field.value).length === 5) this.actions.joinRoom(field.value, back); else field.focus(); };
       field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') enter(); });
       const line = el('div', 'enter');
-      line.append(field, button(NET.join, enter, 'first'));
+      line.append(field, button(NET.join, () => enter(), 'first'));
       theirs.append(el('h3', '', NET.join), el('p', 'sub', NET.joinAbout), line);
+      // Only an empty place can take the old hero in, so nothing is ever written over.
+      if (begun((this.world as OpenWorld).save())) theirs.append(el('p', 'sub dim', NET.backWhere));
+      else theirs.append(button(NET.back, () => enter(true)), el('p', 'sub dim', NET.backAbout));
       ways.append(mine, theirs);
       sheet.append(el('p', 'sub', NET.about), el('h3', '', NET.who), characters(this.world as OpenWorld, (n) => this.actions.pick(n)), ways, ...(trouble ? [trouble] : []), el('p', 'sub dim', NET.privacy));
       return [sheet];
@@ -165,6 +169,68 @@ export class Menu {
     row.append(button(host || !room.step ? (state === 'joining' ? NET.cancel : NET.leave) : NET.guestLeave, () => this.actions.leaveRoom()));
     sheet.append(row);
     return [sheet];
+  }
+
+  // ---- a copy of everything ----
+
+  private backup(): HTMLElement[] {
+    const sheet = el('div', 'sheet');
+    const head = el('div', 'headline');
+    head.append(el('h2', '', BACKUP.title), button(MENU.back, () => this.leavePage()));
+    this.actions.keep();
+    const { room } = this.actions;
+    const away = !!room && room.state !== 'off';
+    const list = (b: Backup) => {
+      const ul = el('ul', 'copies');
+      b.saves.forEach((s, i) => ul.append(el('li', begun(s) ? '' : 'dim', begun(s) ? BACKUP.line(i, s.level, LANDS[s.land].name, s.cycle) : BACKUP.none(i))));
+      return ul;
+    };
+    const now = backup();
+    const some = now.saves.some(begun);
+    const note = el('p', 'status');
+    const ways = el('div', 'ways');
+    const out = el('section');
+    const get = button(BACKUP.get, () => { void this.hand(now).then((how) => { if (how) note.textContent = BACKUP.done; }); }, 'first');
+    get.disabled = !some;
+    out.append(el('h3', '', BACKUP.get), el('p', 'sub', BACKUP.getAbout), list(now), get);
+    const back = el('section');
+    const file = document.createElement('input');
+    Object.assign(file, { type: 'file', accept: '.json,application/json', hidden: true });
+    const found = el('div');
+    file.addEventListener('change', () => {
+      const [f] = file.files ?? [];
+      file.value = '';
+      if (!f) return;
+      void f.text().then((text) => {
+        const b = readBackup(text);
+        if (!b) { found.replaceChildren(el('p', 'warn', BACKUP.bad)); return; }
+        const day = new Date(b.at);
+        found.replaceChildren(el('p', 'sub', BACKUP.from(Number.isNaN(day.getTime()) ? '' : day.toLocaleString('zh-Hant'))), list(b), el('p', 'sub', BACKUP.sure),
+          button(BACKUP.put, () => { if (restore(b)) this.actions.reload(); else found.replaceChildren(el('p', 'warn', BACKUP.full)); }, 'danger'));
+      });
+    });
+    const choose = button(BACKUP.choose, () => file.click());
+    choose.disabled = away;
+    back.append(el('h3', '', BACKUP.put), el('p', 'sub', away ? BACKUP.away : BACKUP.putAbout), choose, file, found);
+    if (!away && canUndo()) back.append(button(BACKUP.undo, () => { if (undoRestore()) this.actions.reload(); }));
+    ways.append(out, back);
+    sheet.append(head, el('p', 'sub', BACKUP.about), ways, note);
+    return [sheet];
+  }
+
+  /** Hands the file over: phones offer where to put it, computers save it. */
+  private async hand(b: Backup): Promise<boolean> {
+    const name = `twinroot-${b.at.slice(0, 10)}.json`;
+    const file = new File([JSON.stringify(b)], name, { type: 'application/json' });
+    if (isTouch() && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return true; } catch (e) { if ((e as Error).name === 'AbortError') return false; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return true;
   }
 
   // ---- going back ----

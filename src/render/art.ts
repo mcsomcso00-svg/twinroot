@@ -11,14 +11,17 @@ import { boss, BOSS_FRAMES } from './bosses';
 import { FOE_FRAMES, foe, type Pose } from './foes';
 import { SOIL } from './ground';
 import { arrow, bloom, bolt, briar, chest, fire, heart, oldRoot, rock, seedShot, shrine, tent, tree, TREES, tuft } from './nature';
-import { gearIcon, hero, lookKey, weapon, type Look } from './people';
+import { gearIcon, hero, leg, lookKey, weapon, type Look } from './people';
 import { mixRGB, type Pix } from './pix';
+import { mount } from './rides';
+import type { MountId } from '../data/joy';
+import type { LegendId } from '../data/secrets';
 import {
   bath, beacon, bell, brazier, cage, cocoon, dew, digSpot, essenceGem, firefly, folk, glimmer, house, iceBlock, iceShot, kettle, manaDrop, meteor, pillar, raceStone, smith,
   snare, sparkShot, spiritShot, totem, tower, treant, well,
 } from './places';
 import { block, bossShot, egg, falling, FALLING, helperTotem, limb, mine } from './props';
-import { altar, bars, bridge, merchant, plate, portal, prop, puddle, spring, tablet, trap, wall } from './works';
+import { altar, bars, board, bridge, merchant, plate, portal, prop, puddle, spring, tablet, trap, wall } from './works';
 
 /** Shows art pixels at their size in the world. */
 export const FINE = 0.5;
@@ -131,6 +134,7 @@ export function createArt(scene: Phaser.Scene) {
   labels(scene);
   add('bars', bars());
   add('tablet', tablet());
+  add('board', board());
 
   add('shadow', soft(32, [[0, 'rgba(18,12,34,.6)'], [0.6, 'rgba(18,12,34,.4)'], [1, 'rgba(18,12,34,0)']], 0.45));
   add('glow', soft(64, [[0, 'rgba(255,226,160,.9)'], [0.4, 'rgba(255,190,110,.3)'], [1, 'rgba(255,170,90,0)']]));
@@ -218,7 +222,12 @@ const need = (scene: Phaser.Scene, key: string, paint: () => Pix) => {
 export const heroArt = (scene: Phaser.Scene, id: 0 | 1, look: Look, back: boolean, frame: number) =>
   need(scene, `hero${id}${lookKey(look)}${back ? 'b' : 'f'}${frame}`, () => hero(id, look, back, frame));
 
-export const weaponArt = (scene: Phaser.Scene, kind: WeaponKind, rarity: number) => need(scene, `weapon-${kind}${rarity}`, () => weapon(kind, rarity));
+export const weaponArt = (scene: Phaser.Scene, item: { kind?: WeaponKind; rarity: number; legend?: LegendId }) =>
+  need(scene, `weapon-${item.legend ?? item.kind}${item.rarity}`, () => weapon(item.kind!, item.rarity, item.legend));
+
+export const legArt = (scene: Phaser.Scene, id: 0 | 1) => need(scene, `leg${id}`, () => leg(id));
+
+export const mountArt = (scene: Phaser.Scene, id: MountId, frame: number) => need(scene, `mount-${id}${frame}`, () => mount(id, frame));
 
 /** Helpers of a boss look like their owner. */
 export const helperArt = (scene: Phaser.Scene, kind: 'egg' | 'totem' | 'arm', colour: number, stage: number, pose: Pose, frame: number) => {
@@ -252,7 +261,7 @@ export function foeJobs(scene: Phaser.Scene, land: number): (() => void)[] {
 
 /** Bag picture as a texture, for things lying on the ground. */
 export function itemArt(scene: Phaser.Scene, item: Item) {
-  if (item.kind) return weaponArt(scene, item.kind, item.rarity);
+  if (item.kind) return weaponArt(scene, item);
   const key = `item-${item.base}${item.rarity}`;
   if (!scene.textures.exists(key)) scene.textures.addCanvas(key, gearIcon(item).canvas());
   return key;

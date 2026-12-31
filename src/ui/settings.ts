@@ -2,10 +2,11 @@
 const STORE = import.meta.env?.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('test') ? 'twinroot-settings-test' : 'twinroot-settings';
 
 function load() {
-  const base = { volume: 0.7, shake: true, numbers: true };
+  const base = { volume: 0.7, music: 0.5, shake: true, numbers: true };
   try {
     const s = JSON.parse(localStorage.getItem(STORE) ?? 'null') as Partial<typeof base> | null;
     if (typeof s?.volume === 'number') base.volume = Math.max(0, Math.min(1, s.volume));
+    if (typeof s?.music === 'number') base.music = Math.max(0, Math.min(1, s.music));
     if (typeof s?.shake === 'boolean') base.shake = s.shake;
     if (typeof s?.numbers === 'boolean') base.numbers = s.numbers;
   } catch { /* Nothing stored, or not allowed to look. */ }

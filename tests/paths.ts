@@ -19,16 +19,21 @@ export function flowTo(map: GameMap, goal: Point, limit = Infinity) {
     }
   }
   const index = (x: number, y: number) => Math.floor(y / CELL) * w + Math.floor(x / CELL);
-  const queue = [index(goal.x, goal.y)];
+  const queue = new Int32Array(w * h + 1);
+  let end = 1;
+  queue[0] = index(goal.x, goal.y);
   steps[queue[0]] = 0;
-  for (let i = 0; i < queue.length; i++) {
+  for (let i = 0; i < end; i++) {
     const at = queue[i];
     if (steps[at] >= limit) break;
     const x = at % w;
-    for (const [next, ok] of [[at - 1, x > 0], [at + 1, x < w - 1], [at - w, true], [at + w, true]] as [number, boolean][]) {
-      if (!ok || next < 0 || next >= w * h || steps[next] >= 0 || blocked[next]) continue;
+    // Maps are large and this runs often, so nothing is allocated in here.
+    for (let side = 0; side < 4; side++) {
+      if ((side === 0 && x === 0) || (side === 1 && x === w - 1)) continue;
+      const next = side === 0 ? at - 1 : side === 1 ? at + 1 : side === 2 ? at - w : at + w;
+      if (next < 0 || next >= w * h || steps[next] >= 0 || blocked[next]) continue;
       steps[next] = steps[at] + 1;
-      queue.push(next);
+      queue[end++] = next;
     }
   }
   const nearby = (x: number, y: number) => {

@@ -1,6 +1,7 @@
 // Everything the screens can change in the world, by name. When two devices play together, an order is
 // carried out by both of them at the same step, so nothing else may change the world from outside.
 import { HARD } from '../data/land';
+import type { MountId, SkinId, TitleId } from '../data/joy';
 import type { SkillId, WeaponKind } from './types';
 import { GEAR_SLOTS, itemScore, slotOf } from './gear';
 import { OpenWorld } from './openworld';
@@ -58,11 +59,16 @@ export const ORDERS = {
     w.players[id].hero.bag.sort((a, b) => order(a) - order(b));
     return true;
   },
+  skin: (w: World, id: Slot, skin: SkinId) => !!open(w)?.wearSkin(id, skin),
+  title: (w: World, id: Slot, title: TitleId | null) => !!open(w)?.wearTitle(id, title),
+  mount: (w: World, id: Slot, mount: MountId) => !!open(w)?.pickMount(id, mount),
+  /** Asks for a duel or says yes to one. With `no` the question is taken back, by either of them. */
+  duel: (w: World, id: Slot, no = false) => !!(no ? open(w)?.decline(id) : open(w)?.challenge(id)),
   warp: (w: World, id: Slot, to: number) => !!open(w)?.warp(to, id),
   visit: (w: World, _id: Slot, land: number, site: number) => !!open(w)?.visit(land, site),
   hard: (w: World, _id: Slot, n: number) => { if (HARD[n]) w.hard = n; return true; },
   onward: (w: World) => { open(w)?.onward(); return true; },
-  newCycle: (w: World) => { const o = open(w); if (!o?.finished) return false; o.newCycle(); return true; },
+  newCycle: (w: World) => { const o = open(w); if (!o?.finished) return false; o.depart(0, -1, true); return true; },
   reset: (w: World) => { w.reset(); return true; },
 };
 

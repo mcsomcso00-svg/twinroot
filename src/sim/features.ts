@@ -4,6 +4,8 @@ import { BELL, BIOME, EVENT, FEAST, FEAST_TIME, RACE, SPARKS, TOTEM, TOWER_SIGHT
 import { STEP } from '../data/tuning';
 import type { Feature, FeatureKind, Point } from './map';
 import type { OpenWorld } from './openworld';
+import { JOKES } from '../data/jokes';
+import { hintOf } from './secrets';
 import type { EnemyKind, Player } from './types';
 
 const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
@@ -18,8 +20,10 @@ export interface FeatureState {
   race: Race | null;
   /** Seconds each of the two bells keeps ringing, by feature. */
   bells: Record<number, [number, number]>;
+  /** How often somebody has been talked to. */
+  talk: Record<number, number>;
 }
-export const freshFeatures = (): FeatureState => ({ ready: [], frenzy: null, race: null, bells: {} });
+export const freshFeatures = (): FeatureState => ({ ready: [], frenzy: null, race: null, bells: {}, talk: {} });
 
 const REACH: Partial<Record<FeatureKind, number>> = { fire: 38, well: 38, cage: 40, totem: 38, race: 34, dig: 26, tower: 42, smith: 40, folk: 40 };
 
@@ -46,7 +50,16 @@ export function useFeature(w: OpenWorld, p: Player, i: number) {
   const level = w.regionLevel(f);
   const say = (text: string) => w.events.push({ type: 'feature', kind: f.kind, x: f.x, y: f.y, player: p.id, text });
   switch (f.kind) {
-    case 'folk': say(`${f.name}：「${f.text}」`); break;
+    case 'folk': {
+      // First what they want to say, then something about the hidden place, then jokes without end.
+      const talk = (w.around.talk[i] = (w.around.talk[i] ?? 0) + 1);
+      const hint = talk % 3 === 2 ? hintOf(w) : null;
+      if (hint) { say(`${f.name}壓低聲音：「${hint}」`); break; }
+      if (talk === 1) { say(`${f.name}：「${f.text}」`); break; }
+      say(`${f.name}：「${JOKES[Math.floor(w.random() * JOKES.length)]}」`);
+      w.feat(p, 'joke');
+      break;
+    }
     case 'fire': {
       const meal = FEAST[Math.floor(w.random() * FEAST.length)];
       w.feast = { id: meal.id, left: FEAST_TIME };
@@ -99,6 +112,7 @@ export function useFeature(w: OpenWorld, p: Player, i: number) {
     }
     case 'dig': {
       w.found.add(i);
+      w.feat(p, 'dig');
       const luck = w.random();
       if (luck < 0.45) { w.shower(f.x, f.y, 1, 1, 6); say('挖到一把精華'); }
       else if (luck < 0.85) { w.dropForAll(f.x, f.y + 12, level, luck > 0.72 ? 2 : 1); say('土裡埋著東西'); }

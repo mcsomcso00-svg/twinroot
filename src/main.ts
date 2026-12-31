@@ -1,10 +1,15 @@
 import Phaser from 'phaser';
+import type { Mood } from './audio/music';
 import { Sound } from './audio/sound';
+import { Tip } from './ui/tip';
 import { Input } from './input/input';
 import { KEYS } from './input/keys';
 import { holdStill, isTouch } from './input/touch';
 import { cleanCode, Room } from './net/room';
 import { GameScene } from './render/scene';
+import { PARTY } from './data/joy';
+import { WAITS } from './data/jokes';
+import { LANDS } from './data/land';
 import { cameHome, OpenWorld, type Save } from './sim/openworld';
 import { carryOut, type Give } from './sim/orders';
 import { World } from './sim/world';
@@ -24,6 +29,7 @@ const open = arena ? null : new OpenWorld(Date.now(), loadGame());
 const world = open ?? new World(Date.now());
 const sound = new Sound();
 sound.volume = settings.volume;
+sound.music.volume = settings.music;
 const scene = new GameScene();
 const surface = document.getElementById('game')!;
 const hudRoot = document.getElementById('hud')!;
@@ -91,8 +97,14 @@ const hud = new Hud(hudRoot, {
   controls: () => menu.show('controls'),
   help: () => menu.show('help'),
   online: () => menu.show('online'),
+  backup: () => menu.show('backup'),
   pick,
   start: () => { wide(); input.touch(); input.confirm(); },
+  duel: (id, no) => {
+    give(id, 'duel', [no]);
+    // At one keyboard nobody has to be asked: they sit next to each other.
+    if (!room?.step && !no) give(id ? 0 : 1, 'duel', [false]);
+  },
 });
 
 /** Who gives the orders on this device when it does not matter who. */
@@ -142,7 +154,10 @@ const menu = new Menu(hudRoot, world, input, KEYS, {
   resume: () => resume(),
   restart: () => { give(me(), 'reset', []); resume(); },
   room,
-  joinRoom: (code) => { wide(); keep(); void room!.join(code); },
+  joinRoom: (code, back) => { wide(); keep(); void room!.join(code, back); },
+  keep: () => keep(),
+  /** The page starts again with whatever has just been put in place, and must not write over it on the way out. */
+  reload: () => { saving = false; location.reload(); },
   openRoom: () => { wide(); void room!.open(); },
   leaveRoom,
   pick,
@@ -161,12 +176,13 @@ const menu = new Menu(hudRoot, world, input, KEYS, {
     wipeGame();
     location.reload();
   },
-  volume: () => { sound.volume = settings.volume; },
+  volume: () => { sound.volume = settings.volume; sound.music.volume = settings.music; },
   keysChanged: () => hud.refresh(),
   visit: (land, site) => give(me(), 'visit', [land, site], (ok) => { if (ok) resume(); }),
 });
 
 const book = new Book(hudRoot, world, input.slots, give, () => { input.clear(); keep(); });
+new Tip(document.body);
 const touch = new Touch(hudRoot, [
   [TOUCH.menu, () => menu.show()],
   [TOUCH.bag, () => { const at = input.slots.indexOf('touch'); if (at >= 0) book.show(at as 0 | 1); }],
@@ -174,6 +190,33 @@ const touch = new Touch(hudRoot, [
 ]);
 
 if (fingers) holdStill([surface, ...hudRoot.querySelectorAll<HTMLElement>('.touch .zone, .tk')]);
+
+const curtain = document.getElementById('loading')!;
+let joke = '';
+/** Building a land keeps the page busy for some seconds. This says why. */
+function drawCurtain() {
+  const go = open?.leaving;
+  curtain.style.display = go ? 'grid' : 'none';
+  if (!go) { joke = ''; return; }
+  joke ||= WAITS[Math.floor(Math.random() * WAITS.length)];
+  curtain.lastElementChild!.textContent = `${go.to === open!.landIndex ? '根在等你…' : `正在前往${LANDS[go.to].name}…`}　${joke}`;
+}
+
+const TUNE_OF: Record<string, Mood> = { '草': 'grass', '木': 'wood', '水': 'water', '日': 'sun', '月': 'moon', '火': 'fire', '暗': 'dark' };
+let battle = 0;
+/** What the music should be like right now. */
+function mood(): Mood {
+  if (world.phase === 'lobby') return 'title';
+  if (open?.party) return open.party.t < PARTY.dance ? 'dance' : 'victory';
+  if (open?.duel && open.duel.state !== 'ask') return open.duel.state === 'over' ? 'victory' : 'boss';
+  const [lord] = world.lords;
+  if (lord) return lord.stage > 0 ? 'rage' : 'boss';
+  const calm = open ? TUNE_OF[open.plan.element] ?? 'grass' : 'grass';
+  // Fights begin at once, but the music stays a while so that it does not jump back and forth.
+  const near = world.enemies.filter((e) => e.awake && !e.hidden && world.players.some((p) => p.active && Math.hypot(e.x - p.x, e.y - p.y) < 420)).length;
+  if (world.phase === 'fight' || near >= 2) battle = performance.now() + 6000;
+  return performance.now() < battle ? 'fight' : calm;
+}
 
 function leaveRoom() {
   const guest = room!.me === 1 && visiting;
@@ -206,7 +249,7 @@ function resume() {
 }
 
 /** Things nobody wants to do twice. */
-const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch']);
+const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch', 'mount', 'title', 'skin', 'secret', 'trade']);
 
 function keep() {
   if (!open || !saving) return;
@@ -296,9 +339,12 @@ game.scene.add('game', scene, true, {
     afterFrame: () => {
       if (fingers) fit();
       hud.update(world, input.slots);
+      sound.music.play(mood());
+      sound.music.update();
       const at = input.slots.indexOf('touch');
       touch.update(world, at < 0 ? null : (at as 0 | 1), menu.open || book.open || !!minimap?.big);
       minimap?.draw();
+      drawCurtain();
     },
   },
 });

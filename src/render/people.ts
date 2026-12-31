@@ -1,6 +1,10 @@
 // The two heroes, what they wear and what they carry. Two art pixels cover one world unit.
-import type { Item, WeaponKind } from '../sim/types';
+import type { Hero, Item, WeaponKind } from '../sim/types';
+import type { SkinId } from '../data/joy';
+import type { LegendId } from '../data/secrets';
 import { hash } from '../sim/noise';
+import { DRESS, type Fit } from './dress';
+import { legendArt, lolly } from './sweets';
 import { hex, INK, pack, Pix, ramp, type Ramp } from './pix';
 
 export const HERO_SIZE = { w: 56, h: 66, foot: 60 };
@@ -24,8 +28,10 @@ const FACES: [Face, Face] = [
   { hair: ramp('#2f9c9a'), skin: ramp('#e3b48c', 0.8), cloth: ramp('#2f6fa6'), scarf: ramp('#4fd6c4'), eye: pack([28, 62, 92]), long: true },
 ];
 
-export interface Look { head: Item | null; body: Item | null; feet?: Item | null }
-export const lookKey = (l: Look) => [l.head, l.body, l.feet].map((i) => `${i?.base ?? 'x'}${i?.rarity ?? 0}`).join('');
+export interface Look { head: Item | null; body: Item | null; feet?: Item | null; skin?: SkinId }
+/** What somebody sees of a hero: the outfit, or else the gear. */
+export const lookOf = ({ gear, skin }: Hero): Look => ({ head: gear.head, body: gear.body, feet: gear.feet, skin });
+export const lookKey = (l: Look) => l.skin && l.skin !== 'plain' ? `*${l.skin}` : [l.head, l.body, l.feet].map((i) => `${i?.base ?? 'x'}${i?.rarity ?? 0}`).join('');
 
 /** Frame -1 stands still. Always faces right; the scene mirrors it. */
 export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
@@ -37,18 +43,22 @@ export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
   const phase = (frame / WALK) * Math.PI * 2;
   const swing = walking ? Math.sin(phase) : 0;
   const bob = walking ? Math.round(Math.abs(Math.cos(phase)) * 1.6) : 0;
-  const body = look.body?.base ?? 'tunic';
-  const trim = TRIM[look.body?.rarity ?? 0];
-  const feet = look.feet?.base ?? (body === 'plate' ? 'greaves' : 'boots');
-  const shoe = { sandals: ramp('#c9a05c'), boots: LEATHER, greaves: STONE, feathers: ramp('#7a88b8') }[feet] ?? LEATHER;
-  const cuff = TRIM[look.feet?.rarity ?? look.body?.rarity ?? 0];
+  const dress = look.skin && look.skin !== 'plain' ? DRESS[look.skin] : null;
+  const body = dress ? 'dress' : look.body?.base ?? 'tunic';
+  const trim = dress?.trim ?? TRIM[look.body?.rarity ?? 0];
+  const feet = dress ? 'dress' : look.feet?.base ?? (body === 'plate' ? 'greaves' : 'boots');
+  const shoe = dress?.shoe ?? { sandals: ramp('#c9a05c'), boots: LEATHER, greaves: STONE, feathers: ramp('#7a88b8') }[feet] ?? LEATHER;
+  const cuff = dress?.trim ?? TRIM[look.feet?.rarity ?? look.body?.rarity ?? 0];
   const top = foot - 26 - bob;
+  const wave = Math.sin(phase * 2 + 1) * 1.6;
+  const fit: Fit = { cx, top, foot, head: top - 9, bob, back, walking, phase, wave };
+  if (!back) dress?.behind?.(p, fit);
 
   // Legs, far one first.
   const leg = (side: number, s: number) => {
     const fx = cx + side * 3.2 + s * 5;
     const fy = foot - 3 - Math.max(0, s * side > 0 ? Math.abs(Math.cos(phase)) * 1 : Math.abs(s) * 2.4);
-    p.limb(cx + side * 3, foot - 13 - bob, fx, fy - 1, 3.1, 2.6, body === 'plate' ? STONE : ramp('#5c4a5e'));
+    p.limb(cx + side * 3, foot - 13 - bob, fx, fy - 1, 3.1, 2.6, dress?.legs ?? (body === 'plate' ? STONE : ramp('#5c4a5e')));
     p.ball(fx + 0.8, fy, 4.1, 3, shoe);
     if (feet === 'boots' || feet === 'greaves') p.limb(fx, fy - 2, fx - s, fy - 6, 3, 3.2, shoe);
     if (feet === 'sandals') { p.rect(fx - 1, fy - 2, 4, 1, f.skin[4]); p.rect(fx - 1, fy - 5, 4, 1, shoe[4]); }
@@ -60,13 +70,12 @@ export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
   leg(1, back ? -swing : swing);
 
   // The scarf tail flows out behind.
-  const wave = Math.sin(phase * 2 + 1) * 1.6;
   if (!back) {
-    p.limb(cx - 5, top + 3, cx - 14 - (walking ? 3 : 0), top + 9 + wave - (walking ? 3 : 0), 2.8, 1.6, f.scarf);
+    p.limb(cx - 5, top + 3, cx - 14 - (walking ? 3 : 0), top + 9 + wave - (walking ? 3 : 0), 2.8, 1.6, dress?.scarf ?? f.scarf);
   }
 
   const arm = (side: number, s: number) => {
-    const sleeve = body === 'plate' ? STONE : body === 'leather' ? LEATHER : body === 'robe' ? SILK : f.cloth;
+    const sleeve = dress?.sleeve ?? (body === 'plate' ? STONE : body === 'leather' ? LEATHER : body === 'robe' ? SILK : f.cloth);
     const hx = cx + side * 9.5 + s * 4;
     const hy = top + 14 - Math.abs(s) * 1.5;
     p.limb(cx + side * 7.5, top + 5, hx, hy, 3, 2.5, sleeve);
@@ -76,12 +85,19 @@ export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
   arm(-1, swing * 0.8);
 
   // Chest.
-  const cloth = body === 'plate' ? STONE : body === 'bark' ? BARK : body === 'leather' ? LEATHER : body === 'robe' ? SILK : f.cloth;
+  const cloth = dress?.coat ?? (body === 'plate' ? STONE : body === 'bark' ? BARK : body === 'leather' ? LEATHER : body === 'robe' ? SILK : f.cloth);
   p.ball(cx, top + 9, 8.6, 9, cloth, {
     bump: body === 'bark' ? (x, y) => (hash(x, y >> 2, 3) - 0.5) * 0.35 : undefined,
     keep: (_, y) => y < foot - 10 - bob,
   });
   // Skirt of the coat, with folds.
+  if (dress) for (let y = 0; y < dress.skirt; y++) {
+    const wide = 9 + (dress.flare * y) / dress.skirt + (walking ? Math.sin(phase + y * 0.4) * 0.8 : 0);
+    for (let x = -Math.round(wide); x <= wide; x++) {
+      const fold = Math.floor(((x / wide) * 5 + 20)) !== Math.floor((((x + 1) / wide) * 5 + 20));
+      p.tone(cx + x, foot - 14 - bob + y, dress.hem && y >= dress.skirt - 2 ? dress.hem : cloth, (fold ? 0.26 : 0.6) - x * 0.02, 0);
+    }
+  } else
   for (let x = -9; x <= 9; x++) {
     const fold = (x + 40 + (walking ? frame : 0)) % 4 === 0;
     const len = (body === 'robe' ? 9 + (walking ? Math.round(Math.sin(phase + x * 0.3)) : 0) : 4) + (Math.abs(x) < 3 ? 1 : 0) + (fold ? -1 : 0);
@@ -93,7 +109,8 @@ export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
     p.rect(cx, foot - 16 - bob, 4, 4, trim[4]);
     p.rect(cx + 1, foot - 15 - bob, 2, 2, trim[1]);
   }
-  if (body === 'tunic') {
+  if (dress) dress.chest?.(p, fit);
+  else if (body === 'tunic') {
     p.line(cx + 1, top + 5, cx + 1, top + 11, cloth[1]);
     for (let i = 0; i < 3; i++) p.set(cx + 2, top + 6 + i * 2, trim[5]);
   } else if (body === 'leather') {
@@ -125,21 +142,24 @@ export function hero(id: 0 | 1, look: Look, back: boolean, frame: number): Pix {
       p.rect(cx + side * 9 - 4, top + 5, 9, 1, trim[4]);
     }
   }
-  if (back) {
+  if (back && dress) dress.behind?.(p, fit);
+  else if (back) {
     // A short cape hangs from the shoulders.
     p.poly([[cx - 8, top + 1], [cx + 8, top + 1], [cx + 11, foot - 12 - bob + wave], [cx, foot - 9 - bob], [cx - 11, foot - 12 - bob - wave]], f.scarf,
       (x, y) => 0.72 - ((x - cx) % 5 === 0 ? 0.3 : 0) - (y - top) * 0.018);
   }
   arm(1, -swing * 0.8);
-  p.ball(cx, top + 1, 7.4, 3, f.scarf);
-  if (!back) p.rect(cx - 4, top + 2, 9, 1, f.scarf[1]);
+  const scarf = dress?.scarf ?? f.scarf;
+  p.ball(cx, top + 1, 7.4, 3, scarf);
+  if (!back) p.rect(cx - 4, top + 2, 9, 1, scarf[1]);
 
   head(p, f, look, back, cx, top - 9);
+  dress?.hat(p, fit);
   return p.outline();
 }
 
 function head(p: Pix, f: Face, look: Look, back: boolean, cx: number, cy: number) {
-  const gear = look.head?.base ?? '';
+  const gear = look.skin && look.skin !== 'plain' ? 'dress' : look.head?.base ?? '';
   const trim = TRIM[look.head?.rarity ?? 0];
   if (f.long) {
     p.ball(cx - 3, cy + 4, 11, 11, f.hair, { bump: (x) => (x % 3 === 0 ? -0.14 : 0) });
@@ -166,7 +186,9 @@ function head(p: Pix, f: Face, look: Look, back: boolean, cx: number, cy: number
     bump: (x, y) => ((x + (y >> 1)) % 4 === 0 ? -0.2 : 0) + (y < cy - 7 && x < cx ? 0.12 : 0),
   });
   if (back) p.ball(cx - 1, cy + 1, 11.5, 10, f.hair, { bump: (x, y) => ((x + (y >> 2)) % 4 === 0 ? -0.2 : 0) });
-  if (!f.long) {
+  if (gear === 'dress') {
+    if (f.long) p.limb(cx - 9, cy + 2, cx - 11, cy + 15, 3, 1.6, f.hair, (_, y) => (y % 4 === 0 ? -0.3 : 0));
+  } else if (!f.long) {
     for (const [x, y, dx] of [[-9, -6, -3], [-4, -11, -2], [2, -12, 1], [8, -9, 3]]) p.limb(cx + x, cy + y + 3, cx + x + dx, cy + y - 1, 2.6, 0.8, f.hair);
   } else {
     p.limb(cx - 9, cy + 2, cx - 11, cy + 15, 3, 1.6, f.hair, (_, y) => (y % 4 === 0 ? -0.3 : 0));
@@ -213,7 +235,7 @@ function head(p: Pix, f: Face, look: Look, back: boolean, cx: number, cy: number
     p.line(cx - 14, cy - 5, cx + 11, cy - 11, LEAF[5]);
     p.set(cx + 13, cy - 9, trim[5]);
   }
-  if (gear !== 'hood' && gear !== 'horn' && gear !== 'mask') {
+  if (gear !== 'hood' && gear !== 'horn' && gear !== 'mask' && gear !== 'dress') {
     // The sprout that marks both heroes as seeds of the forest.
     const y = gear === 'leaf' ? cy - 15 : cy - 12;
     p.line(cx, y, cx + 1, y - 5, LEAF[2]);
@@ -224,11 +246,24 @@ function head(p: Pix, f: Face, look: Look, back: boolean, cx: number, cy: number
 
 /** Where a weapon is held, as a share of its picture. */
 export const GRIP: Record<WeaponKind, [number, number]> = {
-  sword: [0.13, 0.5], hammer: [0.16, 0.5], daggers: [0.16, 0.5], spear: [0.34, 0.5], bow: [0.62, 0.5], staff: [0.28, 0.5], frost: [0.28, 0.5], storm: [0.28, 0.5], spirit: [0.28, 0.5],
+  sword: [0.13, 0.5], hammer: [0.16, 0.5], daggers: [0.16, 0.5], sabres: [0.14, 0.58], triple: [0.13, 0.5], quad: [0.17, 0.56], spear: [0.34, 0.5], bow: [0.62, 0.5], staff: [0.28, 0.5], frost: [0.28, 0.5], storm: [0.28, 0.5], spirit: [0.28, 0.5],
 };
 
+/** A leg in the middle of a kick. It points right and turns around the hip. */
+export function leg(id: 0 | 1): Pix {
+  const p = new Pix(38, 18);
+  const { cloth } = FACES[id];
+  p.limb(5, 8, 15, 9, 4, 3.4, cloth);
+  p.limb(15, 9, 25, 8, 3.2, 2.8, ramp('#5a4a66'));
+  p.limb(24, 8, 32, 7, 3.4, 3, LEATHER);
+  p.limb(31, 9, 33, 3, 2.6, 2.2, LEATHER);
+  p.rect(23, 4, 2, 8, LEATHER[5]);
+  return p.outline();
+}
+
 /** Weapons point right. */
-export function weapon(kind: WeaponKind, rarity: number): Pix {
+export function weapon(kind: WeaponKind, rarity: number, legend?: LegendId): Pix {
+  if (legend) return legendArt(legend);
   const m = METAL[rarity];
   const t = TRIM[rarity];
   const grain = (x: number) => (x % 3 === 0 ? -0.15 : 0);
@@ -268,6 +303,41 @@ export function weapon(kind: WeaponKind, rarity: number): Pix {
     p.ball(3, 7, 2, 2, t);
     return p.outline();
   }
+  if (kind === 'sabres') {
+    // Broad and bent, heavy towards the tip.
+    const p = new Pix(50, 22);
+    p.limb(4, 13, 12, 13, 1.8, 1.8, LEATHER, grain);
+    p.ball(3, 13, 2.4, 2.4, t);
+    const w = rarity * 0.35;
+    p.poly([[14, 10], [26, 9], [38, 6 - w], [47, 1], [45, 9], [38, 15 + w], [27, 17], [14, 16]], m, (x, y) => (y < 13 - (x - 14) * 0.14 ? 0.92 : 0.42));
+    for (let x = 15; x < 44; x++) p.set(x, Math.round(12 - (x > 28 ? (x - 28) * 0.36 : 0)), m[5]);
+    p.limb(13, 7, 13, 19, 1.6, 1.6, t);
+    for (const [x, y] of [[36, 14], [30, 15]]) if (rarity > 0) p.ball(x, y, 1.6, 1.6, t);
+    p.limb(3, 15, 1, 20, 0.9, 0.7, ramp(rarity > 1 ? '#b27cf0' : '#d9622b'));
+    return p.outline();
+  }
+  if (kind === 'triple') {
+    // Long, narrow, only a little bent, with a round guard.
+    const p = new Pix(54, 16);
+    for (let x = 3; x < 15; x++) p.rect(x, 6, 1, 4, (x >> 1) % 2 ? LEATHER[1] : t[4]);
+    p.ball(16, 8, 1.8, 4.6, t);
+    const w = rarity * 0.25;
+    p.poly([[18, 6 - w], [40, 5 - w], [52, 3], [42, 9 + w], [18, 10 + w]], m, (_, y) => (y < 7 ? 0.95 : 0.45));
+    for (let x = 19; x < 47; x++) p.set(x, Math.round(8.4 - Math.max(0, x - 38) * 0.22 + Math.sin(x * 0.9) * 0.6), m[5]);
+    if (rarity >= 3) for (const x of [23, 30, 37]) p.rect(x, 7, 2, 2, t[5]);
+    return p.outline();
+  }
+  if (kind === 'quad') {
+    // Short and hooked like a claw, so that a foot can carry one as well.
+    const p = new Pix(36, 20);
+    p.limb(4, 12, 10, 12, 1.7, 1.7, LEATHER, grain);
+    p.poly([[11, 8], [20, 5], [29, 1 - rarity * 0.2], [34, 0], [31, 8], [24, 14], [16, 17], [11, 16]], m, (x, y) => (y < 13 - (x - 11) * 0.4 ? 0.95 : 0.42));
+    for (let x = 12; x < 31; x++) p.set(x, Math.round(12 - (x - 12) * (x - 12) * 0.024), m[5]);
+    p.ball(11, 12, 2.4, 4.6, t);
+    p.ball(3, 12, 2.6, 2.6, t);
+    p.ball(3, 12, 1.1, 1.1, [INK, INK]);
+    return p.outline();
+  }
   if (kind === 'spear') {
     const p = new Pix(92, 18);
     p.limb(2, 9, 72, 9, 1.6, 1.6, WOOD, (x) => (x % 11 === 0 ? -0.3 : 0));
@@ -292,62 +362,7 @@ export function weapon(kind: WeaponKind, rarity: number): Pix {
     if (rarity > 0) for (const y of [16, 45]) p.ball(15, y, 2.6, 2.2, t);
     return p.outline();
   }
-  const p = new Pix(68, 28);
-  const wrapGrip = () => {
-    p.rect(10, 12, 10, 5, LEATHER[2]);
-    for (let x = 10; x < 20; x += 2) p.rect(x, 12, 1, 5, t[4]);
-    p.ball(3, 14, 2.4, 2.4, t);
-  };
-  if (kind === 'frost') {
-    // A shaft of pale wood that ends in grown ice.
-    p.limb(3, 14, 46, 14, 1.7, 2, ramp('#b8c4d8'), (x) => (x % 8 === 0 ? -0.3 : 0));
-    wrapGrip();
-    const ice = ramp(['#8fd8f4', '#8fd8f4', '#b0b8ff', '#c8f0ff', '#ffb8c0'][rarity]);
-    p.poly([[44, 14], [50, 4], [54, 11]], ice);
-    p.poly([[44, 14], [50, 24], [54, 17]], ice);
-    p.poly([[45, 14], [54, 9], [66, 14], [54, 19]], ice, (_, y) => (y < 14 ? 0.95 : 0.45));
-    p.line(48, 13, 63, 14, WHITE);
-    if (rarity > 1) for (const y of [7, 21]) p.poly([[40, 14], [38, y], [43, 14]], ice);
-    p.limb(43, 10, 43, 18, 1.6, 1.6, t);
-    return p.outline();
-  }
-  if (kind === 'storm') {
-    // Two prongs with a spark caught between them.
-    const iron = rarity ? m : ramp('#6c7494');
-    p.limb(3, 14, 46, 14, 1.8, 2.1, ramp('#4c4668'), (x) => (x % 6 === 0 ? 0.24 : 0));
-    wrapGrip();
-    for (const side of [-1, 1]) {
-      p.limb(45, 14, 50, 14 + side * 9, 2.2, 2, iron);
-      p.limb(50, 14 + side * 9, 64, 14 + side * 6, 2, 0.8, iron);
-    }
-    const spark = ramp(['#fff07a', '#fff07a', '#e0b0ff', '#fff6b0', '#ffb08a'][rarity], 0.6);
-    p.ball(56, 14, 3.4, 3.4, spark);
-    for (const [x0, y0, x1, y1] of [[53, 11, 56, 8], [59, 16, 56, 20], [59, 12, 63, 10], [53, 17, 50, 18]]) p.line(x0, y0, x1, y1, spark[5]);
-    p.set(55, 13, WHITE);
-    p.limb(43, 10, 43, 18, 1.4, 1.4, t);
-    return p.outline();
-  }
-  if (kind === 'spirit') {
-    // A living branch curled around a light.
-    const vine = rarity > 2 ? m : ramp('#7a9a52');
-    p.limb(3, 14, 44, 14, 1.8, 2, WOOD, (x) => (x % 7 === 0 ? -0.3 : 0));
-    for (let x = 20; x < 44; x++) p.ball(x, 14 + Math.sin(x * 0.55) * 2.6, 1.1, 1.1, vine);
-    wrapGrip();
-    for (let a = 0.5; a < 5.4; a += 0.05) p.ball(54 - Math.cos(a) * -9, 14 + Math.sin(a) * 9, 1.8 - a * 0.16, 1.8 - a * 0.16, vine);
-    const glow = ramp(['#a8f0b8', '#a8f0e8', '#d0b0ff', '#fff0a0', '#ffb0a0'][rarity], 0.7);
-    p.ball(54, 14, 4.2, 4.2, glow);
-    p.ball(53, 13, 1.8, 1.8, [WHITE, WHITE]);
-    for (const [x, y] of [[44, 5], [46, 24], [35, 9]]) p.ball(x, y, 3, 1.7, LEAF);
-    return p.outline();
-  }
-  p.limb(3, 14, 48, 14, 1.7, 2.2, WOOD, (x) => (x % 7 === 0 ? -0.3 : 0));
-  p.limb(46, 14, 56, 6, 2, 1, rarity ? m : WOOD);
-  p.limb(46, 14, 56, 22, 2, 1, rarity ? m : WOOD);
-  wrapGrip();
-  p.ball(57, 14, 6, 6, ramp(['#ff8a3d', '#ff9a4a', '#ff6a9a', '#ffd24a', '#ff4a3a'][rarity]));
-  p.ball(56, 13, 3, 3, ramp('#fff0b0'));
-  for (const [x, y] of [[60, 8], [63, 11], [58, 5]]) p.rect(x, y, 2, 2, pack([255, 214, 110]));
-  return p.outline();
+  return lolly(kind, rarity, t);
 }
 
 /** Bag pictures for things that are worn. */
@@ -489,8 +504,8 @@ const RELICS: Record<string, (p: Pix, t: Ramp) => void> = {
 const TRIMMED = new Map<string, string>();
 /** Picture of an item for the menus. */
 export function itemIcon(item: Item): string {
-  const key = `${item.base}${item.rarity}`;
+  const key = `${item.base}${item.rarity}${item.legend ?? ''}`;
   let url = TRIMMED.get(key);
-  if (!url) TRIMMED.set(key, (url = (item.kind ? weapon(item.kind, item.rarity) : gearIcon(item)).canvas().toDataURL()));
+  if (!url) TRIMMED.set(key, (url = (item.kind ? weapon(item.kind, item.rarity, item.legend) : gearIcon(item)).canvas().toDataURL()));
   return url;
 }

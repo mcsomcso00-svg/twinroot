@@ -1,5 +1,6 @@
 // The layout and rules of the open world. Distances are in world units; a player walks about 98 a second.
-import { hypot, sq } from '../sim/exact';
+import { cos, hypot, sin, sq } from '../sim/exact';
+import { rng } from '../sim/noise';
 import type { Biome, FeatureKind, FluidKind } from '../sim/map';
 import type { Style } from '../sim/shape';
 import type { BossId, EnemyKind } from '../sim/types';
@@ -48,7 +49,7 @@ export interface LandPlan {
   /** Each biome grows outward from these points. */
   biomes: Partial<Record<Biome, Spot[]>>;
   /** The first shrine is the starting camp. */
-  shrines: (Spot & { name: string })[];
+  shrines: (Spot & { name: string; /** Added along the roads when the lands grew. */ lantern?: boolean })[];
   roads: Spot[][];
   lakes: [number, number, number][];
   /** Streams, lava and chasms. Wherever a road crosses one there is a bridge. */
@@ -368,8 +369,56 @@ const PLANS: LandPlan[] = [
   },
 ];
 
-/** Lands are this many times as wide and high as they are drawn above: four times the area. */
-const GROW = 2;
+/** Lands are this many times as wide and high as they are drawn above: forty times the area. */
+const GROW = 6.32;
+/** How much more ground there is than in the first lands that were this densely filled. Whatever is scattered comes in this number. */
+export const WIDER = sq(GROW / 2);
+/** Lanterns by the road, so nobody has to walk for minutes after a defeat. */
+const LANTERNS = ['半途石燈', '歇腳石燈', '聽風石燈', '迷路石燈', '老友石燈', '回頭石燈', '三岔石燈', '夜行石燈', '打瞌睡石燈', '無名石燈', '兩個人的石燈', '繞遠路石燈', '慢慢來石燈', '快到了石燈'];
+
+/** Between the places drawn by hand a land this large needs more: patches of other ground, lanterns, side roads and lakes. */
+function enrich(plan: LandPlan): LandPlan {
+  const rand = rng(plan.seed + 7);
+  const { w, h } = plan;
+  const far = (p: Spot, list: Spot[], r: number) => list.every((q) => hypot(p.x - q.x, p.y - q.y) > r);
+  const [camp] = plan.shrines;
+  const biomes = Object.fromEntries(Object.entries(plan.biomes).map(([b, spots]) => {
+    const more: Spot[] = [];
+    for (let i = 0; i < 60 && more.length < Math.max(5, spots.length * 3); i++) {
+      const from = spots[Math.floor(rand() * spots.length)];
+      const [a, r] = [rand() * Math.PI * 2, 1300 + rand() * (plan.style === 'city' ? 1500 : 5200)];
+      const p = { x: Math.round(from.x + cos(a) * r), y: Math.round(from.y + sin(a) * r) };
+      if (p.x < 300 || p.y < 300 || p.x > w - 300 || p.y > h - 300 || !far(p, [camp], 2600) || !far(p, plan.sites, 1500)) continue;
+      more.push(p);
+    }
+    return [b, [...spots, ...more]];
+  }));
+  const shrines = [...plan.shrines];
+  const roads = [...plan.roads];
+  const names = [...LANTERNS];
+  const taken = [...plan.sites, ...plan.altars, ...plan.gates, ...plan.quest.spots];
+  for (let i = 0; i < 900 && names.length; i++) {
+    const p = { x: Math.round(900 + rand() * (w - 1800)), y: Math.round(900 + rand() * (h - 1800)) };
+    if (!far(p, shrines, 3000) || !far(p, taken, 900)) continue;
+    // Tied into the net of roads at two ends, so that there is a way round.
+    const ends = [...shrines, ...plan.sites].sort((a, b) => hypot(a.x - p.x, a.y - p.y) - hypot(b.x - p.x, b.y - p.y)).slice(0, 2);
+    for (const to of ends) {
+      const [mx, my] = [(p.x + to.x) / 2, (p.y + to.y) / 2];
+      const bow = (rand() - 0.5) * 0.35;
+      const mid = { x: Math.round(mx - (to.y - p.y) * bow), y: Math.round(my + (to.x - p.x) * bow) };
+      const inside = mid.x > 300 && mid.y > 300 && mid.x < w - 300 && mid.y < h - 300;
+      roads.push(inside ? [p, mid, { x: to.x, y: to.y }] : [p, { x: to.x, y: to.y }]);
+    }
+    shrines.push({ ...p, lantern: true, name: names.splice(Math.floor(rand() * names.length), 1)[0] });
+  }
+  const lakes = [...plan.lakes];
+  if (plan.style === 'plains') for (let i = 0; i < 46; i++) {
+    // A few round pools side by side make one lake.
+    const [x, y, r] = [600 + rand() * (w - 1200), 600 + rand() * (h - 1200), 90 + rand() * 110];
+    for (let k = 0; k < 4; k++) lakes.push([Math.round(x + (rand() - 0.5) * r * 2.6), Math.round(y + (rand() - 0.5) * r * 2), Math.round(r * (0.6 + rand() * 0.5))]);
+  }
+  return { ...plan, biomes, shrines, roads, lakes };
+}
 /** Things standing next to a shrine stay next to it. */
 function grow(plan: LandPlan): LandPlan {
   const far = (p: Spot) => ({ x: Math.round(p.x * GROW), y: Math.round(p.y * GROW) });
@@ -390,25 +439,25 @@ function grow(plan: LandPlan): LandPlan {
     gates: plan.gates.map(place), merchant: place(plan.merchant), stones: plan.stones.map(place),
     quest: { ...quest, spots: quest.spots.map(far), home: quest.home && place(quest.home) },
     counts: {
-      ...counts, chests: counts.chests * 2, vaults: counts.vaults * 2, traps: Math.round(counts.traps * 2.4), props: counts.props * 3,
-      bombs: Math.round(counts.bombs * 2.4), springs: counts.springs * 2,
+      ...counts, chests: counts.chests * 6, vaults: counts.vaults * 5, traps: counts.traps * 18, props: counts.props * 20,
+      bombs: counts.bombs * 14, springs: counts.springs * 12,
     },
   };
 }
-export const LANDS = PLANS.map(grow);
+export const LANDS = PLANS.map((plan) => enrich(grow(plan)));
 
 /** Everything else there is to find in a land, with how many of each. */
 export const FEATURES: Record<FeatureKind, { name: string; about: string; count: number; /** Room it needs. */ r: number }> = {
-  bath: { name: '溫泉', about: '泡在裡面會慢慢回復生命和魔力', count: 4, r: 40 },
-  fire: { name: '營火', about: '煮點東西吃，兩人得到一段時間的加成', count: 4, r: 30 },
-  well: { name: '許願井', about: '丟進精華，看看會跑出什麼', count: 4, r: 30 },
-  cage: { name: '籠中靈', about: '打敗看守，放牠出來', count: 5, r: 46 },
-  totem: { name: '狂潮圖騰', about: '敲響它，小怪會像潮水一樣湧來', count: 5, r: 70 },
-  race: { name: '追光石', about: '在光熄滅前跑過每一個光點', count: 4, r: 40 },
-  bells: { name: '雙鈴', about: '讓兩個鈴鐺一起響', count: 4, r: 60 },
-  dig: { name: '閃光的土', about: '挖挖看', count: 16, r: 14 },
-  spark: { name: '星露', about: '每收集四顆，兩人各得一個技能點', count: 12, r: 14 },
-  tower: { name: '瞭望塔', about: '爬上去，看清附近的地形', count: 4, r: 40 },
+  bath: { name: '溫泉', about: '泡在裡面會慢慢回復生命和魔力', count: 14, r: 40 },
+  fire: { name: '營火', about: '煮點東西吃，兩人得到一段時間的加成', count: 14, r: 30 },
+  well: { name: '許願井', about: '丟進精華，看看會跑出什麼', count: 12, r: 30 },
+  cage: { name: '籠中靈', about: '打敗看守，放牠出來', count: 20, r: 46 },
+  totem: { name: '狂潮圖騰', about: '敲響它，小怪會像潮水一樣湧來', count: 16, r: 70 },
+  race: { name: '追光石', about: '在光熄滅前跑過每一個光點', count: 14, r: 40 },
+  bells: { name: '雙鈴', about: '讓兩個鈴鐺一起響', count: 14, r: 60 },
+  dig: { name: '閃光的土', about: '挖挖看', count: 90, r: 14 },
+  spark: { name: '星露', about: '每收集四顆，兩人各得一個技能點', count: 24, r: 14 },
+  tower: { name: '瞭望塔', about: '爬上去，看清附近的地形', count: 12, r: 40 },
   smith: { name: '鐵匠', about: '把手上的武器重鑄到你們現在的等級', count: 0, r: 20 },
   folk: { name: '居民', about: '', count: 0, r: 16 },
   house: { name: '小屋', about: '', count: 0, r: 30 },
@@ -425,18 +474,24 @@ export const WISH = 6;
 export const smithPrice = (level: number) => 12 + level * 4;
 /** Standing guard at a beacon: how long, how close, and how often enemies come. */
 export const HOLD = { time: 26, r: 125, every: 3.4 };
-export const TOWER_SIGHT = 1500;
+export const TOWER_SIGHT = 3000;
 /** Out of nowhere, a crowd: how often, and how many. */
 export const SWARM = { first: 120, every: 170, count: 20 };
 
 /** Thorns close around a root or an altar at this distance during its fight. */
 export const RING = { site: 265, altar: 200 };
 
+/** What lives in a land keeps up with the players: at most `behind` levels below them, and more in the harder regions. */
+export const KEEN = { behind: 1, spread: 3, share: 0.5 };
+
+/** How far apart packs live: out in the wild, and within `verge` of a road. */
+export const DENS = { wild: 440, road: 680, verge: 260, /** Between walls nobody can walk around a pack. */ narrow: 1.35 };
+
 export const ROAM = {
   /** How many more enemies a wandering pack has against two players. */
-  coop: 1.6,
+  coop: 1.25,
   /** And how much of a large pack one player alone meets. */
-  solo: 0.8,
+  solo: 0.62,
   /** Seconds a pack keeps trying to reach somebody, for example across a river. */
   bored: 7,
   wakes: 185,
@@ -458,7 +513,7 @@ export const foeScale = (level: number) => ({
 /** Past the first playthrough players have finished builds, so health has to rise faster still. */
 const beyond = (level: number) => { const x = Math.max(0, level - 28); return 1 + 0.008 * x + 0.00012 * x * x; };
 /** One place to make all bosses tougher or milder. */
-export const BOSS = { hp: 1.3, damage: 1.15 };
+export const BOSS = { hp: 0.7, damage: 1 };
 /** Bosses have large numbers of their own, so their health grows more slowly. */
 export const bossHealth = (level: number) => (1 + 0.36 * (level - 1) + 0.012 * sq(level - 1)) * beyond(level);
 /** Enemies of a higher level also wait less between attacks. */
@@ -496,4 +551,4 @@ export const tradePrice = (level: number) => 10 + level * 3;
 /** Seconds for one full day. */
 export const DAY = 480;
 /** Size of one square on the exploration map. */
-export const FOG = 140;
+export const FOG = 240;

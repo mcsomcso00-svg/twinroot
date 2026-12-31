@@ -5,9 +5,9 @@ import { FINGERS, fromFinger } from './touch';
 
 export type Device = 'kbm' | 'kb2' | 'touch' | `pad${number}`;
 
-type Edge = 'dodge' | 'jump' | 'swap' | 'potion' | 'confirm' | 'skill' | 'skill2' | 'skill3' | 'ult' | 'lock';
-const EDGES: Edge[] = ['dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 'skill2', 'skill3', 'ult', 'lock'];
-const EDGE_ACTS: [Exclude<Edge, 'confirm'>, Act][] = [['dodge', 'dodge'], ['jump', 'jump'], ['swap', 'swap'], ['potion', 'potion'], ['skill', 'skill1'], ['skill2', 'skill2'], ['skill3', 'skill3'], ['ult', 'ult'], ['lock', 'lock']];
+type Edge = 'dodge' | 'jump' | 'swap' | 'potion' | 'confirm' | 'skill' | 'skill2' | 'skill3' | 'ult' | 'lock' | 'ride';
+const EDGES: Edge[] = ['dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 'skill2', 'skill3', 'ult', 'lock', 'ride'];
+const EDGE_ACTS: [Exclude<Edge, 'confirm'>, Act][] = [['dodge', 'dodge'], ['jump', 'jump'], ['swap', 'swap'], ['potion', 'potion'], ['skill', 'skill1'], ['skill2', 'skill2'], ['skill3', 'skill3'], ['ult', 'ult'], ['lock', 'lock'], ['ride', 'ride']];
 
 /** One frame of menu input for a player. */
 export interface Nav { dx: number; dy: number; ok: boolean; tab: boolean; salvage: boolean; upgrade: boolean; close: boolean; /** 1 to 3 when one of the skill keys was pressed, otherwise 0. */ skill: number }

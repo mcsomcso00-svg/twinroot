@@ -1,5 +1,7 @@
 // Shared shapes for the game rules. Nothing in src/sim may import Phaser or touch the DOM.
 import type { Reward } from '../data/land';
+import type { FeatId, MountId, SkinId, TitleId } from '../data/joy';
+import type { LegendId } from '../data/secrets';
 import type { TraitId } from '../data/traits';
 import type { Biome, FeatureKind, PropKind } from './map';
 
@@ -27,14 +29,16 @@ export interface Command {
   ult: boolean;
   /** Picks somebody to aim at, or the next one. */
   lock: boolean;
+  /** Gets on or off the mount. */
+  ride: boolean;
 }
 
 export const idleCommand = (): Command => ({
   mx: 0, my: 0, aim: null, attack: false, interact: false,
-  dodge: false, jump: false, swap: false, potion: false, confirm: false, skill: false, skill2: false, skill3: false, ult: false, lock: false,
+  dodge: false, jump: false, swap: false, potion: false, confirm: false, skill: false, skill2: false, skill3: false, ult: false, lock: false, ride: false,
 });
 
-export type WeaponKind = 'sword' | 'hammer' | 'daggers' | 'spear' | 'bow' | 'staff' | 'frost' | 'storm' | 'spirit';
+export type WeaponKind = 'sword' | 'hammer' | 'daggers' | 'sabres' | 'triple' | 'quad' | 'spear' | 'bow' | 'staff' | 'frost' | 'storm' | 'spirit';
 export type EnemyKind = 'moss' | 'thorn' | 'stump' | 'horn' | 'wisp' | 'sentry' | 'shade' | 'mimic' | 'crab' | 'prism' | 'moth' | 'imp' | 'gaze'
   | 'mite' | 'puff' | 'bat' | 'thief' | 'nest' | 'furnace' | 'egg' | 'totem' | 'arm' | 'boss';
 export type BossId = 'mire' | 'bloom' | 'stump' | 'crown' | 'worm' | 'sun' | 'moon' | 'forge' | 'nameless' | 'spider' | 'kraken' | 'hare';
@@ -71,6 +75,8 @@ export interface Item {
   perks?: Perk[];
   /** Pieces of one set help each other. */
   set?: SetId;
+  /** The only one of its name, from a hidden quest. */
+  legend?: LegendId;
 }
 
 /** What a player owns and has learned. This is what gets saved. */
@@ -85,6 +91,18 @@ export interface Hero {
   /** Which of its two ultimates each kind of weapon uses. */
   ults: Partial<Record<WeaponKind, 0 | 1>>;
   nextItem: number;
+  /** Which set of starting weapons this hero has been given. */
+  kit: number;
+  /** Mounts found so far, and the one that comes when called. */
+  mounts: MountId[];
+  mount: MountId | null;
+  /** What it looks like on top of its gear. */
+  skin: SkinId;
+  title: TitleId | null;
+  /** How often it has done things. Outfits and titles come from these. */
+  feats: Partial<Record<FeatId, number>>;
+  /** Chests opened since the last mount. */
+  dry: number;
 }
 
 /** What someone takes along to a friend, and home again. */
@@ -144,8 +162,9 @@ export interface Player {
   ward: number;
   /** Kills in a row, and how long the streak lasts. */
   spree: number; spreeT: number;
-  /** Hits counted towards a falling star. */
+  /** Hits counted towards a falling star, and towards the gift of a legendary weapon. */
   stars: number;
+  count: number;
   /** Time left in which the next hit is sure to be a critical one. */
   sure: number;
   /** An attack asked for a moment too early. */
@@ -165,6 +184,8 @@ export interface Player {
   combo: number;
   comboWait: number;
   swingHits: number[];
+  /** Seconds left of a flying kick, and whether this jump has had one. */
+  kick: number; kicked: boolean;
   /** Time left until the next shot, and how long that wait is. */
   shot: number; shotDur: number;
   dodge: number;
@@ -180,6 +201,14 @@ export interface Player {
   /** True while the interact key is held, so one press does one thing. */
   using: boolean;
   downed: boolean;
+  /** Sitting on the mount, and seconds until that is possible again. */
+  riding: boolean; shaken: number;
+  /** Over water or a chasm, on something that floats. */
+  afloat: boolean;
+  /** Seconds until the spikes of a boss can hurt again. */
+  pricked: number;
+  /** A clock for what the mount does by itself. */
+  gait: number;
   /** 0..1 */
   revive: number;
   reviving: boolean;
@@ -260,6 +289,12 @@ export interface Enemy {
   skirt: number;
   /** Seconds it has been awake without getting close to anyone. */
   bored: number;
+  /** Seconds since a boss was last hit, and how much angrier it has become. */
+  calm: number; heat: number;
+  /** Stands for this player in a duel, so that everything that hits enemies also hits them. */
+  stand?: 0 | 1;
+  /** The keeper of something hidden. */
+  keeper?: boolean;
 }
 
 export interface Shot {
@@ -368,6 +403,8 @@ export type GameEvent =
   | { type: 'shoot'; x: number; y: number; enemy: boolean; kind?: Shot['kind'] }
   | { type: 'hit'; x: number; y: number; damage: number; heavy: boolean; enemy: number; crit?: boolean; burn?: boolean }
   | { type: 'hurt'; x: number; y: number; damage: number; player: 0 | 1 }
+  /** Health lost to the ground, to heat or to spikes. */
+  | { type: 'drain'; x: number; y: number; damage: number; player: 0 | 1 }
   | { type: 'evade'; x: number; y: number; player: 0 | 1 }
   | { type: 'dodge'; x: number; y: number; player: 0 | 1 }
   | { type: 'die'; x: number; y: number; kind: EnemyKind }
@@ -392,7 +429,21 @@ export type GameEvent =
   | { type: 'leave'; player: 0 | 1 }
   | { type: 'phase'; phase: Phase; wave: number }
   | { type: 'shrine'; index: number; found: boolean }
-  | { type: 'chest'; x: number; y: number; reward: Reward }
+  /** Without a reward there was only loot in it. */
+  | { type: 'chest'; x: number; y: number; reward: Reward | null }
+  | { type: 'mount'; player: 0 | 1; mount: MountId }
+  | { type: 'ride'; player: 0 | 1; on: boolean }
+  | { type: 'title'; player: 0 | 1; title: TitleId }
+  | { type: 'skin'; player: 0 | 1; skin: SkinId }
+  /** Chests are full again, or the merchant has moved on. */
+  | { type: 'refill' }
+  /** Somebody says something, over their own head. */
+  | { type: 'say'; x: number; y: number; text: string; who: number }
+  | { type: 'party'; site: number; name: string }
+  | { type: 'duel'; state: 'ask' | 'start' | 'go' | 'over' | 'off'; player: 0 | 1; winner?: 0 | 1 | null }
+  | { type: 'seal'; state: 'start' | 'step' | 'wrong' | 'done' | 'late'; x: number; y: number; name: string; text: string }
+  | { type: 'secret'; stage: number; x: number; y: number; name: string; text: string }
+  | { type: 'legend'; x: number; y: number; name: string; colour: number }
   | { type: 'region'; biome: Biome }
   | { type: 'site'; index: number }
   | { type: 'cleanse'; index: number }
@@ -413,7 +464,7 @@ export type GameEvent =
   | { type: 'plate'; x: number; y: number }
   | { type: 'vault'; index: number }
   | { type: 'altar'; index: number; done: boolean }
-  | { type: 'trade'; player: 0 | 1; ok: boolean; need: number }
+  | { type: 'trade'; player: 0 | 1; ok: boolean; need: number; /** There is nothing left to sell to this player. */ out?: boolean }
   | { type: 'travel'; to: number }
   /** Somebody uses something that has a name. */
   | { type: 'cast'; x: number; y: number; enemy: number; name: string; colour: number; boss: boolean }
@@ -427,5 +478,6 @@ export type GameEvent =
   | { type: 'ready'; player: 0 | 1 }
   /** Only for show: something falls, or flashes, or is cut. */
   | { type: 'fall-in'; x: number; y: number; r: number; dur: number; sky: SkyKind }
+  | { type: 'kick'; player: 0 | 1; x: number; y: number; hit: boolean }
   | { type: 'cut'; x: number; y: number; x2: number; y2: number; colour: number }
   | { type: 'rematch'; site: number; wins: number };

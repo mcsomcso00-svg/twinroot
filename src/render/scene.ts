@@ -4,7 +4,7 @@ import { bodyOf, BOSSES } from '../data/bosses';
 import { DAY, RING } from '../data/land';
 import { RARITY_COLOURS } from '../data/gear';
 import { FLOWER, WHIRL } from '../data/skills';
-import { WEAPONS } from '../data/weapons';
+import { KICK, WEAPONS, type Move } from '../data/weapons';
 import { INFUSIONS } from '../data/ults';
 import { infusions } from '../sim/ults';
 import { ATTACKS, ENEMIES, LEASH, PLAYER, SPAWN_TIME, STEP } from '../data/tuning';
@@ -14,13 +14,16 @@ import { OpenWorld } from '../sim/openworld';
 import type { BlockKind, Command, Enemy, EnemyKind, GameEvent, Player, SkillId } from '../sim/types';
 import type { Style } from '../sim/shape';
 import type { World } from '../sim/world';
-import { bossArt, bridgeArt, createArt, FINE, foeArt, foeJobs, helperArt, heroArt, itemArt, landArt, weaponArt } from './art';
+import { MOUNTS, PARTY, SKINS, TITLES, type MountId } from '../data/joy';
+import { bossArt, bridgeArt, createArt, FINE, foeArt, foeJobs, helperArt, heroArt, itemArt, landArt, legArt, mountArt, weaponArt } from './art';
 import { bossFoot } from './bosses';
 import { FOE_FOOT, type Pose } from './foes';
 import { Fx } from './fx';
 import { blend, ink } from './layer';
 import { CHUNK, DENSITY, OVERVIEW, paintOverview, SOIL } from './ground';
-import { GRIP, HERO_SIZE, WALK } from './people';
+import { GRIP, HERO_SIZE, lookOf, WALK } from './people';
+import { RIDE_SIZE, SEAT, STRIDE } from './rides';
+import { Stage } from './stage';
 import { Calls, Sights } from './sights';
 import { settings } from '../ui/settings';
 
@@ -28,7 +31,7 @@ export const PLAYER_COLOURS = [0xffb04a, 0x4fd6c4] as const;
 const DANGER = 0xff3b4e;
 /** Draw order for things that lie flat, below everything sorted by height. */
 const FLOOR = -10000;
-const SKY = 10000;
+const SKY = 100000;
 /** Painted ground kept in memory, in pieces. */
 const KEEP = 150;
 /** World units shown when both players stand close together. */
@@ -58,7 +61,8 @@ export interface SceneHooks {
 interface Particle { img: Phaser.GameObjects.Image; vx: number; vy: number; life: number; max: number; drag: number; fall: number }
 interface PlayerView {
   body: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image;
-  weapon: Phaser.GameObjects.Image; off: Phaser.GameObjects.Image; flash: number; squash: number;
+  weapon: Phaser.GameObjects.Image; off: Phaser.GameObjects.Image; third: Phaser.GameObjects.Image; fourth: Phaser.GameObjects.Image; leg: Phaser.GameObjects.Image; flash: number; squash: number;
+  mount: Phaser.GameObjects.Image; title: Phaser.GameObjects.Text;
 }
 interface EnemyView { body: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image; flash: number; awake: boolean; biome: Biome; ice?: Phaser.GameObjects.Image; /** The body a boss is seen in, and the seconds left of a change. */ form?: number; morph?: number; tag?: Tag; flat?: number; /** Colour of the boss a helper belongs to. */ helper?: number }
 /** What stands above a monster: its level, its health in numbers and what it can do. */
@@ -143,7 +147,9 @@ export class GameScene extends Phaser.Scene {
   private bars: Phaser.GameObjects.Image[][] = [];
   private gates: Phaser.GameObjects.Image[] = [];
   private altars: Phaser.GameObjects.Image[] = [];
-  private merchant: Phaser.GameObjects.Image | null = null;
+  /** The merchant with a shadow and a lamp. They pack up and move now and then. */
+  private merchant: Phaser.GameObjects.Image[] = [];
+  private stage!: Stage;
   private fields = new Map<number, Phaser.GameObjects.Image>();
   /** Which land the scenery was last built for. */
   private built = '';
@@ -160,6 +166,8 @@ export class GameScene extends Phaser.Scene {
   private numbers: { text: Phaser.GameObjects.Text; life: number }[] = [];
   floor!: Phaser.GameObjects.Graphics;
   over!: Phaser.GameObjects.Graphics;
+  /** Paper of the speech bubbles, above everything. */
+  talk!: Phaser.GameObjects.Graphics;
 
   constructor() {
     super('game');
@@ -175,7 +183,9 @@ export class GameScene extends Phaser.Scene {
     for (const soft of ['glow', 'blight', 'shadow']) this.textures.get(soft).setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.floor = this.add.graphics().setDepth(FLOOR + 1);
     this.over = this.add.graphics().setDepth(SKY);
+    this.talk = this.add.graphics().setDepth(SKY + 2.9);
     this.fx = new Fx(this);
+    this.stage = new Stage(this);
     this.calls = new Calls(this);
     this.buildScenery();
     this.view.x = this.world.players[0].x;
@@ -186,6 +196,11 @@ export class GameScene extends Phaser.Scene {
         body: this.add.image(0, 0, 'dot'),
         weapon: this.add.image(0, 0, 'dot').setScale(FINE),
         off: this.add.image(0, 0, 'dot').setScale(FINE),
+        third: this.add.image(0, 0, 'dot').setScale(FINE).setVisible(false),
+        fourth: this.add.image(0, 0, 'dot').setScale(FINE).setVisible(false),
+        leg: this.add.image(0, 0, 'dot').setScale(FINE).setVisible(false),
+        mount: this.add.image(0, 0, 'dot').setVisible(false),
+        title: this.add.text(0, 0, '', { fontFamily: '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif', fontSize: '10px', fontStyle: 'bold', stroke: '#1b1626', strokeThickness: 3, resolution: 6 }).setOrigin(0.5).setDepth(SKY + 0.6).setScale(0.78),
         flash: 0, squash: 0,
       });
     }
@@ -230,7 +245,7 @@ export class GameScene extends Phaser.Scene {
     for (const img of this.fixed) img.destroy();
     this.fixed = [];
     this.shrines = []; this.shrineLamps = []; this.chests = []; this.roots = []; this.fires = []; this.props = []; this.traps = []; this.springs = [];
-    this.plates = []; this.bars = []; this.gates = []; this.altars = []; this.tall = []; this.merchant = this.fireLamp = null; this.sights = null;
+    this.plates = []; this.bars = []; this.gates = []; this.altars = []; this.tall = []; this.merchant = []; this.fireLamp = null; this.sights = null;
     for (const key of this.textures.getTextureKeys()) if (key.startsWith('land') || key === 'overview') this.textures.remove(key);
 
     const { map } = this.world;
@@ -287,8 +302,8 @@ export class GameScene extends Phaser.Scene {
     this.gates = plan.gates.map((g) => { lit(2.6, g.x, g.y - 34, 0xb0a0ff).setAlpha(0.35); return this.stand(g.x, g.y, 'portal0', 1.8); });
     this.altars = plan.altars.map((a) => this.stand(a.x, a.y, 'altar0', 1.5));
     for (const s of plan.stones) this.stand(s.x, s.y, 'tablet', 0.7);
-    this.merchant = this.stand(plan.merchant.x, plan.merchant.y, 'merchant0', 1.1);
-    lit(1.6, plan.merchant.x + 2, plan.merchant.y - 38).setAlpha(0.3);
+    this.stand(plan.merchant.x, plan.merchant.y, 'board', 0.9);
+    this.merchant = [this.stand(w.shop.x, w.shop.y, 'merchant0', 1.1), this.fixed[this.fixed.length - 2], lit(2.6, w.shop.x + 2, w.shop.y - 38, 0xffc070).setAlpha(0.5)];
     this.traps = land.traps.map((t) => this.lay(t.x, t.y - 4, 'trap-rest'));
     this.springs = land.springs.map((s) => ({ img: this.stand(s.x, s.y + 3, 'spring0', 0.8), t: 0 }));
     this.props = land.props.map((p, i) => this.stand(p.x, p.y + 5, `prop-${p.kind}${i % 2}`, 0.55));
@@ -457,6 +472,7 @@ export class GameScene extends Phaser.Scene {
     const now = this.time.now / 1000;
     this.floor.clear();
     this.over.clear();
+    this.talk.clear();
     const eye = this.look();
     this.fx.begin(eye.x, eye.y, this.cameras.main.width / this.view.zoom, this.cameras.main.height / this.view.zoom, this.dark);
     this.drawFields(now);
@@ -468,6 +484,7 @@ export class GameScene extends Phaser.Scene {
     this.drawBlooms(now);
     this.drawLoot(now);
     this.fx.draw(this.world, delta, now);
+    this.stage.draw(this.world, delta, now);
     this.fx.end();
     this.moveParticles(delta);
     this.moveScenery(delta, now);
@@ -528,9 +545,10 @@ export class GameScene extends Phaser.Scene {
     const flicker = 1 + Math.sin(now * 9) * 0.04 + Math.sin(now * 23) * 0.03;
     // Underground everybody carries their own light, and it has to reach further.
     const under = this.world.map.style === 'caves';
-    this.world.players.forEach((p, n) => this.lamps[n].setPosition(p.x, p.y - 12).setScale(under ? 5.4 : 2.4).setAlpha(p.active ? this.dark * (under ? 0.42 : 0.3) : 0));
+    this.world.players.forEach((p, n) => this.lamps[n].setPosition(p.x, p.y - 12).setScale((under ? 5.4 : 2.4) * (p.riding && p.hero.mount === 'fox' ? 1.7 : 1)).setAlpha(p.active ? this.dark * (under ? 0.42 : 0.3) : 0));
     if (!w) return;
     this.shrines.forEach((s, n) => {
+      if (!s.displayList) return;
       s.setTexture(w.shrines[n] ? 'shrine1' : 'shrine0');
       this.shrineLamps[n].setAlpha(w.shrines[n] ? 0.12 + this.dark * 0.16 : 0);
     });
@@ -538,7 +556,11 @@ export class GameScene extends Phaser.Scene {
     this.sights?.move(now, x, y);
     this.fireLamp?.setAlpha((0.16 + this.dark * 0.3) * flicker);
     this.fires.forEach((f) => f.setTexture(`fire${Math.floor(now * 9) % 6}`));
-    this.chests.forEach((c, n) => c.setTexture(w.chests[n] ? 'chest1' : 'chest0'));
+    this.chests.forEach((c, n) => {
+      if (!c.displayList) return;
+      c.setTexture(w.chests[n] ? 'chest1' : 'chest0');
+      if (!w.chests[n] && Math.random() < 0.05) this.puff(c.x + (Math.random() - 0.5) * 18, c.y - 8, 1, 0xffe08a, 14, 0.9);
+    });
     this.roots.forEach((root, n) => {
       const heart = n === w.sites.length - 1 ? 'H' : '';
       const site = w.plan.sites[n];
@@ -562,17 +584,23 @@ export class GameScene extends Phaser.Scene {
       if (open && Math.random() < 0.15) this.puff(g.x + (Math.random() - 0.5) * 40, g.y - 20 - Math.random() * 40, 1, 0xb0a0ff, 20, 1);
     });
     this.altars.forEach((a, n) => a.setTexture(w.altars[n] ? 'altar1' : 'altar0'));
-    this.merchant?.setTexture(`merchant${Math.floor(now * 1.6) % 2}`);
-    w.land.traps.forEach((t, n) => this.traps[n].setTexture(`trap${t.fire ? 'F' : ''}-${w.trapState(t)}`));
+    const [stall, shade, glow] = this.merchant;
+    if (stall) {
+      const { x, y } = w.shop;
+      if (stall.x !== x || stall.y !== y) { stall.setPosition(x, y).setDepth(y); shade.setPosition(x, y); glow.setPosition(x + 2, y - 38); }
+      if (stall.displayList) stall.setTexture(`merchant${Math.floor(now * 1.6) % 2}`);
+    }
+    // Things far away are off the list of things to draw and can wait.
+    w.land.traps.forEach((t, n) => { if (this.traps[n].displayList) this.traps[n].setTexture(`trap${t.fire ? 'F' : ''}-${w.trapState(t)}`); });
     this.drawFlows(w, now);
-    for (const s of this.springs) { s.t = Math.max(0, s.t - 0.06); s.img.setTexture(s.t > 0.4 ? 'spring1' : 'spring0').setScale(FINE * (1 + s.t * 0.12), FINE * (1 - s.t * 0.12)); }
-    this.props.forEach((p, n) => p.setVisible(!w.broken.has(n)));
+    for (const s of this.springs) { if (!s.img.displayList) continue; s.t = Math.max(0, s.t - 0.06); s.img.setTexture(s.t > 0.4 ? 'spring1' : 'spring0').setScale(FINE * (1 + s.t * 0.12), FINE * (1 - s.t * 0.12)); }
+    this.props.forEach((p, n) => { if (p.displayList) p.setVisible(!w.broken.has(n)); });
     for (const f of w.fuses) {
       const b = w.land.props[f.index];
       this.fx.area(b.x, b.y, 62, DANGER, 0xffc4a8, 1, now);
       this.props[f.index].setScale(FINE * (1.1 + Math.sin(now * 40) * 0.12));
     }
-    this.plates.forEach((pair, n) => pair.forEach((p, k) => p.setTexture((w.plates[n]?.[k] ?? 0) > 0 || w.chests[w.land.vaults[n].chest] ? 'plate1' : 'plate0')));
+    this.plates.forEach((pair, n) => pair.forEach((p, k) => p.displayList && p.setTexture((w.plates[n]?.[k] ?? 0) > 0 || w.chests[w.land.vaults[n].chest] ? 'plate1' : 'plate0')));
     this.bars.forEach((set, n) => set.forEach((b, k) => b.setVisible(!w.gone.has(w.land.vaults[n].gate[k]))));
   }
 
@@ -637,8 +665,9 @@ export class GameScene extends Phaser.Scene {
     // Small screens are held close: show less, but large enough to see. Whichever way they are held, the same area fits.
     const small = Math.min(document.documentElement.clientWidth, document.documentElement.clientHeight) < 600;
     const close = small ? Math.sqrt((cam.width * cam.height) / (POCKET.w * POCKET.h)) : Math.min(cam.width / VIEW.w, cam.height / VIEW.h);
-    const fit = Math.min(cam.width / (Math.min(apartX, LEASH.x) + 170), cam.height / (Math.min(apartY, LEASH.y) + 140));
-    const zoom = Math.max(cover, Math.min(close, fit));
+    const joy = this.open?.party ? 1.3 : 1;
+    const fit = joy * Math.min(cam.width / (Math.min(apartX, LEASH.x) + 170), cam.height / (Math.min(apartY, LEASH.y) + 140));
+    const zoom = Math.max(cover, Math.min(close * joy, fit));
     const ease = 1 - Math.exp(-delta * 6);
     // After returning to a shrine the camera jumps instead of sweeping across the land.
     if (Math.hypot(midX - this.view.x, midY - this.view.y) > 700) { this.view.x = midX; this.view.y = midY; }
@@ -659,16 +688,25 @@ export class GameScene extends Phaser.Scene {
     const shown = p.active;
     v.body.setVisible(shown);
     v.shadow.setVisible(shown);
-    const armed = shown && !p.downed && p.dodge === 0;
+    const joy = this.open?.party ?? null;
+    const armed = shown && !p.downed && p.dodge === 0 && !p.riding && !(joy && joy.t < PARTY.dance);
+    v.mount.setVisible(false);
+    v.title.setVisible(false);
     v.weapon.setVisible(armed);
-    v.off.setVisible(armed && p.weapon === 'daggers');
+    v.off.setVisible(armed && ['daggers', 'sabres', 'triple', 'quad'].includes(p.weapon));
+    v.third.setVisible(armed && (p.weapon === 'triple' || p.weapon === 'quad'));
+    v.fourth.setVisible(armed && p.weapon === 'quad');
+    v.leg.setVisible(false);
     if (!shown) return;
     v.flash = Math.max(0, v.flash - delta);
     v.squash = Math.max(0, v.squash - delta * 5);
     const x = p.px + (p.x - p.px) * blend;
     const y = p.py + (p.y - p.py) * blend;
     const colour = PLAYER_COLOURS[p.id];
-    const look = p.hero.gear;
+    const look = lookOf(p.hero);
+    this.drawTitle(p, v, x, y);
+    if (joy) { this.drawJoy(p, v, x, y, joy.t, now); return; }
+    if (p.riding && p.hero.mount) { this.drawRider(p, p.hero.mount, v, x, y, now); return; }
     const left = Math.cos(p.facing) < 0;
     const back = !p.downed && Math.sin(p.facing) < -0.5;
     const frame = p.moving && p.dodge === 0 && !p.downed ? Math.floor(now * 11) % WALK : -1;
@@ -713,19 +751,109 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private drawTitle(p: Player, v: PlayerView, x: number, y: number) {
+    const id = p.hero.title;
+    if (!id || p.downed) return;
+    const t = TITLES[id];
+    if (v.title.text !== t.name) v.title.setText(t.name).setColor(t.colour);
+    v.title.setVisible(true).setPosition(x, y - (p.riding && p.hero.mount ? 41 + SEAT[p.hero.mount].up : 41));
+  }
+
+  /** Somebody on a mount. The body of the animal is in front and hides the legs. */
+  private drawRider(p: Player, id: MountId, v: PlayerView, x: number, y: number, now: number) {
+    const left = Math.cos(p.facing) < 0;
+    const frame = p.moving ? Math.floor(now * 13 * Math.sqrt(MOUNTS[id].speed / 1.7)) % STRIDE : -1;
+    const jump = p.air > 0 ? Math.sin((1 - p.air / p.airTime) * Math.PI) * (p.thrown ? 52 : id === 'hare' ? 44 : 27) : 0;
+    const swim = p.afloat ? Math.sin(now * 5) * 1.5 - 4 : 0;
+    const up = jump + swim;
+    const { up: seat, back } = SEAT[id];
+    const bounce = p.moving ? Math.abs(Math.sin((frame / STRIDE) * Math.PI * 2)) * 1.6 : 0;
+    this.fx.floor.oval(x, y + 1, 19, 7, ink(PLAYER_COLOURS[p.id], 1));
+    if (p.afloat) for (const k of [0, 1]) { const r = ((now * 0.8 + k * 0.5) % 1); this.fx.floor.oval(x, y + 2, 16 + r * 18, 7 + r * 9, ink(0xe8fbff, 1 - r)); }
+    v.shadow.setPosition(x, y + 1).setScale(1.7 - jump * 0.012);
+    v.mount.setVisible(true).setTexture(mountArt(this, id, frame)).setOrigin(0.5, RIDE_SIZE.foot / RIDE_SIZE.h).setFlipX(left).setScale(FINE).setPosition(x, y + 1 - up).setDepth(y + 0.5);
+    v.body.setTexture(heroArt(this, p.id, lookOf(p.hero), false, -1)).setOrigin(27 / HERO_SIZE.w, HERO_SIZE.foot / HERO_SIZE.h).setFlipX(left).setScale(FINE).setAngle(0).setAlpha(1)
+      .setPosition(x + (left ? back : -back), y + 1 - up - seat - bounce).setDepth(y);
+    if (v.flash > 0) v.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    else v.body.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+    if (p.moving && p.air === 0 && Math.random() < 0.4) this.puff(x - Math.cos(p.facing) * 16, y, 1, id === 'dragon' ? 0xff8a30 : p.afloat ? 0xd8f8ff : 0xcbb79a, 40, 0.4);
+    if (id === 'fox' && Math.random() < 0.3) this.puff(x + (left ? 17 : -17), y - 27 - up, 1, 0xffe07a, 22, 0.6);
+    if (id === 'snail' && Math.random() < 0.12) this.puff(x, y - 14, 1, 0x8ff0a0, 26, 0.8);
+  }
+
+  /** After a boss: a dance with steps that change every four beats, then a pose with the weapon in the air. */
+  private drawJoy(p: Player, v: PlayerView, x: number, y: number, t: number, now: number) {
+    const side = p.id ? -1 : 1;
+    const look = lookOf(p.hero);
+    const beat = t / 0.47;
+    const [n, k] = [Math.floor(beat), beat % 1];
+    const hop = Math.sin(k * Math.PI);
+    let [dx, up, angle, frame, back, left, tall] = [0, 0, 0, -1, false, p.id === 1, 1];
+    if (t < PARTY.dance) {
+      switch (Math.floor(n / 3) % 4) {
+        // Side to side, both in step.
+        case 0: dx = Math.sin(beat * Math.PI) * 13 * side; up = hop * 5; frame = Math.floor(k * WALK); left = Math.cos(beat * Math.PI) * side < 0; break;
+        // Spinning on the spot.
+        case 1: { const f = Math.floor(beat * 4) % 4; back = f === 2; left = f === 1 || f === 2; up = 2 + hop * 3; tall = 1 + hop * 0.05; break; }
+        // Bouncing with the hips.
+        case 2: angle = (n % 2 ? 1 : -1) * (1 - k) * 13 * side; tall = 0.86 + hop * 0.2; left = n % 2 === 0; break;
+        // Off the ground, arms and legs flying.
+        default: up = hop * 24; frame = n % 2 ? 1 : 4; angle = n % 2 ? (k * 360 * side) : 0; left = n % 4 < 2;
+      }
+    } else up = Math.max(0, Math.sin((t - PARTY.dance) * 7)) * 9 * Math.max(0, 1 - (t - PARTY.dance) * 0.45);
+    const at = x + dx;
+    this.fx.floor.oval(at, y + 1, 12, 5.5, ink(PLAYER_COLOURS[p.id]));
+    v.shadow.setPosition(at, y + 1).setScale(0.8 - up * 0.01);
+    const spin = Math.abs(angle) > 20;
+    v.body.setTexture(heroArt(this, p.id, look, back, frame)).setOrigin(27 / HERO_SIZE.w, spin ? 0.6 : HERO_SIZE.foot / HERO_SIZE.h).setFlipX(left).setDepth(y).setAlpha(1).setAngle(angle).clearTint().setTintMode(Phaser.TintModes.MULTIPLY)
+      .setPosition(at, y + 1 - up - (spin ? 11 : 0)).setScale(FINE * (2 - tall), FINE * tall);
+    if (p.hero.mount) {
+      const jig = Math.abs(Math.sin((beat + 0.5) * Math.PI)) * 6;
+      v.mount.setVisible(true).setTexture(mountArt(this, p.hero.mount, t < PARTY.dance ? n % STRIDE : -1)).setOrigin(0.5, RIDE_SIZE.foot / RIDE_SIZE.h).setScale(FINE).setFlipX(p.id === 1 ? false : n % 4 > 1).setPosition(x - side * 48, y - 12 - (t < PARTY.dance ? jig : 0)).setDepth(y - 12);
+    }
+    if (t < PARTY.dance) return;
+    const item = this.world.held(p);
+    const [gx, gy] = GRIP[p.weapon];
+    const [wx, wy] = [at + (left ? -7 : 7), y - 22 - up];
+    v.weapon.setVisible(true).setTexture(weaponArt(this, item)).setOrigin(gx, gy).setFlipY(false).setRotation(-Math.PI / 2 + Math.sin(now * 6) * 0.14).setPosition(wx, wy).setDepth(y + 1);
+    if (Math.random() < 0.5) this.puff(wx, wy - 26, 1, RARITY[item.rarity], 40, 0.7);
+  }
+
+  /** Music in the air. */
+  note(x: number, y: number) {
+    this.say(x, y, ['♪', '♫', '♬'][Math.floor(Math.random() * 3)], ['#ff9ac8', '#ffe08a', '#8ad8ff', '#a8f0a0'][Math.floor(Math.random() * 4)], 1.2);
+  }
+
   private drawWeapon(p: Player, v: PlayerView, x: number, y: number, now: number) {
     const item = this.world.held(p);
-    const key = weaponArt(this, p.weapon, item.rarity);
+    const key = weaponArt(this, item);
     const [gx, gy] = GRIP[p.weapon];
     const hold = (img: Phaser.GameObjects.Image, angle: number, reach: number, side = 0) => {
       const cos = Math.cos(angle), sin = Math.sin(angle);
       img.setTexture(key).setOrigin(gx, gy).setRotation(angle).setFlipY(cos < 0 && WEAPONS[p.weapon].type === 'melee');
       img.setPosition(x + cos * reach - sin * side, y + sin * reach + cos * side).setDepth(p.y + (Math.sin(p.facing) < -0.35 ? -1 : 1));
     };
+    if (p.kick > 0) {
+      const t = 1 - p.kick / KICK.time;
+      const left = Math.cos(p.facing) < 0;
+      const [hx, hy] = [x + Math.cos(p.facing) * 3, y + 5 + Math.sin(p.facing) * 2];
+      const reach = 0.7 + Math.min(1, t * 5) * 0.45;
+      v.leg.setVisible(true).setTexture(legArt(this, p.id)).setOrigin(0.12, 0.45).setRotation(p.facing).setFlipY(left).setPosition(hx, hy).setScale(FINE * reach, FINE).setDepth(p.y + 0.5);
+      v.body.setAngle((left ? 1 : -1) * 16);
+      hold(v.weapon, p.facing + (left ? -1 : 1) * 2.5, 6);
+      if (v.off.visible) hold(v.off, p.facing - (left ? -1 : 1) * 2.5, 6);
+      // A blade on the foot goes first.
+      if (v.third.visible) { hold(v.third, p.facing, 17 * reach); v.third.y += 5; }
+      if (v.fourth.visible) { hold(v.fourth, p.facing + Math.PI, 6); v.fourth.y += 8; }
+      this.fx.thrust(hx, hy, p.facing, 26, 1 - t * 0.7, this.glowOf(p));
+      return;
+    }
     if (p.whirl > 0) {
       const angle = p.facing - (WHIRL.time - p.whirl) * 22;
       hold(v.weapon, angle, 9);
-      if (p.weapon === 'daggers') hold(v.off, angle + Math.PI, 9);
+      if (v.off.visible) hold(v.off, angle + Math.PI, 9);
+      if (v.third.visible) hold(v.third, angle + Math.PI / 2, 9);
+      if (v.fourth.visible) hold(v.fourth, angle - Math.PI / 2, 9);
       this.arc(x, y, angle, angle + 2.6, WHIRL.range, 15, 0.7, p);
       this.arc(x, y, angle + Math.PI, angle + Math.PI + 2.2, WHIRL.range - 6, 9, 0.4, p);
       return;
@@ -740,7 +868,9 @@ export class GameScene extends Phaser.Scene {
       const ease = 1 - (1 - cut) ** 3;
       const fade = Math.max(0, 1 - Math.max(0, t - to) / (1 - to));
       const side = p.combo % 2 ? -1 : 1;
-      if (p.weapon === 'spear') {
+      if (stats.moves) {
+        this.drawBlades(p, v, x, y, { move: p.swing > 0 ? stats.moves[p.combo] : null, cut, ease, fade, away, range: stats.reach?.[p.combo] ?? stats.range }, hold);
+      } else if (p.weapon === 'spear') {
         const push = p.swing > 0 ? -7 + ease * 30 * fade : 0;
         hold(v.weapon, p.swing > 0 ? p.facing : p.facing + 0.5 * away, 4 + push);
         if (cut > 0 && fade > 0.05) this.fx.thrust(x, y, p.facing, stats.range, fade, this.glowOf(p));
@@ -787,6 +917,57 @@ export class GameScene extends Phaser.Scene {
     if (Math.random() < 0.12 + kick) this.puff(ox, oy, 1, colour, 26, 0.35);
   }
 
+  /** Two, three or four blades, and the feet that help them. */
+  private drawBlades(p: Player, v: PlayerView, x: number, y: number, s: { move: Move | null; cut: number; ease: number; fade: number; away: number; range: number }, hold: (img: Phaser.GameObjects.Image, angle: number, reach: number, side?: number) => void) {
+    const { move, cut, ease, fade, away, range } = s;
+    const f = p.facing;
+    const live = cut > 0 && fade > 0.05;
+    const spin = move === 'spin' ? f + ease * Math.PI * 2.4 * (away < 0 ? -1 : 1) : 0;
+    const sweep = (1.45 - ease * 2.8) * fade;
+    const right = move === 'right' || move === 'both';
+    const left = move === 'left' || move === 'both';
+    if (move === 'spin') {
+      const all = [v.weapon, v.off, v.third, v.fourth].filter((i) => i.visible);
+      all.forEach((img, i) => hold(img, spin + (i / all.length) * Math.PI * 2, 7 + Math.sin(cut * Math.PI) * 9));
+      v.body.setAngle(Math.sin(cut * Math.PI) * 22 * away);
+      if (live) all.forEach((_, i) => { const a = spin + (i / all.length) * Math.PI * 2; this.arc(x, y, a - 1.5 * away, a, range - (i % 2) * 6, 10, fade * 0.8, p); });
+      return;
+    }
+    hold(v.weapon, f + (right ? sweep : 0.65 * away), right ? 6 + ease * 9 * fade : 4, 5);
+    hold(v.off, f - (left ? sweep : -0.65 * away), left ? 6 + ease * 9 * fade : 4, -5);
+    if (live && right) this.arc(x, y, f + 1.15, f + 1.15 - ease * 2.3, range, 12, fade, p);
+    if (live && left) this.arc(x, y, f - 1.15, f - 1.15 + ease * 2.3, range, 12, fade, p);
+    const legs = p.weapon === 'quad' ? [v.third, v.fourth] : [];
+    // On the feet they point outwards, close to the ground.
+    legs.forEach((img, i) => { const side = i ? -1 : 1; const step = p.moving ? Math.sin(this.time.now / 70 + i * Math.PI) * 2.4 : 0; img.setTexture(v.weapon.texture.key).setOrigin(...GRIP[p.weapon]).setFlipY(side < 0).setRotation(side > 0 ? 0.5 : Math.PI - 0.5).setPosition(x + side * 4 + step, y + 8).setDepth(p.y + 0.4); });
+    if (move === 'kick' || move === 'back' || move === 'throw') {
+      const turn = move === 'back' ? -1 : 1;
+      const angle = f + turn * (0.9 - ease * 1.5) * (move === 'throw' ? 0.6 : 1);
+      const out = 0.55 + Math.sin(Math.min(1, cut * 1.15) * Math.PI) * 0.6;
+      v.leg.setVisible(true).setTexture(legArt(this, p.id)).setOrigin(0.12, 0.45).setRotation(angle).setFlipY(Math.cos(angle) < 0).setPosition(x, y + 5).setScale(FINE * out, FINE).setDepth(p.y + (Math.sin(f) < -0.35 ? -0.5 : 0.5));
+      v.body.setAngle(-away * 12 * Math.sin(cut * Math.PI));
+      if (move !== 'throw') {
+        const img = move === 'back' ? v.fourth : v.third;
+        hold(img, angle, 16 * out);
+        img.y += 5;
+        if (live) this.arc(x, y + 3, f + turn * 1.1, f + turn * (1.1 - ease * 2.2), range, 13, fade, p);
+        return;
+      }
+    }
+    if (p.weapon !== 'triple') return;
+    if (move === 'throw' && cut > 0) {
+      // Out in a straight line, spinning, and home again before the next step.
+      const far = Math.sin(Math.min(1, cut * 0.62 + (1 - fade) * 0.38) * Math.PI) * range;
+      const spinning = this.time.now / 26;
+      v.third.setTexture(v.weapon.texture.key).setOrigin(0.5).setFlipY(false).setRotation(spinning).setPosition(x + Math.cos(f) * far, y + Math.sin(f) * far).setDepth(p.y + 1);
+      this.arc(v.third.x, v.third.y, spinning - 1.8, spinning, 13, 5, 0.8, p);
+      this.arc(v.third.x, v.third.y, spinning + 1.3, spinning + Math.PI, 13, 5, 0.5, p);
+      return;
+    }
+    // Otherwise it waits across the back.
+    v.third.setTexture(v.weapon.texture.key).setOrigin(0.4, 0.5).setFlipY(false).setRotation(-Math.PI / 2 + 0.75 * away).setPosition(x - 2 * away, y - 3).setDepth(p.y + (Math.sin(f) < -0.35 ? 0.6 : -0.6));
+  }
+
   private arc(x: number, y: number, from: number, tip: number, outer: number, thick: number, fade: number, p: Player) {
     this.fx.arc(x, y, from, tip, outer, thick, fade, this.glowOf(p), PLAYER_COLOURS[p.id]);
   }
@@ -803,6 +984,8 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.world.enemies) {
       seen.add(e.id);
       let v = this.foes.get(e.id);
+      // The other side of a duel is only there for the rules.
+      if (e.stand !== undefined) continue;
       if (!v) {
         v = { shadow: this.add.image(0, 0, 'shadow').setDepth(FLOOR + 2), body: this.add.image(0, 0, 'dot'), flash: 0, awake: e.awake, biome: this.open?.land.biomeAt({ x: e.homeX, y: e.homeY }) ?? BIOMES[Math.max(0, this.world.wave - 1) % 5] };
         this.foes.set(e.id, v);
@@ -1218,6 +1401,11 @@ export class GameScene extends Phaser.Scene {
         if (!e.gone) this.shake = Math.max(this.shake, 3);
         break;
       case 'fall-in': this.fx.drop(e.x, e.y, e.r, e.dur, e.sky); break;
+      case 'kick':
+        if (!e.hit) { this.puff(e.x, e.y, 5, 0xcbb79a, 60, 0.3); break; }
+        this.puff(e.x, e.y - 8, 8, 0xfff0c0, 110, 0.35);
+        this.shake = Math.max(this.shake, 2.2);
+        break;
       case 'cut': this.fx.cut(e.x, e.y, e.x2, e.y2, e.colour, Math.hypot(e.x2 - e.x, e.y2 - e.y) > 300 ? 15 : 5); this.shake = Math.max(this.shake, 2); break;
       case 'ult': {
         const p = this.world.players[e.player];
@@ -1322,6 +1510,39 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'down': this.shake = Math.max(this.shake, 9); break;
+      case 'say': this.stage.say(e.x, e.y, e.text, e.who); break;
+      case 'drain': this.heroes[e.player].flash = 0.06; this.number(e.x, e.y - 30, `-${Math.round(e.damage)}`, '#ff9adf', 1); this.puff(e.x, e.y - 4, 5, 0xff7ad0, 60, 0.4); break;
+      case 'mount': {
+        const p = this.world.players[e.player];
+        for (let i = 0; i < 4; i++) this.fx.burst(p.x, p.y - 14, 30 + i * 26, i % 2 ? 0xffffff : parseInt(MOUNTS[e.mount].colour.slice(1), 16), i * 0.2);
+        this.puff(p.x, p.y - 14, 60, 0xffe08a, 200, 1.2);
+        break;
+      }
+      case 'ride': { const p = this.world.players[e.player]; this.heroes[e.player].squash = 1; this.puff(p.x, p.y - 6, 16, 0xffffff, 80, 0.45); break; }
+      case 'title': case 'skin': {
+        const p = this.world.players[e.player];
+        const c = parseInt((e.type === 'title' ? TITLES[e.title].colour : SKINS[e.skin].colours[0]).slice(1), 16);
+        this.fx.burst(p.x, p.y - 12, 50, c);
+        this.puff(p.x, p.y - 20, 30, c, 120, 1);
+        break;
+      }
+      case 'legend': {
+        this.say(e.x, e.y - 20, e.name, '#' + blend(e.colour, 0xffffff, 0.3).toString(16).padStart(6, '0'), 1.35);
+        this.fx.burst(e.x, e.y, 44, e.colour);
+        this.puff(e.x, e.y, 20, e.colour, 130, 0.6);
+        break;
+      }
+      case 'seal': {
+        const good = e.state === 'done';
+        if (e.state === 'step') { this.puff(e.x, e.y - 6, 16, 0x8ff0a0, 90, 0.6); this.fx.burst(e.x, e.y, 26, 0x8ff0a0); if (e.text) this.say(e.x, e.y - 40, e.text, '#a8ffb8', 1.2); }
+        if (e.state === 'wrong') { this.shake = Math.max(this.shake, 4); this.say(e.x, e.y - 34, e.text, '#ff9a8a', 1.3); this.puff(e.x, e.y - 6, 12, 0xff5c74, 80, 0.5); }
+        if (e.state === 'start') { this.shake = Math.max(this.shake, 6); this.fx.burst(e.x, e.y - 20, 110, 0xffe08a); }
+        if (good || e.state === 'late') { this.shake = Math.max(this.shake, 12); this.freeze = 0.12; for (let i = 0; i < 3; i++) this.fx.burst(e.x, e.y - 14, 60 + i * 44, i % 2 ? 0xffffff : 0xffe08a, i * 0.12); this.puff(e.x, e.y - 14, 70, 0xffe08a, 240, 0.9); }
+        break;
+      }
+      case 'secret': this.fx.burst(e.x, e.y, 90, 0xf0b0ff); this.puff(e.x, e.y - 10, 60, 0xf0b0ff, 170, 1.2); this.shake = Math.max(this.shake, 5); break;
+      case 'party': this.shake = Math.max(this.shake, 8); break;
+      case 'duel': if (e.state === 'go') this.shake = Math.max(this.shake, 7); break;
       default: break;
     }
   }

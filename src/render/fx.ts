@@ -10,7 +10,7 @@ import type { GameScene } from './scene';
 
 const TAU = Math.PI * 2;
 const FLOOR = -10000;
-const SKY = 10000;
+const SKY = 100000;
 /** Everything with this colour on the ground hurts. */
 const DANGER = 0xff3b4e;
 /** Waves and beams along the ground: jump over them. */

@@ -2,8 +2,11 @@
 // Red ground has to be left, blue waves and beams have to be jumped.
 import { atan2, cos, hypot, sin } from './exact';
 import { bodyOf, BOSSES, REMATCH, type BossPlan, type Move, type MoveName, type Stage } from '../data/bosses';
+import { TAUNTS } from '../data/jokes';
 import { BOSS, foeScale } from '../data/land';
 import { ENEMIES, STEP } from '../data/tuning';
+import { closeSeal } from './seals';
+import { SEAL } from '../data/trials';
 import { bestow } from './traits';
 import type { BlockKind, BossId, Enemy, EnemyKind, Player, Shot, SkyKind, Zone } from './types';
 import type { World } from './world';
@@ -34,7 +37,7 @@ export class BossMind {
   /** How far the fight has come, from 0 to 3, whatever the number of stages. */
   private get rage() { return (this.e.stage / Math.max(1, this.plan.stages.length - 1)) * 3; }
   private get people() { return this.w.players.filter((p) => p.active && !p.downed); }
-  private hurt(share = 1) { return this.plan.damage * BOSS.damage * share * this.e.power; }
+  private hurt(share = 1) { return this.plan.damage * BOSS.damage * share * this.e.power * (1 + this.e.heat); }
   private get looks(): BossPlan { return this.mask ? BOSSES[this.mask] : this.plan; }
   private has(mark: string) { return !this.e.role && this.w.marks.has(mark); }
 
@@ -79,6 +82,7 @@ export class BossMind {
     const { form, name } = this.body;
     e.name = name;
     this.script = this.roar(form !== before, this.stage);
+    closeSeal(this.w, e);
   }
 
   private *wait(time: number, each?: (share: number) => void): Script {
@@ -98,7 +102,9 @@ export class BossMind {
     e.z = 0;
     e.hidden = false;
     this.mask = null;
-    yield* this.wait(this.stage.pause * (0.8 + w.random() * 0.4) * (e.role ? 1.5 : 1) * (this.fever > 0 || this.has('haste') ? 0.6 : 1), () => this.stroll());
+    // Whoever is busy with a seal gets more time between two moves, most of all when alone.
+    const busy = w.seal && w.seal.kind !== 'evade' ? (w.coop ? SEAL.calm[1] : SEAL.calm[0]) : 1;
+    yield* this.wait(this.stage.pause * (0.8 + w.random() * 0.4) * busy * (e.role ? 1.5 : 1) * (this.fever > 0 || this.has('haste') ? 0.6 : 1), () => this.stroll());
     // Copies and second bodies only know the simple things.
     const known = e.role ? this.stage.moves.filter((m) => SIMPLE.includes(m.do)) : this.stage.moves.filter((m) => this.fits(m));
     const pool = known.length ? known : [{ do: 'fan', n: 2 } as Move];
@@ -115,6 +121,8 @@ export class BossMind {
 
   private *perform(m: Move): Script {
     if (m.name && !this.e.role) this.call(m.name);
+    // Everybody has something to say while they do it.
+    if (!this.e.role && this.w.random() < 0.34) { const lines = TAUNTS[this.plan.id]; this.w.events.push({ type: 'say', x: this.e.x, y: this.e.y - 50, text: lines[Math.floor(this.w.random() * lines.length)], who: this.e.id }); }
     yield* this[m.do](m);
   }
 

@@ -8,7 +8,8 @@ import type { Give } from '../sim/orders';
 import type { OpenWorld } from '../sim/openworld';
 import type { Point } from '../sim/map';
 import { button, el, picture, put } from './dom';
-import { ATLAS } from './strings';
+import { ATLAS, TEXT } from './strings';
+import { nookOf } from '../sim/secrets';
 
 const SMALL = 176;
 /** World units shown across the small map. */
@@ -168,6 +169,7 @@ export class Minimap {
     this.side.replaceChildren(
       part(ATLAS.quest), el('b', 'task', `${quest.title}　${tasks[0]} / ${tasks[1]}`), el('p', '', w.ready ? `${plan.sites[plan.sites.length - 1].name}已經可以進入。` : quest.about),
       part(ATLAS.progress), el('p', '', ATLAS.explored(Math.round(seen * 100))), counts,
+      el('p', 'about', ATLAS.refill(Math.ceil(w.refill / 60))),
       part(ATLAS.legend), legend, this.goButton, this.foot, button(ATLAS.close, () => this.hide()),
     );
   }
@@ -234,9 +236,12 @@ export class Minimap {
       const icon = FEATURE_GLYPH[f.kind] ?? 'spot';
       mark(f, icon, big ? 13 : 9, used);
     });
-    land.chests.forEach((c, i) => { if (!w.chests[i] && seen(c)) mark(c, 'chest', big ? 14 : 11); });
+    land.chests.forEach((c, i) => { if (!w.chests[i] && (seen(c) || w.sniffs(c))) mark(c, 'chest', big ? 14 : 11); });
     plan.altars.forEach((a, i) => { if (seen(a)) { mark(a, 'altar', undefined, w.altars[i]); name(a, a.name); } });
-    if (seen(plan.merchant)) mark(plan.merchant, 'merchant');
+    if (seen(w.shop)) { mark(w.shop, 'merchant'); name(w.shop, ATLAS.marks.merchant); }
+    // Somebody has talked: a wide circle, not a place.
+    const nook = w.secret.heard ? nookOf(w) : null;
+    if (nook) { const [x, y] = spot({ x: nook.x + 130 * Math.sin(w.secret.stage * 5 + 1), y: nook.y + 130 * Math.cos(w.secret.stage * 5 + 1) }); this.ring(g, x, y, 330 * scale, '#f0b0ff', true); if (big) this.label(g, TEXT.secretHint, x, y + 4); }
     plan.gates.forEach((gate, i) => {
       if (!seen(gate) && !w.gateOpen(i)) return;
       mark(gate, 'gate', undefined, !w.gateOpen(i));

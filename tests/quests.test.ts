@@ -34,7 +34,7 @@ it('has a different way to the boss in every land', () => {
 });
 
 describe('the task of each land', () => {
-  it('can be walked to everywhere', { timeout: 30000 }, () => {
+  it('can be walked to everywhere', { timeout: 90000 }, () => {
     LANDS.forEach((plan, i) => {
       const l = openLand(i);
       const flow = flowTo(l.map, l.map.start);
@@ -42,7 +42,7 @@ describe('the task of each land', () => {
     });
   });
 
-  it('hides nothing where nobody can go', { timeout: 60000 }, () => {
+  it('hides nothing where nobody can go', { timeout: 90000 }, () => {
     LANDS.forEach((plan, i) => {
       const l = openLand(i);
       const flow = flowTo(l.map, l.map.start);

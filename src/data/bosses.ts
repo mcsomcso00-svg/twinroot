@@ -163,7 +163,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
   },
   // ---- the sky ----
   sun: {
-    id: 'sun', name: '日輪守', title: '白晝的門衛', hp: 2700, damage: 27, radius: 21, speed: 52, gap: 45, colour: 0xffb04a, sky: 'light', block: 'moon',
+    id: 'sun', name: '日輪守', title: '白晝的門衛', hp: 2500, damage: 26, radius: 21, speed: 52, gap: 45, colour: 0xffb04a, sky: 'light', block: 'moon',
     forms: [
       { name: '日蝕・噬月', title: '他把月亮的光也戴上了', radius: 25, speed: 62, colour: 0xff6a3a },
       { name: '日蝕・無光', title: '白晝用完了', radius: 27, speed: 70, colour: 0xc04aff },
@@ -178,7 +178,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
     ],
   },
   moon: {
-    id: 'moon', name: '月輪守', title: '黑夜的門衛', hp: 2400, damage: 25, radius: 20, speed: 44, gap: 130, colour: 0x8fb4ff, sky: 'star', block: 'moon',
+    id: 'moon', name: '月輪守', title: '黑夜的門衛', hp: 2250, damage: 24, radius: 20, speed: 44, gap: 130, colour: 0x8fb4ff, sky: 'star', block: 'moon',
     forms: [
       { name: '月蝕・吞日', title: '她把太陽的光也戴上了', radius: 24, speed: 54, colour: 0xe08aff },
       { name: '月蝕・血月', title: '黑夜不打算結束', radius: 26, speed: 62, gap: 90, colour: 0xff4a6a },
@@ -194,7 +194,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
   },
   // ---- the volcano ----
   forge: {
-    id: 'forge', name: '鎔爐・巨匠', title: '還在打造沒有人要的王冠', hp: 5400, damage: 31, radius: 28, speed: 44, gap: 50, colour: 0xff6a3a, sky: 'anvil', block: 'anvil',
+    id: 'forge', name: '鎔爐・巨匠', title: '還在打造沒有人要的王冠', hp: 4300, damage: 25, radius: 28, speed: 44, gap: 50, colour: 0xff6a3a, sky: 'anvil', block: 'anvil',
     forms: [
       { name: '鎔爐・熾心', title: '爐門關不起來了', radius: 30, speed: 54, colour: 0xffa03a },
       { name: '鎔爐・白熱', title: '他把自己打成了那頂王冠', radius: 34, speed: 58, colour: 0xfff0b0 },
@@ -230,7 +230,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
   },
   // ---- the sea ----
   kraken: {
-    id: 'kraken', name: '潮母・萬腕', title: '迷宮是她放下的手', hp: 4800, damage: 29, radius: 28, speed: 0, gap: 0, colour: 0x5ab0e0, sky: 'water', block: 'coral', rooted: true,
+    id: 'kraken', name: '潮母・萬腕', title: '迷宮是她放下的手', hp: 4400, damage: 28, radius: 28, speed: 0, gap: 0, colour: 0x5ab0e0, sky: 'water', block: 'coral', rooted: true,
     forms: [
       { name: '潮母・墨衣', title: '海水變黑了', radius: 31, colour: 0x7a5ae0 },
       { name: '潮母・深淵', title: '她站起來了，海退了一步', radius: 34, rooted: false, speed: 44, gap: 60, colour: 0x3affc8 },
@@ -248,7 +248,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
   },
   // ---- the moon ----
   hare: {
-    id: 'hare', name: '月兔・搗夢', title: '搗碎了月亮，還說不夠細', hp: 4300, damage: 28, radius: 22, speed: 66, gap: 70, colour: 0xdfe8ff, sky: 'mallet', block: 'moon',
+    id: 'hare', name: '月兔・搗夢', title: '搗碎了月亮，還說不夠細', hp: 4000, damage: 26, radius: 22, speed: 66, gap: 70, colour: 0xdfe8ff, sky: 'mallet', block: 'moon',
     forms: [
       { name: '月兔・狂杵', title: '牠忘了自己在搗什麼', radius: 25, speed: 76, colour: 0xb08aff },
       { name: '月兔・蝕夢', title: '月亮的背面一直是牠', radius: 28, speed: 84, colour: 0xff4a7a },
@@ -267,7 +267,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
   // ---- the last one ----
   /** Learns: from the players, and from everybody who fell before it. */
   nameless: {
-    id: 'nameless', name: '第三顆種子', title: '沒有人替它取過名字', hp: 8200, damage: 33, radius: 22, speed: 62, gap: 80, colour: 0xc77af0, sky: 'star', block: 'root',
+    id: 'nameless', name: '第三顆種子', title: '沒有人替它取過名字', hp: 6000, damage: 30, radius: 22, speed: 62, gap: 80, colour: 0xc77af0, sky: 'star', block: 'root',
     forms: [
       { name: '第三顆種子・萌芽', title: '它學會了你們的樣子', radius: 25, speed: 66, colour: 0x7affa0 },
       { name: '第三顆種子・盛開', title: '七片大地的顏色，它全都要', radius: 28, speed: 70, colour: 0xffc04a },

@@ -1,4 +1,5 @@
 // A stick and buttons on the glass. The buttons show what they do right now: skill pictures, waiting times, potions left.
+import { mountIcon } from '../render/rides';
 import { ACTIVES, NODE_OF } from '../data/skills';
 import { RARITY_COLOURS } from '../data/gear';
 import { INFUSIONS, ULT } from '../data/ults';
@@ -12,6 +13,7 @@ import { infusions, ultOf } from '../sim/ults';
 import type { World } from '../sim/world';
 import { el, picture, put, source } from './dom';
 import { TOUCH } from './strings';
+import { tipOf } from './tip';
 
 const REACH = 46;
 interface Key { root: HTMLElement; icon: HTMLImageElement; veil: HTMLElement; text: HTMLElement }
@@ -61,7 +63,7 @@ export class Touch {
     zone.addEventListener('pointerup', drop);
     zone.addEventListener('pointercancel', drop);
 
-    for (const act of ['attack', 'dodge', 'jump', 'ult', 'skill1', 'skill2', 'skill3', 'potion', 'swap', 'lock', 'interact'] as const) this.key(act);
+    for (const act of ['attack', 'dodge', 'jump', 'ult', 'skill1', 'skill2', 'skill3', 'potion', 'swap', 'lock', 'interact', 'ride'] as const) this.key(act);
     const bar = el('div', 'tops');
     for (const [name, act] of tops) {
       const b = el('button', '', name);
@@ -141,13 +143,21 @@ export class Touch {
       const key = this.keys[(['skill1', 'skill2', 'skill3'] as const)[n]];
       key.root.classList.toggle('none', !id);
       show(key, id ? skillIcon(NODE_OF[id].id) : '');
+      tipOf(key.root, id ? NODE_OF[id].id : '');
       const wait = id ? p.cools[id] ?? 0 : 0;
       key.veil.style.height = id ? `${Math.min(1, wait / (ACTIVES[id].cool * (1 - p.build.cool / 100))) * 100}%` : '0';
       put(key.text, wait > 0 ? String(Math.ceil(wait)) : '');
       key.root.classList.toggle('poor', !!id && p.mana < ACTIVES[id].mana);
     });
-    const { ult, potion, swap, interact, lock } = this.keys;
+    const { ult, potion, swap, interact, lock, ride } = this.keys;
+    ride.root.hidden = !p.hero.mount;
+    if (p.hero.mount) {
+      show(ride, mountIcon(p.hero.mount));
+      ride.root.classList.toggle('on', p.riding);
+      ride.root.classList.toggle('none', !w.canRide(p) || p.shaken > 0);
+    }
     show(ult, skillIcon(`u-${ultOf(p.hero, p.weapon).id}`));
+    tipOf(ult.root, `u-${ultOf(p.hero, p.weapon).id}`);
     ult.veil.style.height = `${(1 - Math.min(1, p.rage / ULT.full)) * 100}%`;
     ult.root.classList.toggle('ready', p.rage >= ULT.full);
     ult.root.style.setProperty('--glow', `#${INFUSIONS[infusions(p)[0]].colour.toString(16).padStart(6, '0')}`);
@@ -162,7 +172,7 @@ export class Touch {
     const mate = w.players[me ? 0 : 1];
     const help = mate.active && mate.downed;
     const thing = w instanceof OpenWorld ? w.thing(p) : null;
-    interact.root.hidden = !help && (!thing || thing.kind === 'stone');
+    interact.root.hidden = !help && (!thing || thing.kind === 'stone' || thing.kind === 'board');
     put(interact.text, help ? TOUCH.help : TOUCH.interact);
   }
 }

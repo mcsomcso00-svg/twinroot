@@ -6,7 +6,7 @@ import { OpenWorld, readSave } from '../sim/openworld';
 import { carryOut, type Give } from '../sim/orders';
 import { idleCommand, type Character, type Command } from '../sim/types';
 
-const FLAGS = ['attack', 'interact', 'dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 'skill2', 'skill3', 'ult', 'lock'] as const;
+const FLAGS = ['attack', 'interact', 'dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 'skill2', 'skill3', 'ult', 'lock', 'ride'] as const;
 /** A command in as few characters as possible: walking in 64ths, aim in thousandths, one bit for each button. */
 export type Packed = [number, number, number | null, number];
 

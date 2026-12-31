@@ -15,7 +15,14 @@ export interface Melee extends Common {
   heavy: number[];
   comboWindow: number;
   lunge: number;
+  /** Which hand or foot does each step. Without it every step is a swing of the one weapon. */
+  moves?: Move[];
+  /** Steps with a reach or a width of their own. */
+  reach?: number[];
+  arc?: number[];
 }
+/** `throw` kicks a blade away that comes back, `spin` hits all around. */
+export type Move = 'right' | 'left' | 'both' | 'kick' | 'back' | 'throw' | 'spin';
 
 /** Bows and staffs fire the moment the key goes down, and keep firing while it stays down. */
 export interface Shooter extends Common {
@@ -57,6 +64,24 @@ export const WEAPONS: Record<WeaponKind, Melee | Shooter> = {
     time: [0.17, 0.17, 0.17, 0.3], damage: [8, 8, 8, 17], hits: [0.15, 0.7], range: 31, halfAngle: 1.05,
     heavy: [3], cost: 3, comboWindow: 0.4, moveFactor: 0.65, lunge: 48, crit: 12,
   },
+  sabres: {
+    type: 'melee', name: '雙刀', about: '左一刀、右一刀，最後兩刀一起落下',
+    time: [0.24, 0.24, 0.24, 0.38], damage: [11, 11, 11, 24], hits: [0.18, 0.62], range: 36, halfAngle: 1.3,
+    heavy: [3], cost: 4.5, comboWindow: 0.45, moveFactor: 0.52, lunge: 52, crit: 4,
+    moves: ['right', 'left', 'right', 'both'],
+  },
+  triple: {
+    type: 'melee', name: '三刀流', about: '雙手各一把，第三把用腳踢出去，會自己飛回來',
+    time: [0.26, 0.26, 0.36, 0.5], damage: [11, 11, 18, 29], hits: [0.18, 0.62], range: 36, halfAngle: 1.25,
+    heavy: [3], cost: 5.5, comboWindow: 0.5, moveFactor: 0.46, lunge: 48, crit: 3,
+    moves: ['right', 'left', 'throw', 'spin'], reach: [36, 36, 92, 44], arc: [1.25, 1.25, 0.45, Math.PI],
+  },
+  quad: {
+    type: 'melee', name: '四刀流', about: '手上兩把，腳上兩把，打起來像風車',
+    time: [0.22, 0.22, 0.28, 0.28, 0.56], damage: [9, 9, 14, 14, 33], hits: [0.16, 0.66], range: 34, halfAngle: 1.2,
+    heavy: [4], cost: 5, comboWindow: 0.5, moveFactor: 0.56, lunge: 56, crit: 3,
+    moves: ['right', 'left', 'kick', 'back', 'spin'], reach: [34, 34, 40, 40, 50], arc: [1.2, 1.2, 1, 1, Math.PI],
+  },
   spear: {
     type: 'melee', name: '長槍', about: '刺得很遠，範圍很窄',
     time: [0.32, 0.32, 0.46], damage: [14, 14, 25], hits: [0.2, 0.6], range: 60, halfAngle: 0.38,
@@ -92,7 +117,10 @@ export const WEAPONS: Record<WeaponKind, Melee | Shooter> = {
 export const WEAPON_KINDS = Object.keys(WEAPONS) as WeaponKind[];
 
 /** Weapon damage grows with the item: level, rarity and upgrades. */
-export const WEAPON_GROWTH = { level: 0.09, rarity: [1, 1.08, 1.18, 1.3, 1.45], plus: 0.05 };
+export const WEAPON_GROWTH = { level: 0.09, rarity: [1, 1.05, 1.1, 1.16, 1.23], plus: 0.035 };
+
+/** Attack in the air: a flying kick, whatever is in the hands. Once for every jump. Blades on the feet make it hurt more. */
+export const KICK = { time: 0.32, damage: 19, push: 330, r: 17, cost: 8, back: 10, daze: 0.35, edge: { triple: 1.2, quad: 1.5 } as Partial<Record<WeaponKind, number>> };
 
 export const BURN = { time: 3, every: 0.5, damage: 3 };
 export const POISON = { time: 5, every: 0.5, damage: 2 };

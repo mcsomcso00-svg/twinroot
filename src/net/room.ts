@@ -14,11 +14,12 @@ const PREFIX = 'twinroot-land-';
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LENGTH = 5;
 const MEMORY = 'twinroot-room';
-const PATIENCE = { silent: 15, open: 12000, again: 3500, tries: 40 };
+/** A phone may need a while to build a new land, and says nothing meanwhile. */
+const PATIENCE = { silent: 40, open: 12000, again: 3500, tries: 40 };
 
 export type RoomState = 'off' | 'opening' | 'waiting' | 'joining' | 'playing' | 'broken';
 export type Problem = '' | 'missing' | 'full' | 'version' | 'network';
-type Note = Message | { k: 'hello'; build: string; who: string; hero: Character } | { k: 'no'; why: Problem } | { k: 'bye' };
+type Note = Message | { k: 'hello'; build: string; who: string; hero: Character; back?: boolean } | { k: 'no'; why: Problem } | { k: 'bye' };
 
 export interface RoomHooks {
   /** Something to show has changed. */
@@ -44,6 +45,8 @@ export class Room {
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
   private guest = '';
+  /** True for a guest who wants the hero they had as second player in the host's world, from before heroes travelled. */
+  private back = false;
   private tries = 0;
   private timer = 0;
   private readonly who = newCode() + newCode();
@@ -95,8 +98,9 @@ export class Room {
     peer.on('connection', (conn) => conn.on('data', (raw) => this.hear(conn, raw)));
   }
 
-  async join(code: string) {
+  async join(code: string, back = false) {
     this.close();
+    this.back = back;
     this.me = 1;
     this.code = cleanCode(code);
     if (this.code.length !== LENGTH) { this.set('off', 'missing'); return; }
@@ -121,7 +125,7 @@ export class Room {
       if (this.peer !== peer) return;
       const conn = peer.connect(PREFIX + code, { reliable: true });
       this.conn = conn;
-      conn.on('open', () => this.tell({ k: 'hello', build: BUILD, who: this.who, hero: this.hooks.hero() }));
+      conn.on('open', () => this.tell({ k: 'hello', build: BUILD, who: this.who, hero: this.hooks.hero(), back: this.back }));
       conn.on('data', (raw) => this.hear(conn, raw));
       conn.on('close', () => { if (this.conn === conn) this.lost(); });
     });
@@ -159,7 +163,7 @@ export class Room {
     this.step?.receive(note);
   }
 
-  private welcome(conn: DataConnection, note: { build: string; who: string; hero: unknown }) {
+  private welcome(conn: DataConnection, note: { build: string; who: string; hero: unknown; back?: boolean }) {
     const no = (why: Problem) => { conn.send(JSON.stringify({ k: 'no', why })); setTimeout(() => conn.close(), 800); };
     if (note.build !== BUILD) { no('version'); return; }
     // The same guest may come back before we noticed that they were gone.
@@ -172,13 +176,13 @@ export class Room {
     const epoch = this.step?.epoch ?? this.lastEpoch;
     this.step = this.together();
     this.step.epoch = epoch;
-    this.step.start(readCharacter(note.hero));
+    this.step.start(readCharacter(note.back === true ? JSON.parse(JSON.stringify(this.world.character(1))) : note.hero));
   }
   private lastEpoch = 0;
 
   private together() {
     return new Lockstep(this.world, this.me, (m) => this.tell(m), {
-      started: () => { this.tries = 0; this.set('playing'); this.hooks.started(); },
+      started: () => { this.tries = 0; this.back = false; this.set('playing'); this.hooks.started(); },
     });
   }
 

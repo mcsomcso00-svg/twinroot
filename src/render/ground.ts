@@ -544,9 +544,12 @@ export function paintChunk(map: GameMap, x0: number, y0: number): Pix {
 }
 
 /** A small picture of the whole land for the map. One pixel covers this many world units. */
-export const OVERVIEW = 24;
+export const OVERVIEW = 48;
+const overviews = new WeakMap<GameMap, HTMLCanvasElement>();
 
 export function paintOverview(map: GameMap): HTMLCanvasElement {
+  const old = overviews.get(map);
+  if (old) return old;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(map.w / OVERVIEW);
   canvas.height = Math.ceil(map.h / OVERVIEW);
@@ -569,5 +572,6 @@ export function paintOverview(map: GameMap): HTMLCanvasElement {
     g.fillStyle = d.kind === 'tree' ? '#12242a' : d.kind === 'wall' ? wallTone(d.biome) : '#e6e0ee';
     g.fillRect(d.x / OVERVIEW, d.y / OVERVIEW, 1, 1);
   }
+  overviews.set(map, canvas);
   return canvas;
 }

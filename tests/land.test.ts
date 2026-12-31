@@ -20,7 +20,7 @@ const steps = (w: OpenWorld, n: number, c: Partial<Command> = {}) => { for (let 
 const put = (w: OpenWorld, x: number, y: number) => w.players.forEach((p, i) => { p.x = p.px = x + i * 16; p.y = p.py = y; });
 /** Skips every enemy until the current fight is over. */
 const winFight = (w: OpenWorld) => {
-  for (let i = 0; i < 60 * 120 && w.trial; i++) {
+  for (let i = 0; i < 60 * 140 && (w.trial || w.party); i++) {
     for (const p of w.players) p.hp = w.maxHp(p);
     for (const e of w.enemies) if (e.state !== 'spawn') e.hp = 0;
     steps(w, 1);
@@ -110,6 +110,7 @@ describe('exploring', () => {
     for (let n = 0; n < 60 * 8; n++) {
       // Held in place, as a river would.
       for (const e of pack) { e.x = spot.x; e.y = spot.y; e.state = 'move'; }
+      for (const p of w.players) p.hp = w.maxHp(p);
       put(w, spot.x + 180, spot.y);
       steps(w, 1);
     }
@@ -212,6 +213,7 @@ describe('the way through', () => {
     steps(w, 1);
     w.enemies = [];
     steps(w, 1, { interact: true });
+    steps(w, 30);
     expect(w.landIndex).toBe(1);
     w.travel(0);
     expect(w.landIndex).toBe(0);

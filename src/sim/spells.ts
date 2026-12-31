@@ -131,6 +131,7 @@ function blink(w: World, p: Player, dir: number, far: number) {
 export function stepSpells(w: World) {
   for (const s of w.spells) {
     const p = w.players[s.owner];
+    w.actAs(s.owner);
     const before = s.t;
     s.t += STEP;
     const inside = () => w.enemies.filter((e) => !w.untouchable(e) && dist(e, s) < s.r + w.radius(e));
@@ -162,6 +163,7 @@ export function stepSpells(w: World) {
       for (const e of inside()) { w.ignite(e, p); w.strike(e, p, s.damage, { school: 'none', dir: angleTo(s, e) }); }
     }
   }
+  w.actAs(-1);
   w.spells = w.spells.filter((s) => s.t < s.dur);
 }
 
@@ -174,6 +176,7 @@ export function stepAllies(w: World) {
   }
   for (const a of w.allies) {
     const p = w.players[a.owner];
+    w.actAs(a.owner);
     a.px = a.x;
     a.py = a.y;
     a.cool = Math.max(0, a.cool - STEP);
@@ -181,6 +184,7 @@ export function stepAllies(w: World) {
     if (a.kind === 'sprite') stepSprite(w, a, p);
     else stepTreant(w, a, p);
   }
+  w.actAs(-1);
   w.allies = w.allies.filter((a) => a.t > 0);
 }
 

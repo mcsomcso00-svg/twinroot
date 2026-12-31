@@ -336,3 +336,22 @@ export const FLUIDS: Record<FluidKind, string> = { water: '#468caa', lava: '#ff7
 export const wallTone = (biome: Biome) => WALLS[biome].body;
 /** Colour of the top of solid mass behind the walls. */
 export const massTone = (biome: Biome): RGB => { const { kind, body, top } = WALLS[biome]; return mixRGB(hex(body), hex(top), kind === 'sand' ? 0.7 : kind === 'spire' ? 0.1 : 0.3); };
+
+/** The notice board of a camp: paper, pins and an arrow that points somewhere. */
+export function board(): Pix {
+  const p = new Pix(72, 78);
+  for (const x of [14, 57]) p.limb(x, 74, x, 20, 3, 3, WOOD);
+  p.poly([[5, 14], [67, 11], [67, 50], [5, 52]], WOOD, (x, y) => 0.72 - ((y + (x >> 4)) % 9 === 0 ? 0.3 : 0));
+  p.poly([[1, 12], [36, 1], [71, 10], [70, 15], [36, 7], [2, 17]], ramp('#c8503a'), (x) => (x % 7 === 0 ? 0.4 : 0.75));
+  const paper = ramp('#fff4d8', 0.7);
+  for (const [x, y, w, h] of [[10, 19, 20, 24], [34, 17, 14, 14], [51, 18, 12, 17], [35, 34, 15, 13]]) {
+    p.rect(x, y, w, h, paper[4]);
+    p.rect(x, y + h - 1, w, 1, paper[2]);
+    p.rect(x + (w >> 1), y - 1, 2, 2, ramp('#e8362e')[3]);
+    for (let n = 4; n < h - 4; n += 3) p.rect(x + 3, y + n, w - 6 - (n % 2) * 3, 1, paper[1]);
+  }
+  p.poly([[13, 33], [22, 33], [22, 29], [28, 35], [22, 41], [22, 37], [13, 37]], ramp('#e8362e'));
+  p.ball(12, 73, 8, 4, MOSS);
+  p.ball(59, 73, 7, 4, MOSS);
+  return p.outline();
+}

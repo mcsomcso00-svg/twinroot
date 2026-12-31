@@ -1,6 +1,6 @@
 // The ending: a picture of the morning after, a few lines, and what both players did.
 import { hash } from '../sim/noise';
-import { hero } from '../render/people';
+import { hero, lookOf } from '../render/people';
 import { oldRoot, tree, TREES } from '../render/nature';
 import type { OpenWorld } from '../sim/openworld';
 import type { Player } from '../sim/types';
@@ -48,7 +48,7 @@ function painting(players: Player[]): HTMLCanvasElement {
   stand(root, W / 2, 184, Math.min(1, 150 / root.height));
   g.fillStyle = '#79ac54';
   for (let i = 0; i < 260; i++) g.fillRect(Math.floor(hash(i, 8, 7) * W), 180 + Math.floor(hash(i, 9, 7) * 20), 1, 2 + Math.floor(hash(i, 10, 7) * 2));
-  players.forEach((p, i) => stand(hero(p.id, p.hero.gear, false, -1).canvas(), W / 2 + (players.length < 2 ? -64 : i ? 66 : -66), 196, 1, i > 0));
+  players.forEach((p, i) => stand(hero(p.id, lookOf(p.hero), false, -1).canvas(), W / 2 + (players.length < 2 ? -64 : i ? 66 : -66), 196, 1, i > 0));
   return canvas;
 }
 

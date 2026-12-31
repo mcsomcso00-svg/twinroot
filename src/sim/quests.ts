@@ -40,7 +40,7 @@ export const questDone = (w: OpenWorld) => {
   return w.sites.slice(0, -1).every(Boolean);
 };
 const current = (w: OpenWorld) => w.tasks.indexOf(false);
-const levelOf = (w: OpenWorld) => w.threatLevel(w.plan.sites[w.plan.sites.length - 1].level - 1);
+const levelOf = (w: OpenWorld) => w.keenLevel(w.plan.sites[w.plan.sites.length - 1].level - 1);
 
 export interface Goal extends Point {
   name: string;

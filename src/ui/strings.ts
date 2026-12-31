@@ -1,4 +1,5 @@
 // All text shown to players, in one place so another language can be added later.
+import type { FeatId } from '../data/joy';
 import type { Reward } from '../data/land';
 import type { Device } from '../input/input';
 import { boardOf, KEYS, type Act } from '../input/keys';
@@ -76,15 +77,29 @@ export const TEXT = {
     gate: (key: string, name: string) => `按 ${key} 前往${name}`,
     gateLocked: '門還鎖著，先打倒這片大地的首領',
     altar: (key: string, name: string) => `按 ${key} 喚醒${name}（強敵，獎勵好）`,
-    merchant: (key: string, need: number, have: number) => `按 ${key} 用 ${need} 精華換一件稀有裝備（現有 ${have}）`,
+    merchant: (key: string, need: number, have: number, left: number) => (left > 0 ? `按 ${key} 用 ${need} 精華換一件稀有裝備（現有 ${have}，還剩 ${left} 件，越買越貴）` : '你的份已經賣完。等商人搬到別處再來'),
+    board: (where: string, stay: number, refill: number) => `流動商人現在在${where}，約 ${stay} 分鐘後搬走\n打開過的寶箱約 ${refill} 分鐘後補貨`,
+    nook: (key: string, n: number) => `按 ${key} 放下 ${n} 精華`,
     root: (key: string, level: number, marks: string) => `按 ${key} 重打這裡的 Boss（等級 ${level}）${marks ? `\n這次會：${marks}` : ''}`,
     shrine: (key: string) => `按 ${key} 打開地圖，傳送到別的神龕`,
     wait: '等隊友靠近才能使用',
   },
-  tradePoor: '精華或背包空間不夠',
+  tradePoor: '精華或背包空間不夠', tradeOut: '這一輪已經賣完',
+  refill: '寶箱補貨了，全部可以再開一次',
+  newMount: (name: string) => `得到坐騎：${name}`, mountSub: (about: string, key: string) => `${about}\n按 ${key} 騎上去`,
+  newTitle: (name: string) => `新稱號「${name}」`, titleSub: '在背包的「收藏」裡掛上',
+  newSkin: (name: string) => `新造型「${name}」`, skinSub: '在背包的「收藏」裡換上',
+  secretHint: '隱藏任務',
+  lamp: { red: '紅燈，不要動！', amber: '準備停下…' },
+  victory: '勝利！', dance: '跳舞時間', partySkip: (key: string) => `按 ${key} 繼續`,
+  duel: {
+    ask: '⚔ 決鬥', asks: (who: string) => `${who}想和你決鬥！`, yes: '接受', no: '不要', wait: '等對方答應…', cancel: '取消',
+    start: '決鬥！', startSub: '不會真的倒下，也不會掉東西', won: (who: string) => `${who}獲勝！`, wonSub: '兩位辛苦了，生命會還給你們', off: '決鬥取消了',
+  },
+  ground: (name: string) => `${name}：發光的地會一直扣血`,
   shrineFound: '發現神龕',
   shrineHeal: '生命和藥水已補滿',
-  chest: '找到寶箱',
+  chest: '找到寶箱', chestAgain: '寶箱又補滿了',
   mute: '關閉聲音',
   unmute: '開啟聲音',
   leave: (n: number) => `${n === 0 ? '玩家一' : '玩家二'}離開`,
@@ -108,7 +123,7 @@ export type KeyLabels = Record<Exclude<Act, 'up' | 'down' | 'left' | 'right'> | 
 /** What is printed on the keys a player uses, following whatever they have chosen. */
 const TOUCH_KEYS: KeyLabels = {
   move: '左邊搖桿', aim: '拖著攻擊鍵', attack: '攻擊', dodge: '閃避', jump: '跳躍', swap: '武器圖示', skill1: '技能一', skill2: '技能二', skill3: '技能三',
-  ult: '大招', lock: '鎖定', potion: '藥水', interact: '使用', menu: '背包',
+  ult: '大招', lock: '鎖定', potion: '藥水', interact: '使用', menu: '背包', ride: '坐騎',
 };
 
 export function keyLabels(device: Device): KeyLabels {
@@ -120,7 +135,7 @@ export function keyLabels(device: Device): KeyLabels {
     move: board.startsWith('pad') ? '左搖桿' : move === '↑ ← ↓ →' ? '方向鍵' : move,
     aim: board.startsWith('pad') ? '右搖桿或自動' : board === 'kbm' && KEYS.mouseAim ? '滑鼠' : '方向鍵＋鎖定',
     attack: name('attack'), dodge: name('dodge'), jump: name('jump'), swap: name('swap'), skill1: name('skill1'), skill2: name('skill2'), skill3: name('skill3'),
-    ult: name('ult'), lock: name('lock'), potion: name('potion'), interact: name('interact'), menu: name('menu'),
+    ult: name('ult'), lock: name('lock'), potion: name('potion'), interact: name('interact'), menu: name('menu'), ride: name('ride'),
   };
 }
 
@@ -129,7 +144,10 @@ export const TIPS: ((keys: (what: keyof KeyLabels) => string) => string)[] = [
   (k) => `按 ${k('attack')} 攻擊，按 ${k('dodge')} 閃避，按 ${k('jump')} 跳躍`,
   (k) => `攻擊會打你按著的方向。按 ${k('lock')} 可以鎖定一隻，再按換下一隻`,
   (k) => `打中敵人會累積大招。能量滿了按 ${k('ult')} 放出來`,
-  (k) => `背包裡有九種武器，包括四種法杖。按 ${k('menu')} 打開來換`,
+  (k) => `背包裡有十二種武器，包括四種波板糖法杖。按 ${k('menu')} 打開來換`,
+  (k) => `跳起來再按 ${k('attack')} 就是飛踢，拿什麼武器都可以`,
+  () => `Boss 被封印保護時打不傷。照畫面下方寫的做法，解開後趁機猛打`,
+  (k) => `寶箱裡可能有坐騎。按 ${k('ride')} 騎上去，走遠路快得多`,
   () => '畫面上方的箭頭會指出下一步要去哪裡',
   (k) => `營地裡很安全。按 ${k('interact')} 可以和商人說話、使用路上的東西`,
   () => '按 Esc 可以調整難度，也可以改成自己習慣的按鍵',
@@ -139,11 +157,11 @@ export const DEVICE_NAMES = { kbm: '鍵盤左側＋滑鼠', kb2: '鍵盤右側',
 
 export const ACTIONS: [keyof KeyLabels, string][] = [
   ['move', '移動'], ['aim', '瞄準'], ['attack', '攻擊'], ['dodge', '閃避'], ['jump', '跳躍'], ['swap', '換武器'],
-  ['skill1', '技能一'], ['skill2', '技能二'], ['skill3', '技能三'], ['ult', '大招'], ['lock', '鎖定目標'], ['potion', '藥水'], ['interact', '救援・使用'], ['menu', '裝備・技能'],
+  ['skill1', '技能一'], ['skill2', '技能二'], ['skill3', '技能三'], ['ult', '大招'], ['lock', '鎖定目標'], ['potion', '藥水'], ['interact', '救援・使用'], ['menu', '裝備・技能'], ['ride', '上下坐騎'],
 ];
 export const ACT_NAMES: Record<Act, string> = {
   up: '往上', down: '往下', left: '往左', right: '往右', attack: '攻擊', dodge: '閃避', jump: '跳躍', swap: '換武器',
-  skill1: '技能一', skill2: '技能二', skill3: '技能三', ult: '大招', lock: '鎖定目標', potion: '喝藥水', interact: '救援・使用', menu: '裝備・技能',
+  skill1: '技能一', skill2: '技能二', skill3: '技能三', ult: '大招', lock: '鎖定目標', potion: '喝藥水', interact: '救援・使用', menu: '裝備・技能', ride: '上下坐騎',
 };
 
 /** How each device joins, shown while a slot is free. */
@@ -192,7 +210,20 @@ export function menuKeys(device: Device) {
 
 export const BOOK = {
   putOn: (name: string) => `放到${name}`,
-  tabs: { gear: '裝備', skills: '技能樹', ults: '大招', self: '能力' },
+  tabs: { gear: '裝備', skills: '技能樹', ults: '大招', look: '收藏', self: '能力' },
+  look: {
+    kinds: { mount: '坐騎', skin: '造型', title: '稱號' },
+    use: '使用', none: '不掛稱號', plain: '稱號收起來了', earned: '已得到', how: '怎麼得到', gives: '掛著的時候',
+    fromChest: '只有寶箱裡才找得到。寶庫的機會更大', notYet: '還沒有達成條件',
+    rides: (name: string) => `選了${name}`, called: (name: string) => `從現在起叫你「${name}」`,
+    speed: (n: number) => `比走路快 ${n}%`, howTo: (key: string) => `按 ${key} 上去或下來。攻擊、受傷會下來。`,
+    onlyLook: '造型只換外表，能力照樣看裝備。', above: '會顯示在頭上，隊友也看得到。',
+    goals: {
+      kill: (n) => `擊倒 ${n} 隻怪`, boss: (n) => `打贏 ${n} 個 Boss`, chest: (n) => `打開 ${n} 個寶箱`, mount: (n) => `得到 ${n} 隻坐騎`, fall: (n) => `掉下去 ${n} 次`, down: (n) => `倒下 ${n} 次`,
+      joke: (n) => `聽 ${n} 個冷笑話`, duel: (n) => `決鬥贏 ${n} 次`, lost: (n) => `決鬥輸 ${n} 次`, dig: (n) => `挖開 ${n} 處閃光的土`, secret: (n) => `完成 ${n} 個隱藏任務`, help: (n) => `救起隊友 ${n} 次`,
+      dance: (n) => `贏完跳舞 ${n} 次`, buy: (n) => `在商人那裡買 ${n} 次`, seal: (n) => `解開 ${n} 次 Boss 封印`, clean: (n) => `不受傷打贏 ${n} 個 Boss`, level: (n) => `等級 ${n}`, ride: (n) => `騎行 ${n} 秒`, jump: (n) => `跳 ${n} 次`, land: (n) => `走過 ${n} 片大地`,
+    } as Record<FeatId, (n: number) => string>,
+  },
   ultsAbout: '打中敵人、挨打、完美閃避都會累積能量，滿了就能放。每種武器有兩個大招，選一個帶著。',
   ultNow: '使用中', ultHand: '手上', ultLocked: (n: number) => `等級 ${n} 解鎖`, ultPick: '選這個', ultPicked: (name: string) => `改用${name}`,
   ultMix: '屬性加成', ultMixAbout: '法杖自帶屬性，裝備的特殊效果也算，最多同時兩種。',
@@ -200,6 +231,8 @@ export const BOOK = {
   slots: { main: '武器一', off: '武器二', head: '頭', body: '身體', feet: '鞋', charm: '飾品', ring: '戒指', relic: '遺物' },
   level: (n: number) => `等級 ${n}`,
   bag: (n: number, max: number) => `背包 ${n} / ${max}`,
+  sorts: { all: '全部', weapon: '武器', armor: '防具', charm: '飾品' },
+  emptySort: '這一類還沒有東西',
   essence: (n: number) => `精華 ${n}`,
   damage: '傷害倍率', weaponDamage: '最重一擊',
   kind: (rarity: string, slot: string, level: number) => `${rarity}${slot}　等級 ${level}`,
@@ -238,6 +271,7 @@ export const BOOK = {
 
 /** The big map. */
 export const ATLAS = {
+  refill: (n: number) => `寶箱約 ${n} 分鐘後全部補貨`,
   title: (element: string, name: string) => `${element}・${name}`,
   quest: '目標', progress: '探索', legend: '圖例',
   counts: { sites: '古根', shrines: '神龕', chests: '寶箱', altars: '祭壇', hunts: '有名字的怪', sparks: '星露' },
@@ -249,7 +283,7 @@ export const ATLAS = {
 
 /** On the buttons of a touch screen. */
 export const TOUCH = {
-  attack: '攻擊', dodge: '閃避', jump: '跳', ult: '大招', skill1: '技能一', skill2: '技能二', skill3: '技能三', potion: '藥水', swap: '換武器', lock: '鎖定', interact: '使用', help: '救援',
+  attack: '攻擊', dodge: '閃避', jump: '跳', ult: '大招', skill1: '技能一', skill2: '技能二', skill3: '技能三', potion: '藥水', swap: '換武器', lock: '鎖定', interact: '使用', help: '救援', ride: '坐騎', duel: '決鬥',
   bag: '背包', map: '地圖', menu: '選單', turn: '手機橫過來玩，看得更遠',
 };
 
@@ -257,6 +291,8 @@ export const NET = {
   title: '連線雙人', about: '兩個人各用自己的電腦或手機，打開同一個網址就能一起玩。', who: '先選要用的角色',
   open: '開房間', openAbout: '在這個角色的世界裡玩。把房間號或連結傳給朋友。',
   join: '加入房間', joinAbout: '帶這個角色去朋友的世界。得到的經驗和裝備會存回你這裡，地圖進度留在朋友那邊。',
+  back: '接回之前一起玩的角色', backAbout: '以前連線時，你的角色存在房主那邊。按這個會把等級、裝備和技能拿回來，之後就存在你這裡。',
+  backWhere: '想接回以前一起玩的角色？先在上面選一個空的角色位。',
   code: '房間號', opening: '正在開房間…', waiting: '等朋友加入。等的時候可以先自己玩。',
   joining: '正在連線…', retry: '還沒找到房間，繼續嘗試中。請確認房間號，並請房主把遊戲留在畫面上。',
   playing: (ms: number) => `連線中，延遲約 ${ms} 毫秒`, broken: '連線斷了，正在重新連線…',
@@ -266,11 +302,21 @@ export const NET = {
   privacy: '配對使用公共的 PeerJS 服務。連線時，對方的裝置會看到你的網路位址，請只和認識的人玩。',
 };
 
+export const BACKUP = {
+  title: '進度備份', about: '進度存在這個瀏覽器裡。換裝置、清除瀏覽資料以前，先存一份檔案。遊戲更新後，進度會自動接著用，不需要還原。',
+  get: '下載備份', getAbout: '三個角色、裝備和世界進度都在一個檔案裡。連線玩過的朋友，請各自在自己的裝置下載。', done: '備份檔已經準備好，請收在找得到的地方。',
+  put: '還原備份', putAbout: '選一個之前下載的檔案。舊版遊戲的檔案也可以用。', choose: '選檔案…', away: '連線時不能還原，請先離開房間。',
+  from: (when: string) => (when ? `這份備份存於 ${when}` : '這份備份裡有'), sure: '還原後會換掉這裡同一個位置的角色。',
+  bad: '這不是雙根的備份檔，或是檔案壞了。目前的進度沒有改變。', full: '瀏覽器的空間不夠，沒有還原。目前的進度沒有改變。', undo: '反悔：回到還原以前',
+  line: (n: number, level: number, land: string, cycle: number) => `角色${'一二三'[n]}　等級 ${level}　${land}${cycle ? `　新遊戲+${cycle}` : ''}`, none: (n: number) => `角色${'一二三'[n]}　空的`,
+};
+
 export const MENU = {
+  backup: '進度備份',
   lands: '選地圖・重打 Boss', landsSub: '去過的大地隨時可以回去。打倒過的 Boss 可以直接再挑戰，每贏一次就更強、多一種變化，掉的裝備也更好。',
   landNow: '你們在這裡', landLocked: '還沒去過', landGo: '前往這片大地', landWait: '戰鬥中或有人倒下時不能離開',
   notYet: '還沒打倒', fight: '挑戰', wins: (n: number) => `打倒 ${n} 次`, next: (n: number) => `下次等級 ${n}`, marks: '這次會有', beaten: (n: number, all: number) => `Boss ${n} / ${all}`,
-  online: '連線雙人', controls: '操作設定', help: '玩法說明', back: '返回', sound: '音量', shake: '畫面震動', numbers: '傷害數字', on: '開', off: '關',
+  online: '連線雙人', controls: '操作設定', help: '玩法說明', back: '返回', sound: '音效', music: '音樂', shake: '畫面震動', numbers: '傷害數字', on: '開', off: '關',
   keysTitle: '操作設定', keysSub: '點一個按鍵，再按下想用的新按鍵。Esc 取消。每個動作可以有兩個按鍵。',
   press: '按下新按鍵…', pressPad: '按下手把按鈕…', reset: '恢復預設', stick: '搖桿',
   swapped: (key: string, who: string, act: string) => `${key} 原本是${who}的「${act}」，兩個按鍵已經互換`,
@@ -286,6 +332,8 @@ export const HELP: { name: string; lines: string[] }[] = [
     '連線雙人：一人「開房間」，把連結或房間號傳給朋友，朋友打開就能加入。',
     '每人有三個角色，各有自己的等級、裝備和世界。開房間或加入前可以選要用哪一個。',
     '地圖和 Boss 進度跟房主的世界。朋友帶自己的角色來，經驗和裝備會存回自己的裝置。',
+    '以前連線玩過的朋友：選一個空的角色位，輸入房間號後按「接回之前一起玩的角色」，就能拿回等級和裝備。',
+    '「進度備份」可以把三個角色存成一個檔案，換裝置時再還原。',
     '等級差很多也能一起玩：朋友的實力會調到接近房主，掉的裝備仍照自己的等級。',
     '連線時，打開背包、地圖和選單不會暫停，先找安全的地方。',
     '斷線了不用擔心：房主可以繼續玩，朋友會自動重新連上。',
@@ -296,6 +344,8 @@ export const HELP: { name: string; lines: string[] }[] = [
     '攻擊鍵按一下打一下，按住會一直打。弓和法杖按下就射，會自己追向附近的敵人。',
     '紅色地面：在它填滿以前離開，或翻滾穿過去。',
     '藍色的波：每一圈都有三個缺口，走進缺口就沒事；來不及就翻滾或跳過去。',
+    '飛踢：跳起來再按攻擊。每跳一次踢一下，拿弓和法杖也可以。',
+    '雙刀打得快；三刀流的第三把用腳踢出去；四刀流有兩把綁在腳上，靠旋踢掃開一圈。',
     '重擊能打斷敵人。武器的最後一下、巨錘、震地都算重擊。',
     '小怪偶爾會掉愛心和魔力，靠近就會自己吸過來。',
     '綠色斜線的地方是安全區。整個場地變紅時，躲進綠色區域或障礙物後面。',
@@ -307,6 +357,9 @@ export const HELP: { name: string; lines: string[] }[] = [
   { name: 'Boss', lines: [
     '血條上的紅線是變身。變身時打不傷牠，趁機喝藥水、拉開距離。',
     '每隻 Boss 會的招式都不同，出招時會寫出名字，越後面的階段越難。',
+    '封印：發光時打不傷牠。畫面下方會寫要做什麼，例如踩機關、依序踩數字、紅燈停下。解開後牠會倒地幾秒，傷害 +50%。',
+    '場地：發亮的格子會一直扣血，跳起來就不會。先看好哪裡沒有發亮，再站過去。',
+    '打贏後會自動跳舞慶祝幾秒，跳完才能再行動。跳完舞按確認可以提早結束。',
     '分身：有影子的才是真的。分身血很少，過一陣子會自己消失。',
     '白色外殼要先打破才傷得到牠，破殼後牠會呆住幾秒，是最好的機會。',
     '障礙物可以擋子彈和衝撞。有裂痕的打得壞，發亮鑲邊的打不壞。讓 Boss 撞上去，牠會暈一下。',
@@ -315,20 +368,21 @@ export const HELP: { name: string; lines: string[] }[] = [
   ] },
   { name: '大招', lines: [
     '左上角的長條是大招能量，滿了會發亮，按大招鍵放出來。',
-    '九種武器各有兩個大招，第二個在等級 8 解鎖，在裝備畫面的「大招」頁選。',
+    '十二種武器各有兩個大招，第二個在等級 8 解鎖，在裝備畫面的「大招」頁選。',
     '武器和裝備的屬性會改變大招：火會燒、冰會凍、雷會跳、毒會持續扣血、靈會替兩人補血。',
     '兩個人在兩秒內先後放大招，會觸發「雙根共鳴」。',
   ] },
   { name: '魔法與技能', lines: [
     '藍條是魔力。它會慢慢回復，打中敵人回得更快，撿藍色光點回一大口。',
     '三個技能格可以放任何學會的主動技能，在技能樹裡按技能鍵指定。',
-    '四種法杖：火杖會炸開，冰杖讓敵人變慢再凍住，雷杖會跳到旁邊的敵人，靈杖的光會自己找敵人。',
+    '四種波板糖法杖：火杖會炸開，冰杖讓敵人變慢再凍住，雷杖會跳到旁邊的敵人，靈杖的光會自己找敵人。',
     '五條分支可以混著學。最下面的「精通」沒有上限。',
   ] },
   { name: '裝備', lines: [
     '八個位置，五種稀有度。綠色箭頭代表比身上的好。',
     '傳說和遠古裝備帶有特殊效果；遺物的效果是固定的。',
     '同一種套裝穿兩件、四件各有加成。',
+    '背包可以放 320 件。造型、稱號和坐騎在「收藏」頁換，稱號會加能力。',
     '強化到 +5 和 +10 時會多一項屬性。鐵匠可以把舊武器重鑄到目前等級。',
   ] },
   { name: '大地', lines: [
@@ -336,6 +390,10 @@ export const HELP: { name: string; lines: string[] }[] = [
     '森林淨化三條根；巨木跟著蛛絲；海宮守住潮燈；古城依刻痕碰石柱；天島追月影兔；火山打碎熔爐；無光之根護送餘光。',
     '去過的大地可以從 Esc 選單的「選地圖」隨時回去。',
     '海宮的水流會推著人走，古城的流沙會把人往中間吸。順著走省力，被吸住就翻滾出來。',
+    '寶箱每 15 分鐘重新裝滿一次，裡面可能有坐騎。八隻坐騎各有本領。',
+    '商人每 10 分鐘換一個地方，每人每次只能買兩件，第二件更貴。',
+    '同一片大地的兩個人可以按「決鬥」切磋，對方答應才開始。輸了不會損失東西。',
+    '有些人說的話聽起來怪怪的，不妨照做看看。',
     '神龕補滿生命，也能互相傳送。村莊裡有鐵匠和知道線索的人。',
     '路邊還有溫泉、營火、許願井、籠中靈、狂潮圖騰、追光石、雙鈴、瞭望塔、會發光的土和星露。',
   ] },

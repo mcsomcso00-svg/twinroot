@@ -66,6 +66,9 @@ export const WEAPON_NAMES = {
   sword: ['芽刃', '鐵葉劍', '紫脈長劍', '晨曦', '初火'],
   hammer: ['樹瘤錘', '鐵箍巨錘', '晶心巨錘', '山鳴', '地核'],
   daggers: ['荊刺匕首', '雙月匕首', '夜露匕首', '蜂吻', '影牙'],
+  sabres: ['柴木雙刀', '鐵脊雙刀', '月牙雙刀', '燕回', '並蒂'],
+  triple: ['樵夫三刀', '青鋼三刀', '星紋三刀', '三更', '三生'],
+  quad: ['草繩四刀', '銅環四刀', '霜輪四刀', '四海', '八荒'],
   spear: ['削木長槍', '鋼葉長槍', '星芒長槍', '破曉', '天柱'],
   bow: ['藤弓', '鹿角弓', '月弦弓', '長風', '落雁'],
   staff: ['焦枝火杖', '餘燼火杖', '焰晶火杖', '落日', '燎原'],
@@ -78,21 +81,21 @@ export const WEAPON_NAMES = {
 export const PERKS: Record<Perk, { name: string; about: string }> = {
   ember: { name: '餘燼', about: '命中時有 25% 機會點燃敵人' },
   frostbite: { name: '寒霜', about: '命中時有 25% 機會讓敵人變慢' },
-  static: { name: '靜電', about: '命中時有 15% 機會落下閃電' },
+  static: { name: '靜電', about: '命中時有 12% 機會落下閃電' },
   venom: { name: '淬毒', about: '命中時有 25% 機會讓敵人中毒' },
   thorns: { name: '反刺', about: '受傷時刺傷身邊的敵人' },
   bloom: { name: '花開', about: '擊倒敵人更容易掉落愛心' },
-  gale: { name: '疾風', about: '閃避後 2 秒內攻擊速度 +30%' },
+  gale: { name: '疾風', about: '閃避後 2 秒內攻擊速度 +20%' },
   wave: { name: '劍氣', about: '近戰連擊的最後一下會射出劍氣' },
-  execute: { name: '收割', about: '對生命低於 35% 的敵人傷害 +40%' },
+  execute: { name: '收割', about: '對生命低於 35% 的敵人傷害 +25%' },
   pierce: { name: '穿林', about: '每支箭多貫穿 1 個敵人，爆炸範圍 +25%' },
   split: { name: '裂箭', about: '箭命中後裂成兩支小箭' },
   twin: { name: '雙生', about: '連射的最後一發會多射兩發' },
-  hunted: { name: '獵印', about: '技能打中的敵人，6 秒內受傷 +20%' },
+  hunted: { name: '獵印', about: '技能打中的敵人，6 秒內受傷 +12%' },
   riposte: { name: '乘隙', about: '躲開攻擊後，下一擊必定爆擊，並回復體力' },
-  rage: { name: '怒火', about: '生命低於 40% 時傷害 +30%' },
-  drain: { name: '嗜血', about: '造成傷害的 2% 變成生命' },
-  spree: { name: '連殺', about: '每次擊倒傷害 +3%，最多疊十層' },
+  rage: { name: '怒火', about: '生命低於 40% 時傷害 +20%' },
+  drain: { name: '嗜血', about: '造成傷害的 1.2% 變成生命' },
+  spree: { name: '連殺', about: '每次擊倒傷害 +2%，最多疊十層' },
   kin: { name: '同根', about: '靠近隊友時傷害 +15%；單人時固定 +8%' },
   last: { name: '不屈', about: '每 90 秒一次，致命傷害會留下兩成生命' },
   ward: { name: '靈盾', about: '每 12 秒擋下一次攻擊' },
@@ -100,10 +103,10 @@ export const PERKS: Record<Perk, { name: string; about: string }> = {
   aegis: { name: '魔力護體', about: '三成傷害改由魔力承受' },
   regrow: { name: '再生', about: '每秒回復 0.7% 生命' },
   bond: { name: '護衛', about: '兩人靠近時，都少受 12% 傷害' },
-  starfall: { name: '墜星', about: '每命中十二次，落下一顆小隕石' },
-  echo: { name: '回音', about: '技能有 25% 機會不用等冷卻' },
+  starfall: { name: '墜星', about: '每命中十五次，落下一顆小隕石' },
+  echo: { name: '回音', about: '技能有 15% 機會不用等冷卻' },
   siphon: { name: '虹吸', about: '擊倒敵人回復 6 點魔力' },
-  overflow: { name: '滿溢', about: '魔力高於七成時，魔法傷害 +25%' },
+  overflow: { name: '滿溢', about: '魔力高於七成時，魔法傷害 +15%' },
   stomp: { name: '踏葉', about: '跳躍落地時震傷周圍的敵人' },
   trail: { name: '焰跡', about: '閃避時留下一道火' },
   medic: { name: '園丁', about: '救援快一倍，被救的人生命更多' },
@@ -125,9 +128,9 @@ export const SETS: Record<SetId, GearSet> = {
 };
 
 export const LOOT = {
-  bag: 32,
+  bag: 320,
   /** Chance that an enemy drops something, rolled for each player. Small ones use the second number. */
-  chance: [0.24, 0.075],
+  chance: [0.16, 0.06],
   weights: [54, 31, 12, 2.7, 0.3],
   /** Share of drops that are weapons. */
   weapons: 0.3,
@@ -141,7 +144,7 @@ export const LOOT = {
 };
 
 /** Every fifth upgrade also adds a new random bonus. */
-export const UPGRADE = { max: 10, stat: 0.08, bonusEvery: 5 };
+export const UPGRADE = { max: 10, stat: 0.05, bonusEvery: 5 };
 export const salvageValue = (rarity: number, level: number, plus: number) => 2 + rarity * 4 + level + plus * 3;
 export const upgradeCost = (rarity: number, level: number, plus: number) => (plus + 1) * (3 + rarity * 2 + level);
 
@@ -158,7 +161,7 @@ export const GROWTH = {
 export const VISIT = { below: 2, above: 2 };
 export const grown = (level: number) => Math.min(level, GROWTH.soft) - 1 + Math.max(0, level - GROWTH.soft) * GROWTH.after;
 /** Enemies more than `free` levels below the players give less experience, down to a tenth. */
-export const LAGGING = { free: 5, each: 0.12, least: 0.1 };
+export const LAGGING = { over: 1, free: 4, each: 0.12, least: 0.1 };
 export const XP: Record<EnemyKind, number> = {
   moss: 6, thorn: 7, stump: 16, horn: 13, wisp: 10, sentry: 15, shade: 12, mimic: 13, crab: 13, prism: 14, moth: 12, imp: 12, gaze: 15,
   mite: 2, puff: 2, bat: 3, thief: 24, nest: 14, furnace: 40, egg: 1, totem: 2, arm: 4, boss: 60,

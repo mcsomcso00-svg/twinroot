@@ -2,7 +2,7 @@
 import type { Perk, WeaponKind } from '../sim/types';
 
 export type UltId = 'blades' | 'rift' | 'skyfall' | 'faults' | 'shadow' | 'fans' | 'dragon' | 'forest' | 'arrows' | 'sunshot'
-  | 'sunfall' | 'serpent' | 'zero' | 'icicles' | 'wrath' | 'orb' | 'souls' | 'grove';
+  | 'cross' | 'dance' | 'gate' | 'orbit' | 'wheel' | 'lotus' | 'sunfall' | 'serpent' | 'zero' | 'icicles' | 'wrath' | 'orb' | 'souls' | 'grove';
 export type Infusion = 'none' | 'fire' | 'ice' | 'storm' | 'venom' | 'spirit';
 
 export interface Ult { id: UltId; name: string; text: string }
@@ -19,6 +19,18 @@ export const ULTS: Record<WeaponKind, [Ult, Ult]> = {
   daggers: [
     { id: 'shadow', name: '影襲十殺', text: '鎖定一隻，瞬移十次從四面八方刺' },
     { id: 'fans', name: '百刃雨', text: '往四周撒出三輪飛刀' },
+  ],
+  sabres: [
+    { id: 'cross', name: '十字裂空', text: '四個大交叉一路斬出去，穿過所有敵人' },
+    { id: 'dance', name: '雙刀亂舞', text: '一邊往前走，一邊把身邊斬成一團光' },
+  ],
+  triple: [
+    { id: 'gate', name: '三門斷流', text: '收刀的那一刻，三道長長的刀痕才裂開' },
+    { id: 'orbit', name: '三刃環月', text: '三把刀繞著你轉，圈子越轉越大' },
+  ],
+  quad: [
+    { id: 'wheel', name: '風火輪', text: '手腳並用翻著前進，輾過一整排敵人' },
+    { id: 'lotus', name: '四刀蓮華', text: '跳上半空，刀像花瓣一圈圈落下，最後一腳踏平' },
   ],
   spear: [
     { id: 'dragon', name: '龍捲突', text: '化成一道槍影，來回貫穿三次' },

@@ -225,6 +225,113 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
       yield* wait(0.3);
     }
   },
+  *cross(h) {
+    const { w, p } = h;
+    const colour = INFUSIONS[h.kinds[0]].colour;
+    const [dx, dy] = [cos(p.facing), sin(p.facing)];
+    const from = { x: p.x, y: p.y };
+    for (let i = 1; i <= 4; i++) {
+      p.invuln = Math.max(p.invuln, 0.3);
+      const at = { x: from.x + dx * i * 52, y: from.y + dy * i * 52 };
+      const r = (40 + i * 6) * h.wide;
+      for (const s of [-1, 1]) {
+        const a = p.facing + s * 0.8;
+        w.events.push({ type: 'cut', x: at.x - cos(a) * r, y: at.y - sin(a) * r, x2: at.x + cos(a) * r, y2: at.y + sin(a) * r, colour });
+      }
+      w.events.push({ type: 'swing', player: p.id, combo: 3, weapon: 'sabres' });
+      h.blast(at, r, i === 4 ? 100 : 74);
+      yield* wait(0.16);
+    }
+  },
+  *dance(h) {
+    const { w, p } = h;
+    const colour = INFUSIONS[h.kinds[0]].colour;
+    for (let i = 0; i < 14; i++) {
+      p.invuln = Math.max(p.invuln, 0.3);
+      const foe = w.nearestFoe(p, 220);
+      if (foe) p.facing = angleTo(p, foe);
+      const r = 54 * h.wide;
+      const a = i * 2.3;
+      w.events.push({ type: 'cut', x: p.x - cos(a) * r, y: p.y - sin(a) * r, x2: p.x + cos(a) * r, y2: p.y + sin(a) * r, colour });
+      h.blast(p, r, i === 13 ? 46 : 14, i === 13);
+      yield* wait(0.1, () => {
+        if (foe && dist(p, foe) < w.radius(foe) + 16) return;
+        p.x += cos(p.facing) * 150 * STEP;
+        p.y += sin(p.facing) * 150 * STEP;
+        w.contain(p, 7);
+      });
+    }
+  },
+  *gate(h) {
+    const { w, p } = h;
+    const colour = INFUSIONS[h.kinds[0]].colour;
+    const from = { x: p.x, y: p.y };
+    const turns = [-0.34, 0, 0.34];
+    // The sheath closes first, and only then the cuts open.
+    w.events.push({ type: 'charge', x: p.x, y: p.y });
+    p.invuln = Math.max(p.invuln, 1.1);
+    yield* wait(0.42);
+    for (const turn of turns) {
+      const a = p.facing + turn;
+      const to = { x: from.x + cos(a) * 270, y: from.y + sin(a) * 270 };
+      w.events.push({ type: 'cut', x: from.x, y: from.y, x2: to.x, y2: to.y, colour }, { type: 'swing', player: p.id, combo: 3, weapon: 'triple' });
+      for (const e of h.foes(from, 270)) {
+        const gap = dist(from, e);
+        const b = angleTo(from, e) - a;
+        if (cos(b) > 0 && Math.abs(sin(b)) * gap < 24 * h.wide + w.radius(e)) h.hit(e, 74, from, true);
+      }
+      for (let k = 1; k < 8; k++) w.smash(from.x + cos(a) * k * 34, from.y + sin(a) * k * 34, 20, p.id);
+      yield* wait(0.14);
+    }
+  },
+  *orbit(h) {
+    const { w, p } = h;
+    const colour = INFUSIONS[h.kinds[0]].colour;
+    const spot = (i: number, t: number) => { const a = t * 0.62 + (i / 3) * TAU; const r = (34 + t * 3.6) * h.wide; return { x: p.x + cos(a) * r, y: p.y + sin(a) * r }; };
+    for (let t = 0; t < 24; t++) {
+      p.invuln = Math.max(p.invuln, 0.2);
+      for (let i = 0; i < 3; i++) {
+        const [a, b] = [spot(i, t), spot(i, t + 1)];
+        w.events.push({ type: 'cut', x: a.x, y: a.y, x2: b.x, y2: b.y, colour });
+        h.blast(b, 26 * h.wide, 21, t % 8 === 7);
+      }
+      yield* wait(0.1);
+    }
+  },
+  *wheel(h) {
+    const { w, p } = h;
+    const colour = INFUSIONS[h.kinds[0]].colour;
+    for (let i = 0; i < 12; i++) {
+      const foe = w.nearestFoe(p, 260);
+      // Rolls over whoever is there and turns back for the next.
+      if (foe && dist(p, foe) > 26) p.facing = angleTo(p, foe);
+      const from = { x: p.x, y: p.y };
+      yield* wait(0.13, () => {
+        p.invuln = Math.max(p.invuln, 0.3);
+        p.x += cos(p.facing) * 300 * STEP;
+        p.y += sin(p.facing) * 300 * STEP;
+        w.contain(p, 7);
+      });
+      w.events.push({ type: 'cut', x: from.x, y: from.y - 14, x2: p.x, y2: p.y + 6, colour }, { type: 'kick', player: p.id, x: p.x, y: p.y, hit: i % 3 === 0 });
+      h.blast(p, 36 * h.wide, i === 11 ? 50 : 23, i % 3 === 2);
+    }
+  },
+  *lotus(h) {
+    const { w, p } = h;
+    p.invuln = Math.max(p.invuln, 1.7);
+    p.air = p.airTime = 1.3;
+    const at = { x: p.x, y: p.y };
+    w.events.push({ type: 'jump', x: p.x, y: p.y, player: p.id, spring: true });
+    const rows: Script[] = [];
+    for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 4 + ring * 4; i++) {
+      const a = (i / (4 + ring * 4)) * TAU + ring * 0.4;
+      const r = [36, 78, 120][ring] * h.wide;
+      rows.push(later(0.2 + ring * 0.24, h.drop({ x: at.x + cos(a) * r, y: at.y + sin(a) * r }, 27 * h.wide, 34, 'spear', 0.34)));
+    }
+    yield* all([...rows, wait(1.3)]);
+    w.events.push({ type: 'slam', x: p.x, y: p.y, r: 92 * h.wide });
+    h.blast(p, 92 * h.wide, 78);
+  },
   *dragon(h) {
     const { w, p } = h;
     for (let i = 0; i < 3; i++) {

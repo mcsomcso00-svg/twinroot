@@ -1,4 +1,5 @@
 // Short synthesised effects, so the prototype needs no sound files.
+import { Music } from './music';
 import type { GameEvent, SkillId } from '../sim/types';
 
 /** A short tune for each skill: notes, and the pause between them. */
@@ -9,6 +10,7 @@ const TUNES: Record<SkillId, [number[], number]> = {
 };
 
 export class Sound {
+  readonly music = new Music();
   private level = 0.7;
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
@@ -28,6 +30,7 @@ export class Sound {
       return;
     }
     this.ctx = new AudioContext();
+    this.music.start(this.ctx);
     this.out = this.ctx.createGain();
     this.out.gain.value = this.level * 0.5;
     this.out.connect(this.ctx.destination);
@@ -41,6 +44,8 @@ export class Sound {
       case 'swing':
         if (e.weapon === 'hammer') return this.noise(0.26, 0.34, 420 - e.combo * 90);
         if (e.weapon === 'daggers') return this.noise(0.06, 0.2, 2600 + e.combo * 300);
+        if (e.weapon === 'quad') return this.noise(e.combo === 4 ? 0.24 : 0.07, 0.22, e.combo > 1 ? 900 : 2300);
+        if (e.weapon === 'sabres' || e.weapon === 'triple') return this.noise(e.combo === 3 ? 0.18 : 0.08, 0.22, 2000 - e.combo * 260);
         if (e.weapon === 'spear') return this.noise(0.12, 0.22, 1900 - e.combo * 200);
         return this.noise(e.combo === 2 ? 0.16 : 0.1, 0.22, 1400 - e.combo * 250);
       case 'shoot':
@@ -61,6 +66,10 @@ export class Sound {
         return this.noise(0.05, 0.3, 900);
       case 'hurt': return this.tone(190, 60, 0.22, 0.5, 'sawtooth');
       case 'evade': return this.tone(760, 1250, 0.13, 0.2, 'sine');
+      case 'kick':
+        if (!e.hit) return this.noise(0.12, 0.2, 1100);
+        this.tone(170, 60, 0.12, 0.3, 'square');
+        return this.noise(0.08, 0.3, 700);
       case 'dodge': return this.noise(0.14, 0.16, 700);
       case 'die': return this.tone(320, 50, 0.28, 0.35, 'triangle');
       case 'slam':
@@ -123,6 +132,24 @@ export class Sound {
       case 'plate': return this.tone(220, 330, 0.12, 0.3, 'triangle');
       case 'vault': this.noise(0.5, 0.35, 240); return this.chord([392, 523, 698, 1047], 0.08);
       case 'altar': return e.done ? this.chord([330, 415, 494, 659, 831], 0.1) : this.chord([208, 196, 156], 0.16);
+      case 'refill': return this.chord([523, 784, 659, 1047], 0.06);
+      case 'mount': return this.chord([392, 523, 659, 784, 1047, 1319, 1568], 0.09);
+      case 'ride': return e.on ? this.chord([330, 440, 587], 0.05) : this.tone(520, 260, 0.14, 0.2, 'sine');
+      case 'title': case 'skin': return this.chord([659, 784, 988, 1319, 1568], 0.07);
+      case 'say': for (let i = 0; i < 4; i++) this.tone(420 + ((e.text.charCodeAt(i) || 7) % 9) * 38, 390, 0.055, 0.1, 'square', i * 0.07); return;
+      case 'legend': return this.chord([988, 1480], 0.03);
+      case 'drain': return this.tone(300, 170, 0.12, 0.26, 'sawtooth');
+      case 'secret': return this.chord([370, 466, 554, 740, 932], 0.14);
+      case 'seal':
+        if (e.state === 'start') { this.tone(90, 45, 0.6, 0.5, 'sawtooth'); return this.chord([587, 554, 440], 0.09); }
+        if (e.state === 'step') return this.chord([784, 1175], 0.05);
+        if (e.state === 'wrong') return this.chord([233, 175], 0.1);
+        this.noise(0.4, 0.5, 2200);
+        return this.chord([523, 784, 1047, 1568], 0.06);
+      case 'duel':
+        if (e.state === 'ask') return this.chord([523, 523, 784], 0.1);
+        if (e.state === 'go') { this.tone(180, 70, 0.4, 0.6, 'sawtooth'); return this.chord([784, 1047], 0.05); }
+        return e.state === 'off' ? this.tone(330, 220, 0.16, 0.2, 'triangle') : this.chord(e.state === 'start' ? [392, 392, 392, 587] : [523, 659, 784, 1047, 1319], 0.12);
       case 'trade': return e.ok ? this.chord([784, 988, 1319], 0.06) : this.tone(200, 150, 0.12, 0.2, 'square');
       case 'travel': return this.chord([262, 392, 523, 659, 988], 0.07);
       case 'join': return this.chord([330, 494], 0.08);

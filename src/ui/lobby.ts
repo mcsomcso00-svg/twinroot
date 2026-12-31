@@ -1,7 +1,7 @@
 // The first screen: the title, who plays with what, and how to begin.
 import type { Device } from '../input/input';
 import { hash } from '../sim/noise';
-import { hero } from '../render/people';
+import { hero, lookOf } from '../render/people';
 import { begun, OpenWorld } from '../sim/openworld';
 import type { World } from '../sim/world';
 import { button, el, picture } from './dom';
@@ -62,7 +62,7 @@ function logo(): HTMLImageElement {
   return img;
 }
 
-export function lobby(w: World, slots: [Device | null, Device | null], actions: { controls(): void; help(): void; online(): void; pick(n: number): void; start(): void }): HTMLElement {
+export function lobby(w: World, slots: [Device | null, Device | null], actions: { controls(): void; help(): void; online(): void; backup(): void; pick(n: number): void; start(): void }): HTMLElement {
   const box = el('div', 'lobby');
   const any = slots.some(Boolean);
   const saved = w instanceof OpenWorld && w.time > 60;
@@ -74,6 +74,7 @@ export function lobby(w: World, slots: [Device | null, Device | null], actions: 
   const row = el('div', 'row');
   if (w instanceof OpenWorld) row.append(button(MENU.online, () => actions.online(), 'first'));
   row.append(button(MENU.controls, () => actions.controls()), button(MENU.help, () => actions.help()));
+  if (w instanceof OpenWorld) row.append(button(MENU.backup, () => actions.backup()));
   box.append(row, el('p', 'sub dim', isTouch() ? TOUCH.turn : TEXT.startSub));
   return box;
 }
@@ -90,7 +91,7 @@ export function characters(w: OpenWorld, pick: (n: number) => void): HTMLElement
     const words = el('span');
     words.append(el('b', '', TEXT.hero(n)), el('small', '', some ? `${TEXT.level(save.level)}${TEXT.cycle(save.cycle)}` : TEXT.heroNew));
     if (some) words.append(el('small', 'where', TEXT.land(LANDS[save.land].element, LANDS[save.land].name)));
-    if (some) b.append(picture(hero(0, save.heroes[0].gear, false, -1).canvas().toDataURL(), 'stand'));
+    if (some) b.append(picture(hero(0, lookOf(save.heroes[0]), false, -1).canvas().toDataURL(), 'stand'));
     else b.append(el('i', 'plus', '＋'));
     b.append(words);
     row.append(b);
@@ -103,7 +104,7 @@ export function controlCards(slots: [Device | null, Device | null], w?: World): 
   slots.forEach((device, i) => {
     const card = el('div', `card p${i + 1}${device ? '' : ' free'}`);
     const top = el('div', 'who');
-    if (w) top.append(picture(hero(i as 0 | 1, w.players[i].hero.gear, false, -1).canvas().toDataURL(), 'stand'));
+    if (w) top.append(picture(hero(i as 0 | 1, lookOf(w.players[i].hero), false, -1).canvas().toDataURL(), 'stand'));
     const name = el('div');
     name.append(el('strong', '', TEXT.player[i]), el('span', 'device', device ? deviceName(device) : TEXT.open));
     top.append(name);

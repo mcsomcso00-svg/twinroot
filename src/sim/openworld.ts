@@ -1,7 +1,7 @@
 // Free exploration on top of the combat rules: several lands with packs, shrines, chests, vaults, traps and bosses.
 import { atan2, cos, hypot, sin } from './exact';
 import {
-  BIOME, BOMB, FLOW, CHEST_REWARDS, CLEANSE, CYCLE_LEVELS, DAY, ELITE, EVENT, FOG, HARD, LANDS, PLATE, REWARD, RING, ROAM, SITE_REST, SPARKS, SPRING, SWARM, TRAP,
+  BIOME, BOMB, FLOW, CHEST_REWARDS, CLEANSE, CYCLE_LEVELS, DAY, ELITE, EVENT, FOG, HARD, KEEN, LANDS, PLATE, REWARD, RING, ROAM, SITE_REST, SPARKS, SPRING, SWARM, TRAP,
   foeScale, tradePrice, type Reward, type Trial,
 } from '../data/land';
 import { GROWTH, LAGGING, LOOT, XP } from '../data/gear';
@@ -11,12 +11,23 @@ import { TRAIT } from '../data/traits';
 import { bestow, traitChance } from './traits';
 import { crowd, featureThing, freshFeatures, stepFeatures, useFeature, type FeatureState } from './features';
 import { freshQuest, questDone, questGoal, questKilled, questThing, questUse, stepQuest, type Goal, type QuestState } from './quests';
-import { itemScore, readHero, rollItem, slotOf } from './gear';
+import { CHEST, DUEL, MOUNT_IDS, MOUNTS, PARTY, RIDE, SKIN_IDS, SKINS, STALL, TITLE_IDS, TITLES, type FeatId, type MountId, type SkinId, type TitleId } from '../data/joy';
+import { ACT } from '../data/secrets';
+import { WEAPONS } from '../data/weapons';
+import { BARKS, DOWNS, FALLS, HAWKER, OPENS } from '../data/jokes';
+import { hash } from './noise';
+import { Near } from './near';
+import { actOf, freshSecret, keepSecret, nookOf, offer, secretKilled, stepSecret, type SecretState } from './secrets';
+import { addSpell } from './spells';
+import { earned, itemScore, readHero, rollItem, slotOf } from './gear';
 import { openLand, type Biome, type Land, type Obstacle, type Point, type Trap } from './map';
 import type { BossId, Character, Enemy, EnemyKind, Hero, Item, Player, SkillId, Stats } from './types';
-import { World } from './world';
+import { World, type Hit } from './world';
 
 const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
+
+/** A fight between the two players. */
+export interface Duel extends Point { by: 0 | 1; state: 'ask' | 'count' | 'on' | 'over'; t: number; r: number; hp: [number, number]; winner: 0 | 1 | null }
 
 interface PackState { live: boolean; readyAt: number; beaten: boolean }
 
@@ -34,11 +45,16 @@ export interface Place {
   /** Things off the road already used up, by index. */
   found: number[];
   explored: number[];
+  /** Chests that have already given their lasting reward, and in which round of refills this was written. */
+  firsts: number[];
+  round: number;
+  /** How far the hidden quest has come. */
+  secret: number;
 }
 
 /** What is kept between visits. */
 export interface Save {
-  version: 5;
+  version: 6;
   land: number;
   /** Furthest land that has been opened. */
   unlocked: number;
@@ -60,22 +76,48 @@ export interface Save {
   known: number;
   heroes: [Hero, Hero];
   stats: [Stats, Stats];
+  /** What the merchant has sold at the present place. */
+  stall?: { round: number; sold: [number, number] };
 }
 
+/** Before version 6 the lands were a tenth of the size. */
+type Place5 = Omit<Place, 'firsts' | 'round' | 'secret'>;
+type Save5 = Omit<Save, 'version' | 'places'> & { version: 5; places: (Place5 | null)[] };
+
 /** Version 4 is the same, with the lands built in another way. */
-type Save4 = Omit<Save, 'version' | 'wins' | 'known'> & { version: 4 };
+type Save4 = Omit<Save5, 'version' | 'wins' | 'known'> & { version: 4 };
 /** In version 3 the lands were smaller and laid out differently. */
-type Save3 = Omit<Save, 'version' | 'sparks' | 'wins' | 'known'> & { version: 3 };
+type Save3 = Omit<Save5, 'version' | 'sparks' | 'wins' | 'known'> & { version: 3 };
 
 /** Versions 1 and 2 knew one land with other fights in it. */
 interface OldSave { version: 1 | 2; sites: boolean[]; explored: number[]; time: number; level?: number; xp?: number; heroes?: [Hero, Hero] }
 
 export const bossKey = (land: number, site: number) => `${LANDS[land].id}/${LANDS[land].sites[site].id}`;
 
+/** How many shrines each land had before the lanterns were lit along its roads. */
+const OLD_SHRINES = LANDS.map((l) => l.shrines.filter((s) => !s.lantern).length);
+
 /** Turns whatever was stored into a current save, or null when it cannot be used. */
 export function readSave(raw: unknown): Save | null {
-  const s = raw as Save | Save4 | Save3 | OldSave | null;
+  const s = raw as Save | Save5 | Save4 | Save3 | OldSave | null;
   if (!s || typeof s !== 'object') return null;
+  const mend = <T extends Save | Save5>(o: T): T => ({ ...o, wins: o.wins ?? {}, known: Math.max(o.known ?? 0, o.land, o.unlocked) });
+  if (s.version === 6) return Array.isArray(s.places) && LANDS[s.land] ? mend(s) : null;
+  const old = readOld(s);
+  if (!old) return null;
+  // Everything stands ten times as far apart now. What was done stays done, but finding the way starts over.
+  // The first shrines are the ones that were there before; those in villages come later in the list.
+  return {
+    ...old, version: 6,
+    places: old.places.map((p, i) => p && LANDS[i] ? {
+      ...p, chests: [], found: [], explored: [], firsts: Array.from({ length: Math.min(CHEST.lasting, p.chests.filter(Boolean).length) }, (_, n) => n), round: 0, secret: 0,
+      shrines: p.shrines.slice(0, OLD_SHRINES[i]), respawn: p.respawn < OLD_SHRINES[i] ? p.respawn : 0,
+    } : null),
+  };
+}
+
+/** Everything before version 6. */
+function readOld(s: Save5 | Save4 | Save3 | OldSave): Save5 | null {
   if (s.version === 5) return Array.isArray(s.places) && LANDS[s.land] ? { ...s, wins: s.wins ?? {}, known: Math.max(s.known ?? 0, s.land, s.unlocked) } : null;
   // The lands have been rebuilt. Roots, altars, shrines and tasks stand where they did, but chests and paths do not.
   if (s.version === 4) {
@@ -108,10 +150,23 @@ export const cameHome = (own: Save, c: Character): Save => ({ ...own, level: c.l
 /** Whether anything has happened in it that is worth showing. */
 export const begun = (s: Save | null): s is Save => !!s && (s.time > 60 || s.level > 1 || s.xp > 0);
 
+const kept = new WeakMap<Land, { flows: Near<Land['flows'][number]>; springs: Near<Point>; traps: Near<Trap>; packs: Near<Point & { i: number }> }>();
+/** Large lands hold hundreds of these, and only the few around somebody matter. */
+function closeBy(land: Land) {
+  let c = kept.get(land);
+  if (c) return c;
+  kept.set(land, (c = { flows: new Near(128), springs: new Near(64), traps: new Near(256), packs: new Near(256) }));
+  land.packs.forEach((p, i) => c!.packs.add({ x: p.x, y: p.y, i }, ROAM.appear));
+  for (const f of land.flows) c.flows.add(f, f.r);
+  for (const s of land.springs) c.springs.add(s, 12);
+  for (const t of land.traps) c.traps.add(t, 420);
+  return c;
+}
+
 const emptyStats = (): Stats => ({ kills: 0, damage: 0, revives: 0, downs: 0 });
 
 /** Something the interact key works on. */
-export interface Thing extends Point { kind: 'gate' | 'altar' | 'merchant' | 'shrine' | 'stone' | 'feature' | 'task' | 'root'; index: number }
+export interface Thing extends Point { kind: 'gate' | 'altar' | 'merchant' | 'board' | 'shrine' | 'stone' | 'feature' | 'task' | 'root' | 'nook'; index: number }
 
 /** How much more a monster teaches with every level. */
 const XP_GROWTH = 0.25;
@@ -152,12 +207,22 @@ export class OpenWorld extends World {
   fogW = 0;
   fogH = 0;
   explored = new Uint8Array(0);
+  /** Chests of this land that have given their lasting reward. */
+  firsts = new Set<number>();
+  private round = 0;
+  /** Where the merchant is, since which round, and what each player has bought there. */
+  stall: { at: number; round: number; sold: [number, number] } = { at: 0, round: -1, sold: [0, 0] };
+  secret: SecretState = freshSecret(0);
+  /** Everybody dances. Nothing else happens until it is over. */
+  party: { t: number; site: number; name: string; x: number; y: number; after: 'explore' | 'won' } | null = null;
   /** Things already broken, by index. */
   broken = new Set<number>();
   /** Seconds each stone plate stays down, two for every vault. */
   plates: [number, number][] = [];
   /** Bombs about to go off. */
   fuses: { index: number; t: number; by: 0 | 1 }[] = [];
+  /** Two players against each other: asked for, about to start, or going on. */
+  duel: Duel | null = null;
   private hunts: string[] = [];
   private places: (Place | null)[] = [];
   /** Counts how often another journey has taken the place of this one. */
@@ -166,6 +231,8 @@ export class OpenWorld extends World {
   private resting: { hero: Hero; stats: Stats } | null = null;
   private packs: PackState[] = [];
   private propAt: Obstacle[] = [];
+  /** What lies on the ground, by place. */
+  private close!: ReturnType<typeof closeBy>;
 
   constructor(seed = 1, save?: Save | null) {
     super(seed, openLand(save?.land ?? 0).map);
@@ -183,14 +250,14 @@ export class OpenWorld extends World {
   private note(): Place {
     const explored: number[] = [];
     this.explored.forEach((v, i) => { if (v) explored.push(i); });
-    return { shrines: [...this.shrines], respawn: this.respawn, chests: [...this.chests], sites: [...this.sites], altars: [...this.altars], hunts: [...this.hunts], tasks: [...this.tasks], found: [...this.found], explored };
+    return { shrines: [...this.shrines], respawn: this.respawn, chests: [...this.chests], sites: [...this.sites], altars: [...this.altars], hunts: [...this.hunts], tasks: [...this.tasks], found: [...this.found], explored, firsts: [...this.firsts], round: this.round, secret: keepSecret(this.secret) };
   }
 
   save(): Save {
     const second = this.resting ?? this.players[1];
     const places = LANDS.map((_, i) => (i === this.landIndex ? this.note() : this.places[i] ?? null));
     return {
-      version: 5, sparks: this.sparks, wins: { ...this.wins }, known: this.known, land: this.landIndex, unlocked: this.unlocked, cycle: this.cycle, finished: this.finished, hard: this.hard, places,
+      version: 6, stall: { round: this.stall.round, sold: [...this.stall.sold] }, sparks: this.sparks, wins: { ...this.wins }, known: this.known, land: this.landIndex, unlocked: this.unlocked, cycle: this.cycle, finished: this.finished, hard: this.hard, places,
       bonus: { ...this.bonus }, time: this.time, level: this.level, xp: this.xp,
       heroes: [this.players[0].hero, second.hero], stats: [this.players[0].stats, second.stats],
     };
@@ -208,6 +275,7 @@ export class OpenWorld extends World {
     this.sparks = s.sparks;
     this.wins = { ...s.wins };
     this.known = s.known;
+    if (s.stall) this.stall = { at: 0, round: s.stall.round, sold: [s.stall.sold[0] ?? 0, s.stall.sold[1] ?? 0] };
     this.xp = s.xp;
     this.players.forEach((p, i) => { p.hero = readHero(s.heroes?.[i]); });
     this.enter(s.land);
@@ -258,7 +326,9 @@ export class OpenWorld extends World {
     const { plan } = land;
     this.landIndex = index;
     this.known = Math.max(this.known, index);
+    for (const p of this.players) this.reach(p, 'land', this.known + 1);
     this.land = land;
+    this.close = closeBy(land);
     this.map = land.map;
     this.region = null;
     this.propAt = [];
@@ -266,7 +336,11 @@ export class OpenWorld extends World {
     const old = this.places[index];
     this.shrines = land.shrines.map((_, i) => i === 0 || !!old?.shrines[i]);
     this.respawn = old && this.shrines[old.respawn] ? old.respawn : 0;
-    this.chests = land.chests.map((_, i) => !!old?.chests[i]);
+    this.round = Math.floor(this.time / CHEST.every);
+    this.chests = land.chests.map((_, i) => old?.round === this.round && !!old.chests[i]);
+    this.firsts = new Set(old?.firsts ?? []);
+    this.secret = freshSecret(old?.secret ?? 0);
+    this.stall.at = this.standAt(this.stall.round < 0 ? 0 : this.stall.round);
     this.sites = plan.sites.map((_, i) => !!old?.sites[i]);
     this.altars = plan.altars.map((_, i) => !!old?.altars[i]);
     this.hunts = [...(old?.hunts ?? [])];
@@ -279,6 +353,23 @@ export class OpenWorld extends World {
     this.packs = land.packs.map(() => ({ live: false, readyAt: 0, beaten: false }));
     this.around = freshFeatures();
     this.clearLand();
+  }
+
+  /** Setting out: the screens get a moment to say so before the next land is built, which takes a while. */
+  leaving: { to: number; site: number; cycle: boolean; wait: number } | null = null;
+  depart(to: number, site = -1, cycle = false) { this.leaving = { to, site, cycle, wait: 0.3 }; }
+
+  private stepLeaving(): boolean {
+    const go = this.leaving;
+    if (!go) return false;
+    if ((go.wait -= STEP) > 0) return true;
+    this.leaving = null;
+    if (go.cycle) this.newCycle();
+    else {
+      if (go.to !== this.landIndex) this.travel(go.to);
+      if (go.site >= 0) this.startRematch(go.site);
+    }
+    return true;
   }
 
   /** Moves everyone to another land, arriving at the gate that leads back. */
@@ -330,10 +421,10 @@ export class OpenWorld extends World {
   /** What was done in this playthrough, over all lands. */
   tally() {
     const all = LANDS.map((_, i) => (i === this.landIndex ? this.note() : this.places[i]));
-    const count = (key: 'chests' | 'sites' | 'altars') => all.reduce((n, p) => n + (p ? p[key].filter(Boolean).length : 0), 0);
+    const count = (key: 'firsts' | 'sites' | 'altars') => all.reduce((n, p) => n + (p ? (key === 'firsts' ? p.firsts.length : p[key].filter(Boolean).length) : 0), 0);
     return {
       minutes: Math.max(0, Math.round((this.time - DAY * 0.12) / 60)),
-      chests: count('chests'), chestsAll: LANDS.reduce((n, l) => n + l.counts.chests + l.counts.vaults, 0),
+      chests: count('firsts'), chestsAll: LANDS.reduce((n, l) => n + l.counts.chests + l.counts.vaults, 0),
       sites: count('sites'), sitesAll: LANDS.reduce((n, l) => n + l.sites.length, 0),
       altars: count('altars'), altarsAll: LANDS.reduce((n, l) => n + l.altars.length, 0),
       hunts: all.reduce((n, p) => n + (p?.hunts.length ?? 0), 0), huntsAll: LANDS.reduce((n, l) => n + l.counts.hunts.length, 0),
@@ -359,6 +450,13 @@ export class OpenWorld extends World {
   /** Levels of everything rise with each new playthrough. */
   threatLevel(level: number) {
     return level + this.cycle * CYCLE_LEVELS;
+  }
+
+  /** The same, but nothing falls behind players who have grown. What was harder than its land stays harder. */
+  keenLevel(level: number) {
+    const lowest = Math.min(...Object.keys(this.plan.biomes).map((b) => BIOME[b as Biome].level));
+    const more = Math.max(0, Math.min(KEEN.spread, Math.round((level - lowest) * KEEN.share)));
+    return Math.max(this.threatLevel(level), this.level - KEEN.behind + more);
   }
 
   /** The fight that has closed the way out. */
@@ -427,6 +525,7 @@ export class OpenWorld extends World {
     this.around = { ...freshFeatures(), ready: this.around.ready };
     this.quest = freshQuest(this.land.tasks);
     this.quiet();
+    this.duel = null;
     for (const p of this.packs) p.live = false;
     // Everything broken has grown back; opened vaults stay open.
     this.broken.clear();
@@ -439,6 +538,7 @@ export class OpenWorld extends World {
   // ---- flow ----
 
   protected override direct(confirm: boolean): boolean {
+    if (this.stepLeaving() || this.stepParty(confirm)) return true;
     if (this.phase === 'lobby') {
       if (confirm) {
         for (const p of this.players) if (p.active) p.played = true;
@@ -458,6 +558,7 @@ export class OpenWorld extends World {
     if (this.phase === 'rest' && this.phaseT >= SITE_REST) this.startSiteWave(this.wave + 1);
     this.time += STEP;
     this.stepLoot();
+    if (this.stepDuel()) return false;
     this.stepTraps();
     this.stepFlows();
     this.stepFuses();
@@ -485,6 +586,9 @@ export class OpenWorld extends World {
     stepFeatures(this, here);
     stepQuest(this, here);
     this.stepSwarm(here);
+    this.stepRounds(here);
+    this.stepRides(here);
+    stepSecret(this, here);
     const region = this.land.biomeAt(here[0]);
     if (region !== this.region && Math.round(this.phaseT * 60) % 30 === 0) {
       this.region = region;
@@ -523,7 +627,7 @@ export class OpenWorld extends World {
 
   /** Shrines and chests work by walking up to them. */
   private touch(p: Player) {
-    if (p.air === 0 && p.moving && p.dodge === 0 && this.land.springs.some((s) => dist(p, s) < 11)) this.throwPlayer(p, SPRING.time, SPRING.speed);
+    if (p.air === 0 && p.moving && p.dodge === 0 && this.close.springs.at(p).some((s) => dist(p, s) < 11)) this.throwPlayer(p, SPRING.time, SPRING.speed);
     this.land.shrines.forEach((s, i) => {
       if (dist(p, s) > 44 || this.danger(p, 220)) return;
       const found = !this.shrines[i];
@@ -537,12 +641,19 @@ export class OpenWorld extends World {
     this.land.chests.forEach((c, i) => {
       if (this.chests[i] || dist(p, c) > 20) return;
       this.chests[i] = true;
-      let reward = CHEST_REWARDS[(this.tally().chests - 1) % CHEST_REWARDS.length];
-      if (reward === 'potion' && this.bonus.potions >= MOST_POTIONS) reward = 'hp';
-      this.grant(reward);
       const vault = this.land.vaults.some((v) => v.chest === i);
-      this.dropForAll(c.x, c.y + 14, this.regionLevel(c) + (vault ? 2 : 0), vault ? 2 : 1);
+      let reward: Reward | null = null;
+      if (!this.firsts.has(i) && this.firsts.size < CHEST.lasting) {
+        reward = CHEST_REWARDS[this.tally().chests % CHEST_REWARDS.length];
+        if (reward === 'potion' && this.bonus.potions >= MOST_POTIONS) reward = 'hp';
+        this.firsts.add(i);
+        this.grant(reward);
+      }
+      this.dropForAll(c.x, c.y + 14, this.regionLevel(c) + (vault ? 2 : 0), vault ? 2 : reward ? 1 : 0);
+      if (!reward) this.shower(c.x, c.y, 1, 1, 3);
       this.events.push({ type: 'chest', x: c.x, y: c.y, reward });
+      for (const q of this.players) if (q.active) { this.feat(q, 'chest'); this.findMount(q, vault, c); }
+      if (this.random() < 0.3) this.say(c.x, c.y - 24, OPENS);
     });
   }
 
@@ -597,8 +708,9 @@ export class OpenWorld extends World {
 
   /** The ground itself moves: whoever stands on it goes along. In the air nobody is carried. */
   private stepFlows() {
-    for (const f of this.land.flows) {
-      for (const o of [...this.players, ...this.enemies]) {
+    if (!this.land.flows.length) return;
+    for (const o of [...this.players, ...this.enemies]) {
+      for (const f of this.close.flows.at(o)) {
         if (dist(o, f) > f.r) continue;
         if ('hero' in o ? !o.active || o.downed || o.air > 0 || o.dodge > 0 : o.z > 0 || o.kind === 'boss' || ENEMIES[o.kind].speed === 0) continue;
         const dir = f.kind === 'current' ? f.dir : atan2(f.y - o.y, f.x - o.x);
@@ -610,9 +722,10 @@ export class OpenWorld extends World {
     }
   }
 
-  private inMire(p: Player) { return p.air === 0 && this.land.flows.some((f) => f.kind === 'quicksand' && dist(p, f) < f.r); }
+  private inMire(p: Player) { return p.air === 0 && this.close.flows.at(p).some((f) => f.kind === 'quicksand' && dist(p, f) < f.r); }
 
   protected override pace(p: Player): number {
+    if (this.riding(p)) return MOUNTS[p.hero.mount!].speed * (this.inMire(p) ? 0.75 : 1) * (this.quest.carry?.by === p.id ? 0.8 : 1);
     if (this.inMire(p)) return FLOW.mire;
     if (this.quest.carry?.by === p.id) return 0.88;
     return this.phase === 'explore' && !this.threat(p, 260) ? ROAM.sprint : 1;
@@ -621,7 +734,7 @@ export class OpenWorld extends World {
   // ---- levels and loot ----
 
   regionLevel(at: Point) {
-    return this.threatLevel(BIOME[this.land.biomeAt(at)].level);
+    return this.keenLevel(BIOME[this.land.biomeAt(at)].level);
   }
 
   gainXp(amount: number) {
@@ -634,6 +747,7 @@ export class OpenWorld extends World {
       this.level++;
       for (const p of this.players) { this.refresh(p); if (!p.visitor) cheer(p); }
       this.events.push({ type: 'level', level: this.level, player: this.resting ? 0 : null });
+      for (const p of this.players) if (!p.visitor) this.grownUp(p);
     }
     const [, guest] = this.players;
     if (!guest.visitor) return;
@@ -642,13 +756,23 @@ export class OpenWorld extends World {
       guest.xp -= GROWTH.xp(guest.level);
       guest.level++;
       cheer(guest);
+      this.grownUp(guest);
       this.events.push({ type: 'level', level: guest.level, player: 1 });
     }
   }
 
+  /** Weapons with a name grow with whoever carries them. */
+  private grownUp(p: Player) {
+    this.reach(p, 'level', p.level);
+    for (const item of [p.hero.gear.main, p.hero.gear.off, ...p.hero.bag]) if (item.legend && item.level < p.level) item.level = p.level;
+    this.refresh(p);
+  }
+
   protected override killed(e: Enemy) {
     // Anything far below the players' level teaches them little.
-    const behind = Math.max(0, this.level - e.level - LAGGING.free);
+    // Monsters keep up with players, but a land only has so much to teach: its own bosses set the measure.
+    const most = this.threatLevel(this.plan.sites[this.plan.sites.length - 1].level) + LAGGING.over;
+    const behind = Math.max(0, this.level - Math.min(e.level, most) - LAGGING.free);
     const special = e.traits.length ? TRAIT.xp : 1;
     const worth = (e.role || e.kin >= 0 ? 0.25 : 1) * special * XP[e.kind] * (1 + XP_GROWTH * (e.level - 1)) * (e.size > 1 ? 6 : 1) * Math.max(LAGGING.least, 1 - behind * LAGGING.each);
     // Two players meet more enemies, so each one is worth a little less.
@@ -660,6 +784,7 @@ export class OpenWorld extends World {
       return;
     }
     questKilled(this, e);
+    if (secretKilled(this, e)) return;
     if (e.kind === 'thief' && e.task < 0) {
       this.shower(e.x, e.y, 2, 2, 9);
       this.dropForAll(e.x, e.y, e.level + 1, 2);
@@ -702,6 +827,7 @@ export class OpenWorld extends World {
     return rollItem(this.random, Math.max(1, level + this.apart(p)), Math.max(minRarity, Math.min(2, this.cycle)), undefined, [p.hero.gear.main.kind!, p.hero.gear.off.kind!], p.build.luck);
   }
 
+  dropItem(owner: 0 | 1, x: number, y: number, item: Item) { this.drop(owner, x, y, item); }
   private drop(owner: 0 | 1, x: number, y: number, item: Item) {
     const spot = { x, y };
     super.contain(spot, 8);
@@ -714,7 +840,7 @@ export class OpenWorld extends World {
       const p = this.players[l.owner];
       if (l.t < 0.7 || !p.active || p.downed) continue;
       const gap = dist(p, l);
-      if (gap > LOOT.magnet) continue;
+      if (gap > LOOT.magnet * (this.riding(p, 'pig') ? RIDE.magnet : 1)) continue;
       if (p.hero.bag.length >= LOOT.bag) {
         if (Math.round(l.t * 60) % 180 === 0) this.events.push({ type: 'full', player: p.id });
         continue;
@@ -779,7 +905,12 @@ export class OpenWorld extends World {
   private stepPacks(here: Player[]) {
     // Those without a home are forgotten when everyone has left.
     this.enemies = this.enemies.filter((e) => e.pack >= 0 || here.some((p) => dist(p, e) < ROAM.vanish));
-    this.packs.forEach((state, i) => {
+    // Hundreds of them sleep far away, so only those that are awake or close by are looked at.
+    const some = new Set<number>();
+    this.packs.forEach((s, i) => { if (s.live) some.add(i); });
+    for (const p of here) for (const o of this.close.packs.at(p)) some.add(o.i);
+    some.forEach((i) => {
+      const state = this.packs[i];
       const spot = this.land.packs[i];
       const near = Math.min(...here.map((p) => dist(p, spot)));
       if (state.live) {
@@ -801,11 +932,11 @@ export class OpenWorld extends World {
       const led = spot.hunt && !this.hunts.includes(spot.hunt) ? spot.hunt : '';
       // One nest or one thief is enough, whoever is playing.
       const lone = spot.kinds[0] === 'nest' || spot.kinds[0] === 'thief';
-      const count = this.coop && !lone ? Math.ceil(spot.kinds.length * ROAM.coop) : spot.kinds.length > 6 ? Math.round(spot.kinds.length * ROAM.solo) : spot.kinds.length;
+      const count = this.coop && !lone ? Math.ceil(spot.kinds.length * ROAM.coop) : spot.kinds.length > 4 ? Math.max(4, Math.round(spot.kinds.length * ROAM.solo)) : spot.kinds.length;
       for (let n = 0; n < count; n++) {
         const turn = (n / count) * Math.PI * 2;
         const r = n === 0 && spot.kinds[0] === 'nest' ? 0 : 24 + count * 1.6;
-        const e = this.settleEnemy(spot.kinds[n % spot.kinds.length], spot.x + cos(turn) * r, spot.y + sin(turn) * r * 0.85, this.threatLevel(spot.level));
+        const e = this.settleEnemy(spot.kinds[n % spot.kinds.length], spot.x + cos(turn) * r, spot.y + sin(turn) * r * 0.85, this.keenLevel(spot.level));
         e.awake = false;
         e.pack = i;
         if (led && n === 0) this.promote(e, led);
@@ -830,12 +961,23 @@ export class OpenWorld extends World {
     e.hp = e.maxHp = Math.round(e.maxHp * ELITE.hp * (this.coop ? 1.7 : 1) * (e.kind === 'stump' || e.kind === 'sentry' ? 0.6 : 1));
   }
 
+  /** The same for one that is not on any list. */
+  crownEnemy(e: Enemy, name: string, size: number, hp: number, damage: number) {
+    e.name = name;
+    e.size = size;
+    bestow(this, e, TRAIT.named);
+    e.power *= damage;
+    e.hp = e.maxHp = Math.round(e.maxHp * hp * (this.coop ? 1.7 : 1) * (e.kind === 'stump' || e.kind === 'sentry' ? 0.6 : 1));
+  }
+
   /** Near a lit shrine no roaming enemy bothers anybody. */
   private sheltered(p: Point) {
     return this.land.shrines.some((s, i) => this.shrines[i] && dist(s, p) < ROAM.shelter);
   }
 
   protected override wake(e: Enemy) {
+    if (e.stand !== undefined) return;
+    if (!e.awake && this.random() < 0.05) this.say(e.x, e.y - 14, BARKS, e.id);
     e.awake = true;
     e.bored = 0;
     if (e.pack >= 0) for (const mate of this.enemies) if (mate.pack === e.pack) { mate.awake = true; mate.bored = 0; }
@@ -854,7 +996,7 @@ export class OpenWorld extends World {
     if (!e.awake) {
       e.bored = Math.max(0, e.bored - STEP);
       // Crates with teeth wait until somebody comes close.
-      if ((e.bored === 0 || dist(e, target) < 70) && dist(e, target) < ROAM.wakes * (e.kind === 'mimic' ? 0.35 : 1)) this.wake(e);
+      if ((e.bored === 0 || dist(e, target) < 70) && dist(e, target) < ROAM.wakes * (e.kind === 'mimic' ? 0.35 : 1) * (this.riding(target, 'goat') ? RIDE.sneak : 1)) this.wake(e);
       return e.awake ? target : null;
     }
     e.bored = dist(e, target) < 130 ? 0 : e.bored + STEP;
@@ -892,7 +1034,8 @@ export class OpenWorld extends World {
   }
 
   private stepTraps() {
-    for (const t of this.land.traps) {
+    const [a, b] = this.players.map((p) => (p.active ? this.close.traps.at(p) : []));
+    for (const t of a.length && b.length ? new Set([...a, ...b]) : a.length ? a : b) {
       if (this.trapState(t) !== 'on') continue;
       const first = this.trapState({ ...t, phase: t.phase - STEP }) !== 'on';
       const near = this.players.some((p) => p.active && dist(p, t) < 420);
@@ -984,14 +1127,13 @@ export class OpenWorld extends World {
   }
 
   /** Whether the players can go to another land right now. */
-  get canLeave() { return this.phase === 'explore' && this.players.every((p) => !p.active || !p.downed); }
+  get canLeave() { return this.phase === 'explore' && !this.party && (!this.duel || this.duel.state === 'ask') && this.players.every((p) => !p.active || !p.downed); }
 
   /** Goes to a land that has been reached before, from anywhere. With a root, the fight there begins at once. */
   visit(land: number, site = -1): boolean {
-    if (!this.canLeave || !LANDS[land] || land > this.known || (site >= 0 && !this.winsAt(land, site))) return false;
-    if (land !== this.landIndex) this.travel(land);
-    else if (site < 0) return false;
-    if (site >= 0) this.startRematch(site);
+    if (this.leaving || !this.canLeave || !LANDS[land] || land > this.known || (site >= 0 && !this.winsAt(land, site))) return false;
+    if (land === this.landIndex && site < 0) return false;
+    this.depart(land, site);
     return true;
   }
 
@@ -1030,6 +1172,8 @@ export class OpenWorld extends World {
       const index = list.findIndex((s) => dist(p, s) < reach);
       return index < 0 ? null : { kind, index, x: list[index].x, y: list[index].y };
     };
+    const nook = nookOf(this);
+    if (nook && actOf(this) === 'offer' && dist(p, nook) < ACT.r) return { kind: 'nook', index: this.secret.stage, x: nook.x, y: nook.y };
     const altar = at('altar', altars, 46);
     const task = questThing(this, p);
     if (task >= 0) return { kind: 'task', index: task, ...this.land.tasks[task] };
@@ -1037,7 +1181,7 @@ export class OpenWorld extends World {
     if (f >= 0) return { kind: 'feature', index: f, x: this.land.features[f].x, y: this.land.features[f].y };
     const root = this.plan.sites.findIndex((s, i) => dist(p, s) < 62 && !this.open(i) && this.winsAt(this.landIndex, i) > 0);
     if (root >= 0) return { kind: 'root', index: root, x: this.plan.sites[root].x, y: this.plan.sites[root].y };
-    return at('gate', gates, 48) ?? (altar && !this.altars[altar.index] ? altar : null) ?? at('merchant', [this.plan.merchant], 40)
+    return at('gate', gates, 48) ?? (altar && !this.altars[altar.index] ? altar : null) ?? at('merchant', [this.shop], 44) ?? at('board', [this.plan.merchant], 36)
       ?? at('stone', stones, 34) ?? (this.shrines.filter(Boolean).length > 1 ? at('shrine', shrines, 44) : null);
   }
 
@@ -1062,13 +1206,14 @@ export class OpenWorld extends World {
     // A fallen partner comes first.
     if (this.players.some((q) => q !== p && q.active && q.downed && dist(p, q) < 60)) return;
     const thing = this.thing(p);
-    if (!thing || thing.kind === 'stone') return;
+    if (!thing || thing.kind === 'stone' || thing.kind === 'board') return;
     if (thing.kind === 'merchant') { this.trade(p); return; }
+    if (thing.kind === 'nook') { offer(this, p); return; }
     if (thing.kind === 'task') { questUse(this, p, thing.index); return; }
     if (thing.kind === 'feature') { useFeature(this, p, thing.index); return; }
     if (this.danger(p, 260) || !this.together(thing)) return;
     if (thing.kind === 'gate') {
-      if (this.gateOpen(thing.index)) this.travel(this.plan.gates[thing.index].to);
+      if (this.gateOpen(thing.index)) this.depart(this.plan.gates[thing.index].to);
     } else if (thing.kind === 'root') {
       this.startRematch(thing.index);
     } else if (thing.kind === 'altar') {
@@ -1084,12 +1229,316 @@ export class OpenWorld extends World {
 
   /** Essence for a surprise that is at least rare. */
   private trade(p: Player) {
-    const need = tradePrice(p.level);
-    const ok = p.hero.essence >= need && p.hero.bag.length < LOOT.bag;
-    this.events.push({ type: 'trade', player: p.id, ok, need });
-    if (!ok) return;
+    const need = this.price(p);
+    const out = this.stall.sold[p.id] >= STALL.stock;
+    const ok = !out && p.hero.essence >= need && p.hero.bag.length < LOOT.bag;
+    this.events.push({ type: 'trade', player: p.id, ok, need, out });
+    if (!ok) { if (out) this.say(this.shop.x, this.shop.y - 40, HAWKER, -2); return; }
     p.hero.essence -= need;
-    this.drop(p.id, p.x, p.y + 10, this.roll(p, Math.max(this.level, this.regionLevel(p)), this.random() < 0.15 ? 3 : 2));
+    this.stall.sold[p.id]++;
+    this.feat(p, 'buy');
+    this.drop(p.id, p.x, p.y + 10, this.roll(p, Math.max(this.level, this.regionLevel(p)), this.random() < 0.08 ? 3 : 2));
+  }
+
+  /** What the next thing at the stall costs. */
+  price(p: Player) { return Math.round(tradePrice(p.level) * (1 + this.stall.sold[p.id] * STALL.dearer)); }
+  get shop(): Point { return this.land.stands[this.stall.at] ?? this.plan.merchant; }
+  private standAt(round: number) { return Math.floor(hash(round, this.landIndex, 77) * this.land.stands.length); }
+
+  /** Chests fill up again and the merchant moves on, but never while somebody is looking. */
+  private stepRounds(here: Player[]) {
+    if (Math.round(this.phaseT * 60) % 30) return;
+    const round = Math.floor(this.time / CHEST.every);
+    if (round !== this.round) {
+      this.round = round;
+      this.stale = true;
+      this.events.push({ type: 'refill' });
+    }
+    if (this.stale) {
+      let left = false;
+      this.land.chests.forEach((c, i) => {
+        if (!this.chests[i]) return;
+        if (here.some((p) => dist(p, c) < CHEST.away)) { left = true; return; }
+        this.chests[i] = false;
+        const vault = this.land.vaults.find((v) => v.chest === i);
+        if (vault) for (const o of vault.gate) this.gone.delete(o);
+      });
+      this.stale = left;
+    }
+    const market = Math.floor(this.time / STALL.stay);
+    if (market !== this.stall.round && !here.some((p) => dist(p, this.shop) < STALL.away)) this.stall = { at: this.standAt(market), round: market, sold: [0, 0] };
+  }
+  private stale = false;
+  /** Seconds until the merchant packs up. */
+  get stays() { return STALL.stay - (this.time % STALL.stay); }
+  /** Seconds until all chests are full again. */
+  get refill() { return CHEST.every - (this.time % CHEST.every); }
+
+  // ---- mounts, titles and what else people are proud of ----
+
+  /** Whether this player sits on a mount, or on this one. */
+  riding(p: Player, id?: MountId) { return p.riding && !!p.hero.mount && (!id || p.hero.mount === id); }
+
+  override canRide(p: Player) { return this.phase === 'explore' && !!p.hero.mount && !this.party && !this.duel; }
+  override floats(p: Player) { return this.riding(p, 'duck'); }
+  protected override leap(p: Player) { return this.riding(p, 'hare') ? RIDE.jump : 1; }
+
+  private findMount(p: Player, vault: boolean, at: Point) {
+    const { hero } = p;
+    const missing = MOUNT_IDS.filter((m) => !hero.mounts.includes(m));
+    if (!missing.length) return;
+    hero.dry++;
+    // The first one comes soon, so that nobody has to walk a land this large for long.
+    if (hero.dry < (hero.mounts.length ? RIDE.sure : 3) && this.random() >= (vault ? RIDE.vault : RIDE.chest)) return;
+    hero.dry = 0;
+    let roll = this.random() * missing.reduce((n, m) => n + MOUNTS[m].weight, 0);
+    const id = missing.find((m) => (roll -= MOUNTS[m].weight) < 0) ?? missing[0];
+    hero.mounts.push(id);
+    hero.mount ??= id;
+    this.feat(p, 'mount');
+    this.events.push({ type: 'mount', player: p.id, mount: id }, { type: 'legend', x: at.x, y: at.y - 10, name: MOUNTS[id].name, colour: parseInt(MOUNTS[id].colour.slice(1), 16) });
+  }
+
+  /** What each mount does by itself. */
+  private stepRides(here: Player[]) {
+    for (const p of here) {
+      if (!this.riding(p)) continue;
+      this.feat(p, 'ride', STEP);
+      p.gait += STEP;
+      const beat = (every: number) => Math.floor(p.gait / every) !== Math.floor((p.gait - STEP) / every);
+      switch (p.hero.mount) {
+        case 'snail': p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * RIDE.heal * STEP); break;
+        case 'fox': p.mana = Math.min(this.maxMana(p), p.mana + 6 * (RIDE.mana - 1) * STEP); break;
+        case 'dragon': if (p.moving && beat(RIDE.trail.every)) addSpell(this, p, 'trail', p.x, p.y + 4, RIDE.trail.r, RIDE.trail.dur, 4 + this.might(p) * 0.8); break;
+        case 'rhino': {
+          if (!p.moving || !beat(RIDE.trample.every)) break;
+          for (const e of [...this.enemies]) {
+            if (this.untouchable(e) || dist(p, e) > RIDE.trample.r + this.radius(e)) continue;
+            this.strike(e, p, this.scaled(p, RIDE.trample.damage), { school: 'none', heavy: true, dir: atan2(e.y - p.y, e.x - p.x) });
+          }
+          this.smash(p.x, p.y, RIDE.trample.r, p.id);
+          break;
+        }
+        default: break;
+      }
+    }
+  }
+
+  /** Whether a rider can smell this chest from here. */
+  sniffs(c: Point) { return this.players.some((p) => p.active && this.riding(p, 'pig') && dist(p, c) < RIDE.sniff); }
+
+  /** Something worth remembering. Titles and outfits come from it. */
+  override feat(p: Player, id: FeatId, n = 1) {
+    const { hero } = p;
+    const had = (need?: { feat: FeatId; n: number }) => earned(hero, need);
+    const titles = TITLE_IDS.filter((t) => TITLES[t].need.feat === id && !had(TITLES[t].need));
+    const skins = SKIN_IDS.filter((s) => SKINS[s].need?.feat === id && !had(SKINS[s].need));
+    hero.feats[id] = (hero.feats[id] ?? 0) + n;
+    for (const t of titles) if (had(TITLES[t].need)) {
+      this.events.push({ type: 'title', player: p.id, title: t });
+      // The first one is worn at once, so that people notice that there are any.
+      if (!hero.title) { hero.title = t; this.refresh(p); }
+    }
+    for (const s of skins) if (had(SKINS[s].need)) this.events.push({ type: 'skin', player: p.id, skin: s });
+  }
+
+  /** Something that is counted by a value, not by how often it happens. */
+  private reach(p: Player, id: FeatId, value: number) { const more = value - (p.hero.feats[id] ?? 0); if (more > 0) this.feat(p, id, more); }
+
+  wearSkin(id: 0 | 1, skin: SkinId) { const { hero } = this.players[id]; if (!SKINS[skin] || !earned(hero, SKINS[skin].need)) return false; hero.skin = skin; return true; }
+  wearTitle(id: 0 | 1, title: TitleId | null) {
+    const p = this.players[id];
+    if (title && (!TITLES[title] || !earned(p.hero, TITLES[title].need))) return false;
+    p.hero.title = title;
+    this.refresh(p);
+    return true;
+  }
+  pickMount(id: 0 | 1, mount: MountId) { const { hero } = this.players[id]; if (!hero.mounts.includes(mount)) return false; hero.mount = mount; return true; }
+
+  /** Somebody tells one of these. */
+  say(x: number, y: number, lines: readonly string[], who = -1) { this.events.push({ type: 'say', x, y, text: lines[Math.floor(this.random() * lines.length)], who }); }
+  protected override fell(p: Player) { this.feat(p, 'fall'); if (this.random() < 0.5) this.say(p.x, p.y - 30, FALLS, -10 - p.id); }
+  protected override dropped(p: Player) { this.feat(p, 'down'); if (this.random() < 0.6) this.say(p.x, p.y - 24, DOWNS, -10 - p.id); }
+
+  // ---- two against each other ----
+
+  /** Asks the other player for a duel, or says yes to one that was asked for. */
+  challenge(id: 0 | 1): boolean {
+    const [a, b] = this.players;
+    if (this.duel) {
+      if (this.duel.state !== 'ask') return false;
+      if (this.duel.by === id) { this.duel = null; this.events.push({ type: 'duel', state: 'off', player: id }); return true; }
+    }
+    if (this.phase !== 'explore' || this.party || this.leaving || !a.active || !b.active || a.downed || b.downed) return false;
+    if (!this.duel) {
+      this.duel = { by: id, state: 'ask', t: 0, x: 0, y: 0, r: DUEL.r, hp: [0, 0], winner: null };
+      this.events.push({ type: 'duel', state: 'ask', player: id });
+      return true;
+    }
+    if (dist(a, b) > 420 || this.danger(a, 200) || this.danger(b, 200)) return false;
+    this.startDuel();
+    return true;
+  }
+
+  decline(id: 0 | 1): boolean {
+    if (this.duel?.state !== 'ask') return false;
+    this.duel = null;
+    this.events.push({ type: 'duel', state: 'off', player: id });
+    return true;
+  }
+  /** Whether both could fight each other right here. */
+  get canDuel() {
+    const [a, b] = this.players;
+    return this.phase === 'explore' && !this.party && !this.leaving && a.active && b.active && !a.downed && !b.downed && dist(a, b) < 420 && !this.danger(a, 200) && !this.danger(b, 200);
+  }
+
+  private startDuel() {
+    const [a, b] = this.players;
+    const d = this.duel!;
+    // Whoever lives here steps back for as long as it takes.
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    this.enemies = this.enemies.filter((e) => dist(e, mid) > 900);
+    this.packs.forEach((p, i) => { if (dist(this.land.packs[i], mid) < 980) p.live = false; });
+    this.shots = [];
+    this.spells = [];
+    this.acts = [];
+    this.zones = [];
+    Object.assign(d, { ...mid, state: 'count', t: DUEL.count, hp: [a.hp, b.hp] });
+    for (const p of this.players) {
+      this.unseat(p, 0);
+      p.x = mid.x + (p.id ? 70 : -70);
+      p.y = mid.y;
+      p.facing = p.id ? Math.PI : 0;
+      p.swing = p.shot = p.dodge = p.air = 0;
+      this.contain(p, 7);
+      p.px = p.x; p.py = p.y;
+      p.hp = this.maxHp(p);
+      p.mana = this.maxMana(p);
+      p.stamina = this.maxStamina(p);
+      p.rage = 0;
+      p.lock = -1;
+      const e = this.addEnemy('sentry', p.x, p.y);
+      this.events.pop();
+      Object.assign(e, { stand: p.id, hidden: true, awake: false, state: 'move', hp: 1e9, maxHp: 1e9, size: 0.62, name: '' });
+    }
+    this.events.push({ type: 'duel', state: 'start', player: d.by });
+  }
+
+  /** Returns true while the rest of the world has to wait. */
+  private stepDuel(): boolean {
+    const d = this.duel;
+    if (!d) return false;
+    const [a, b] = this.players;
+    if (!a.active || !b.active || this.phase !== 'explore') { this.endDuel(null); return false; }
+    if (d.state === 'ask') {
+      if ((d.t += STEP) > 15) { this.duel = null; this.events.push({ type: 'duel', state: 'off', player: d.by }); }
+      return false;
+    }
+    if (d.state === 'count') {
+      for (const p of this.players) { p.invuln = 0.1; p.stamina = this.maxStamina(p); p.swing = p.shot = 0; }
+      if ((d.t -= STEP) > 0) return true;
+      d.state = 'on';
+      d.t = 0;
+      this.shots = [];
+      this.events.push({ type: 'duel', state: 'go', player: d.by });
+      return true;
+    }
+    d.t += STEP;
+    if (d.state === 'on') {
+      // After a minute and a half whoever has more left wins.
+      if (d.t > DUEL.most) this.decide(a.hp / this.maxHp(a) >= b.hp / this.maxHp(b) ? 0 : 1);
+      return true;
+    }
+    for (const p of this.players) { p.invuln = 0.2; p.swing = 0; }
+    if (d.t > DUEL.over) this.endDuel(d.winner);
+    return true;
+  }
+
+  private decide(winner: 0 | 1) {
+    const d = this.duel!;
+    d.state = 'over';
+    d.winner = winner;
+    d.t = 0;
+    this.enemies = this.enemies.filter((e) => e.stand === undefined);
+    this.shots = [];
+    this.spells = [];
+    this.acts = [];
+    this.feat(this.players[winner], 'duel');
+    this.feat(this.players[winner ? 0 : 1], 'lost');
+    this.events.push({ type: 'duel', state: 'over', player: winner, winner });
+  }
+
+  /** Nobody loses anything: everybody has at least the health of before. */
+  private endDuel(_winner: 0 | 1 | null) {
+    const d = this.duel;
+    this.duel = null;
+    this.enemies = this.enemies.filter((e) => e.stand === undefined);
+    if (d && d.state !== 'ask') for (const p of this.players) if (p.active && !p.downed) p.hp = Math.min(this.maxHp(p), Math.max(d.hp[p.id], this.maxHp(p) * 0.5));
+  }
+
+  protected override mayDrink() { return !this.duel || this.duel.state === 'ask'; }
+
+  /**
+   * A hit in a duel counts as a share of all health, by what the weapon is made for and not by how strong it has become.
+   * Better gear and higher levels still help, but a friend who started yesterday has a chance.
+   */
+  protected override spar(on: 0 | 1, by: Player, damage: number, hit: Hit) {
+    const d = this.duel;
+    const p = this.players[on];
+    if (d?.state !== 'on' || p.downed) return;
+    if (p.invuln > 0 || (p.air > 0 && hit.school === 'none')) {
+      if (p.dodge > 0) this.events.push({ type: 'evade', x: p.x, y: p.y, player: p.id });
+      return;
+    }
+    const plain = damage / this.edge(by);
+    const chance = Math.min(40, by.build.crit + WEAPONS[by.weapon].crit) / 100;
+    const crit = !!hit.sure || by.sure > 0 || this.random() < chance;
+    if (crit) by.sure = 0;
+    const more = Math.max(0.85, Math.min(1.25, 1 + (this.might(by) - this.might(p)) * 0.01 + by.build.power / 400));
+    const share = Math.min(0.22, (plain * more * (crit ? 1.45 : 1) * (1 - Math.min(40, p.build.armor) / 160)) / DUEL.health) * (p.stone > 0 ? 0.7 : 1);
+    let hurt = Math.max(1, Math.round(share * this.maxHp(p)));
+    if (p.shield > 0) { const taken = Math.min(p.shield, hurt); p.shield -= taken; hurt -= taken; }
+    p.hp = Math.max(1, p.hp - hurt);
+    p.kx += cos(hit.dir) * (hit.heavy ? 150 : 60);
+    p.ky += sin(hit.dir) * (hit.heavy ? 150 : 60);
+    by.rage = Math.min(100, by.rage + 2.2);
+    this.events.push({ type: 'hurt', x: p.x, y: p.y, damage: hurt, player: p.id });
+    if (p.hp <= 1) this.decide(by.id);
+  }
+
+  // ---- after a boss ----
+
+  private stepParty(confirm: boolean): boolean {
+    const o = this.party;
+    if (!o) return false;
+    o.t += STEP;
+    this.time += STEP;
+    for (const p of this.players) { p.invuln = 1; p.moving = false; }
+    // Whoever is in a hurry may go on after the dance.
+    if (o.t < PARTY.dance + PARTY.pose && !(confirm && o.t > PARTY.dance + 0.6)) return true;
+    this.party = null;
+    if (o.after === 'won') this.setPhase('won');
+    return true;
+  }
+
+  private celebrate(site: number, after: 'explore' | 'won') {
+    const s = this.plan.sites[site];
+    const here = this.players.filter((p) => p.active);
+    here.forEach((p, i) => {
+      p.x = p.px = s.x + (here.length > 1 ? (i ? 34 : -34) : 0);
+      p.y = p.py = s.y + 74;
+      p.swing = p.shot = p.dodge = p.air = p.whirl = 0;
+      p.thrown = null;
+      p.slam = null;
+      p.facing = Math.PI / 2;
+      p.safeX = p.x;
+      p.safeY = p.y;
+      this.feat(p, 'dance');
+      this.feat(p, 'boss');
+      if (!this.bruised[p.id]) this.feat(p, 'clean');
+    });
+    this.party = { t: 0, site, name: s.name, x: s.x, y: s.y + 74, after };
+    this.events.push({ type: 'party', site, name: s.name });
   }
 
   // ---- blighted roots and altars ----
@@ -1114,6 +1563,7 @@ export class OpenWorld extends World {
 
   private startTrial() {
     this.waveTotal = this.trial!.waves.length;
+    this.bruised = [false, false];
     this.startSiteWave(1);
   }
 
@@ -1139,7 +1589,7 @@ export class OpenWorld extends World {
     this.marks.clear();
     this.quiet();
     this.shots = [];
-    const level = this.threatLevel(trial.level) + (altar >= 0 ? EVENT.levels : 0);
+    const level = this.keenLevel(trial.level) + (altar >= 0 ? EVENT.levels : 0);
     if (altar >= 0) {
       this.altars[altar] = true;
       this.gainXp(30 + level * 12);
@@ -1161,6 +1611,7 @@ export class OpenWorld extends World {
       this.shower(trial.x, trial.y, 1, 2, 12 + wins * 3);
       this.events.push({ type: 'rematch', site, wins: wins + 1 });
       this.setPhase('explore');
+      this.celebrate(site, 'explore');
       return;
     }
     this.wins[key] = (this.wins[key] ?? 0) + 1;
@@ -1176,7 +1627,8 @@ export class OpenWorld extends World {
     const end = last && this.landIndex === LANDS.length - 1;
     if (last && !end) this.unlocked = Math.max(this.unlocked, this.landIndex + 1);
     if (end) this.finished = true;
-    this.setPhase(end ? 'won' : 'explore');
+    this.setPhase('explore');
+    this.celebrate(site, end ? 'won' : 'explore');
   }
 
   protected override randomSpot(): Point {
@@ -1189,7 +1641,7 @@ export class OpenWorld extends World {
   protected override spawn(kind: EnemyKind, elite?: string, boss?: BossId): Enemy {
     const s = this.trial!;
     // Altars are a challenge nobody has to take, so what guards them is stronger than the land around.
-    const level = this.rematch ? this.rival(this.landIndex, this.site).level : this.threatLevel(s.level) + (this.altar >= 0 ? EVENT.levels : 0);
+    const level = this.rematch ? this.rival(this.landIndex, this.site).level : this.keenLevel(s.level) + (this.altar >= 0 ? EVENT.levels : 0);
     if (boss) {
       // A pair stands apart, one alone waits at the root.
       const pair = (s.waves[this.wave - 1].bosses?.length ?? 1) > 1;
@@ -1208,7 +1660,7 @@ export class OpenWorld extends World {
 
   override contain(o: Point, r: number, flying = false) {
     super.contain(o, r, flying);
-    const ring = this.trial ?? (this.phase === 'lobby' ? { ...this.spawnPoint(), r: 90 } : null);
+    const ring = this.trial ?? (this.phase === 'lobby' ? { ...this.spawnPoint(), r: 90 } : this.duel && this.duel.state !== 'ask' && 'hero' in o ? this.duel : null);
     if (!ring) return;
     const far = dist(o, ring);
     const limit = ring.r - r;

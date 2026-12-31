@@ -254,7 +254,7 @@ export class Calls {
         s.fx.area(p.x, p.y, p.r, 0xff7a30, colour, 0.4 + k * 0.6, now);
         const up = (1 - k) * 260;
         const small = p.r < 45;
-        this.image(p.id, seen, 'meteor').setPosition(p.x + up * 0.55, p.y - up - 10).setDepth(9000).setScale(FINE * (small ? 0.7 : 1.5)).setAngle(now * 260);
+        this.image(p.id, seen, 'meteor').setPosition(p.x + up * 0.55, p.y - up - 10).setDepth(99000).setScale(FINE * (small ? 0.7 : 1.5)).setAngle(now * 260);
         s.puff(p.x + up * 0.55 + 5, p.y - up - 18, 3, Math.random() < 0.5 ? 0xff8a30 : 0xffd76a, 50, 0.5);
       } else if (p.kind === 'snare') {
         const open = Math.min(1, p.t / 0.35);

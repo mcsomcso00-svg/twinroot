@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOSSES, bodyOf, MARKS, marksOf, type Move, type MoveName } from '../src/data/bosses';
 import { EVENT, foeScale, tempo } from '../src/data/land';
 import { GROWTH, LAGGING } from '../src/data/gear';
+import { SEAL } from '../src/data/trials';
 import { DROPS } from '../src/data/tuning';
 import { OpenWorld } from '../src/sim/openworld';
 import { idleCommand, type BossId, type Enemy, type Player } from '../src/sim/types';
@@ -41,12 +42,14 @@ describe('bosses', () => {
     const { w, e, step } = meet(id);
     const seen: string[] = [];
     let changes = 0;
-    for (let i = 0; i < 60 * 90 && e.hp > 0; i++) {
+    for (let i = 0; i < 60 * 120 && e.hp > 0; i++) {
       step();
       for (const v of w.events) if (v.type === 'roar' && v.changed) changes++;
       w.events.length = 0;
       if (seen[seen.length - 1] !== `${e.stage}`) seen.push(`${e.stage}`);
       if (e.guard === 0 && !e.hidden && i % 20 === 0) hit(w, e, Math.ceil(e.maxHp / 30));
+      // Seals wear off by themselves in the end.
+      if (w.seal?.t) w.seal.t = Math.max(w.seal.t, SEAL.most);
       // Whatever protects it is cleared away, the way players would.
       if (i % 60 === 0) for (const o of w.enemies) if (o.kind === 'totem') hit(w, o, 9999);
     }

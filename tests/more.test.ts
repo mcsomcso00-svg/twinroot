@@ -127,12 +127,15 @@ describe('going back to a boss', () => {
     return w;
   };
   const beat = (w: OpenWorld) => {
-    for (let i = 0; i < 60 * 40 && w.phase !== 'explore'; i++) {
+    for (let i = 0; i < 60 * 50 && (w.phase !== 'explore' || w.party); i++) {
       w.players[0].hp = w.maxHp(w.players[0]);
       for (const e of w.enemies) { if (e.state !== 'spawn') { e.calls = 1; e.hp = 0; } }
       w.step(cmds());
     }
   };
+
+  /** Setting out takes a moment. */
+  const arrive = (w: OpenWorld) => { for (let i = 0; i < 60 && w.leaving; i++) w.step(cmds()); };
 
   it('is only possible after the first win, and harder every time', () => {
     const w = start();
@@ -145,6 +148,7 @@ describe('going back to a boss', () => {
       const next = w.rival(0, 0);
       expect(next.marks.length).toBe(n);
       expect(w.visit(0, 0)).toBe(true);
+      arrive(w);
       expect([w.phase, w.rematch, w.marks.size]).toEqual(['fight', true, n]);
       for (let i = 0; i < 240; i++) w.step(cmds());
       expect(w.lords[0].level).toBe(next.level);
@@ -166,10 +170,12 @@ describe('going back to a boss', () => {
     w.wins[bossKey(2, 0)] = 1;
     w.unlocked = 0;
     expect(w.visit(2)).toBe(true);
+    arrive(w);
     expect(w.landIndex).toBe(2);
     // The story there has not begun yet, but the old boss can be fought.
     expect(w.open(0)).toBe(false);
     expect(w.visit(2, 0)).toBe(true);
+    arrive(w);
     expect(w.phase).toBe('fight');
     expect(w.visit(0)).toBe(false);
   }, 60000);
@@ -180,7 +186,7 @@ describe('going back to a boss', () => {
     const old = { ...JSON.parse(JSON.stringify(w.save())), version: 4 };
     delete old.wins; delete old.known;
     const s = readSave(old)!;
-    expect([s.version, s.wins[bossKey(0, 0)], s.known]).toEqual([5, 1, 0]);
+    expect([s.version, s.wins[bossKey(0, 0)], s.known]).toEqual([6, 1, 0]);
     const again = readSave({ ...old, cycle: 1 })!;
     expect(again.known).toBe(LANDS.length - 1);
     expect(again.wins[bossKey(6, 0)]).toBe(1);

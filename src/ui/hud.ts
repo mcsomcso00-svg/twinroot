@@ -1,14 +1,21 @@
 // Health bars, the current task and messages. Plain HTML over the canvas, so text stays sharp at any zoom.
 import { bodyOf, BOSSES, MARKS, type MarkId } from '../data/bosses';
 import { GROWTH, RARITY_COLOURS } from '../data/gear';
-import { EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, TOTEM, WISH, smithPrice, tradePrice } from '../data/land';
+import { EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, TOTEM, WISH, smithPrice } from '../data/land';
 import { ACTIVES, NODE_OF, pointsAt } from '../data/skills';
 import { REST_TIME } from '../data/tuning';
 import { INFUSIONS, ULT } from '../data/ults';
 import type { Device } from '../input/input';
 import { glyphUrl, type Glyph } from '../render/glyphs';
 import { skillIcon } from '../render/icons';
-import { hero, itemIcon, lookKey } from '../render/people';
+import { hero, itemIcon, lookKey, lookOf } from '../render/people';
+import { mountIcon } from '../render/rides';
+import { groundOf } from '../render/stage';
+import { MOUNTS, PARTY, SKINS, STALL, TITLES } from '../data/joy';
+import { ACT } from '../data/secrets';
+import { BOSS_GIFTS, GIFTS, HARSH, SEALS } from '../data/trials';
+import { harshOf } from '../sim/harsh';
+import { lamp } from '../sim/seals';
 import { itemName } from '../sim/gear';
 import { OpenWorld } from '../sim/openworld';
 import { notches } from '../sim/quests';
@@ -16,6 +23,7 @@ import { infusions, ultName, ultOf } from '../sim/ults';
 import type { GameEvent, Player, SkillId } from '../sim/types';
 import type { World } from '../sim/world';
 import { button, el, picture, put, source } from './dom';
+import { tipOf } from './tip';
 import { ending } from './ending';
 import { lobby } from './lobby';
 import { keyLabels, NET, REGIONS, REWARDS, TEXT, TIPS, WAYS } from './strings';
@@ -26,12 +34,12 @@ interface SkillBox { root: HTMLElement; icon: HTMLImageElement; veil: HTMLElemen
 interface Panel {
   root: HTMLElement; face: HTMLImageElement; look: string;
   hp: HTMLElement; lag: HTMLElement; shield: HTMLElement; hpText: HTMLElement; mana: HTMLElement; manaText: HTMLElement; stamina: HTMLElement; xp: HTMLElement;
-  weapons: HTMLImageElement[]; swap: HTMLElement; skills: SkillBox[]; potions: HTMLElement; potionKey: HTMLElement;
+  weapons: HTMLImageElement[]; swap: HTMLElement; mount: HTMLElement; mountIcon: HTMLImageElement; mountKey: HTMLElement; skills: SkillBox[]; potions: HTMLElement; potionKey: HTMLElement;
   ult: HTMLElement; ultIcon: HTMLImageElement; ultFill: HTMLElement; ultKey: HTMLElement; ultText: HTMLElement; full: boolean;
   buffs: HTMLElement; buffKey: string; news: HTMLElement; badge: HTMLElement; level: HTMLElement; note: HTMLElement; tired: number; dry: number; trail: number;
 }
 
-export interface HudActions { newCycle(): void; onward(): void; controls(): void; help(): void; online(): void; pick(n: number): void; start(): void }
+export interface HudActions { newCycle(): void; onward(): void; controls(): void; help(): void; online(): void; backup(): void; pick(n: number): void; start(): void; duel(id: 0 | 1, no: boolean): void }
 
 /** Seconds before the first tip, and for each one. */
 const TIP = { first: 7, each: 8 };
@@ -53,6 +61,19 @@ export class Hud {
   private bosses = el('div', 'bosses');
   private marks = el('div', 'marks');
   private marksKey = '';
+  /** What a seal asks for, right under the bar of the boss. */
+  private seal = el('div', 'sealed');
+  private sealName = el('b');
+  private sealText = el('span');
+  private sealFill = el('i');
+  private duel = el('div', 'duel');
+  private duelKey = '';
+  /** Bands above and below while everybody dances. */
+  private party = el('div', 'party');
+  private partyKey = '';
+  /** What happened during the dance is told behind it. */
+  private later: (() => void)[] = [];
+  private groundSeen = '';
   /** The last named move of each boss, and until when it is written under its bar. */
   private casts = new Map<number, { name: string; until: number }>();
   private hint = el('div', 'hint');
@@ -77,8 +98,11 @@ export class Hud {
     this.meter.append(this.meterFill, this.meterText);
     this.asks.append(el('p', 'p1'), el('p', 'p2'));
     const top = el('div', 'top');
-    top.append(this.quest, this.meter, this.bosses, this.marks);
-    root.append(top, this.toasts, this.hint, this.asks, this.banner, this.centre);
+    const track = el('div', 'track');
+    track.append(this.sealFill);
+    this.seal.append(this.sealName, this.sealText, track);
+    top.append(this.quest, this.meter, this.bosses, this.marks, this.duel);
+    root.append(this.party, top, this.seal, this.toasts, this.hint, this.asks, this.banner, this.centre);
   }
 
   private buildPanel(id: 0 | 1): Panel {
@@ -125,6 +149,10 @@ export class Hud {
     const potionKey = el('kbd', 'under');
     drink.append(picture(glyphUrl('potion'), ''), potions, potionKey);
     kit.append(drink);
+    const mount = el('span', 'slot mount');
+    const [mountIcon, mountKey] = [picture('', ''), el('kbd', 'under')];
+    mount.append(mountIcon, mountKey);
+    kit.append(mount);
 
     const ult = el('div', 'ult');
     const [ultFill, ultKey, ultText, ultIcon] = [el('i'), el('kbd'), el('b'), picture('', '')];
@@ -138,7 +166,7 @@ export class Hud {
     below.append(buffs, badge, news);
     root.append(head, kit, ult, note, below);
     this.root.append(root);
-    return { root, face, look: '', hp, lag, shield, hpText, mana, manaText, stamina, xp, weapons, swap, skills, potions, potionKey, ult, ultIcon, ultFill, ultKey, ultText, full: false, buffs, buffKey: '', news, badge, level, note, tired: 0, dry: 0, trail: 1 };
+    return { root, face, look: '', hp, lag, shield, hpText, mana, manaText, stamina, xp, weapons, swap, mount, mountIcon, mountKey, skills, potions, potionKey, ult, ultIcon, ultFill, ultKey, ultText, full: false, buffs, buffKey: '', news, badge, level, note, tired: 0, dry: 0, trail: 1 };
   }
 
   // ---- things that just happened ----
@@ -157,16 +185,34 @@ export class Hud {
     if (!(w instanceof OpenWorld)) return;
     const { plan } = w;
     const { shrines } = w.land;
+    // The party is announced by itself, a moment after the boss has fallen.
+    if (e.type === 'party') this.partyKey ||= 'soon';
     switch (e.type) {
       case 'region': if (performance.now() > this.quietUntil) this.announce(...REGIONS[e.biome]); break;
       case 'phase': if (e.phase === 'explore' && this.landSeen < 0) this.arrive(w); break;
       case 'travel': if (e.to !== this.landSeen || w.time < 60) this.arrive(w); else this.announce(shrines[w.respawn].name, TEXT.shrineHeal); break;
-      case 'altar': if (e.done) this.announce(TEXT.altarDone(plan.altars[e.index].name), TEXT.altarDoneSub, 4); else this.announce(plan.altars[e.index].name, TEXT.altarStart(w.threatLevel(plan.altars[e.index].level) + EVENT.levels)); break;
+      case 'altar': if (e.done) this.announce(TEXT.altarDone(plan.altars[e.index].name), TEXT.altarDoneSub, 4); else this.announce(plan.altars[e.index].name, TEXT.altarStart(w.keenLevel(plan.altars[e.index].level) + EVENT.levels)); break;
       case 'vault': this.announce(TEXT.vault, ''); break;
-      case 'trade': if (!e.ok) this.news(e.player, TEXT.tradePoor, '#ff9aa8'); break;
+      case 'trade': if (!e.ok) this.news(e.player, e.out ? TEXT.tradeOut : TEXT.tradePoor, '#ff9aa8'); break;
+      case 'refill': this.toast(TEXT.refill, 'chest', 5); break;
+      case 'mount': {
+        const device = this.slots[e.player];
+        if (device) this.announce(TEXT.newMount(MOUNTS[e.mount].name), TEXT.mountSub(MOUNTS[e.mount].power, keyLabels(device).ride), 5.5);
+        else this.news(e.player, TEXT.newMount(MOUNTS[e.mount].name), MOUNTS[e.mount].colour, mountIcon(e.mount));
+        break;
+      }
+      case 'title': this.news(e.player, TEXT.newTitle(TITLES[e.title].name), TITLES[e.title].colour, glyphUrl('star')); if (this.only === null || this.only === e.player) this.toast(`${TEXT.newTitle(TITLES[e.title].name)}，${TEXT.titleSub}`, 'star', 5); break;
+      case 'skin': this.news(e.player, TEXT.newSkin(SKINS[e.skin].name), SKINS[e.skin].colours[0], glyphUrl('star')); if (this.only === null || this.only === e.player) this.toast(`${TEXT.newSkin(SKINS[e.skin].name)}，${TEXT.skinSub}`, 'star', 5); break;
+      case 'secret': this.announce(e.name, e.text, 6); break;
+      case 'seal': if (e.state === 'done' || e.state === 'late') this.announce(e.name, e.text, 2.2); break;
+      case 'duel':
+        if (e.state === 'start') this.announce(TEXT.duel.start, TEXT.duel.startSub, 2.6);
+        else if (e.state === 'over' && e.winner != null) this.announce(TEXT.duel.won(TEXT.player[e.winner]), TEXT.duel.wonSub, 3.2);
+        else if (e.state === 'off') this.toast(TEXT.duel.off, 'duel', 2.5);
+        break;
       case 'roar': { const b = bodyOf(e.boss, e.stage); if (!e.stage || e.changed) this.announce(b.name, b.title, e.changed ? 3.4 : 2.4); break; }
       case 'shrine': this.announce(e.found ? `${TEXT.shrineFound}：${shrines[e.index].name}` : shrines[e.index].name, TEXT.shrineHeal); break;
-      case 'chest': this.toast(`${TEXT.chest}：${REWARDS[e.reward]}`, 'chest'); break;
+      case 'chest': this.toast(e.reward ? `${TEXT.chest}：${REWARDS[e.reward]}` : TEXT.chest, 'chest'); break;
       case 'site': {
         const { wins, level } = w.rival(w.landIndex, e.index);
         this.announce(plan.sites[e.index].name, w.rematch ? TEXT.rematchStart(wins, level) : TEXT.siteStart);
@@ -178,6 +224,8 @@ export class Hud {
       case 'race': if (e.state === 'won') this.toast(TEXT.raceWon, 'star'); else if (e.state === 'lost') this.toast(TEXT.raceLost, 'star'); break;
       case 'feature': if (e.text) this.toast(e.text, e.kind === 'fire' ? 'flame' : e.kind === 'folk' ? 'folk' : e.kind === 'smith' ? 'smith' : e.kind === 'spark' ? 'star' : e.kind === 'well' ? 'drop' : 'spot', e.kind === 'folk' ? 7 : 4); break;
       case 'cleanse': {
+        // The party has its own words.
+        if (w.party) break;
         const next = e.index === w.sites.length - 1 ? (LANDS[w.landIndex + 1] ? TEXT.gateOpen(LANDS[w.landIndex + 1].name) : '') : w.ready ? TEXT.lastOpen(plan.sites[plan.sites.length - 1].name) : '';
         this.announce(TEXT.cleansed(plan.sites[e.index].name), next ? `${TEXT.cleansedSub}。${next}` : TEXT.cleansedSub, 5);
         break;
@@ -198,6 +246,7 @@ export class Hud {
 
   /** A short line under a player's bars that fades by itself. */
   private news(id: 0 | 1, label: string, colour: string, icon = '', better = false) {
+    if (this.partyKey) { this.later.push(() => this.news(id, label, colour, icon, better)); return; }
     const line = el('p');
     line.style.color = colour;
     if (icon) line.append(picture(icon, ''));
@@ -211,6 +260,9 @@ export class Hud {
 
   /** One line in the lower middle, for things found on the way. */
   private toast(label: string, icon: Glyph, seconds = 4) {
+    if (this.partyKey) { this.later.push(() => this.toast(label, icon, seconds)); return; }
+    // Two players on one screen often earn the same thing at the same time.
+    if (this.toasts.lastElementChild?.textContent === label) return;
     const line = el('p');
     line.append(picture(glyphUrl(icon), ''), el('span', '', label));
     line.style.animationDuration = `${seconds}s`;
@@ -241,6 +293,9 @@ export class Hud {
     this.showQuest(w);
     this.showMeter(w);
     this.showBosses(w);
+    this.showSeal(w);
+    this.showDuel(w);
+    this.showParty(w, slots);
     this.showAsks(w, slots);
     const helper = w.players.find((p) => p.active && !p.downed && (this.only === null || p.id === this.only));
     const fallen = w.players.some((p) => p.active && p.downed);
@@ -275,8 +330,10 @@ export class Hud {
     c.toggle('mate', mate);
     if (!p.active || (!device && !mate)) return;
     const keys = keyLabels(device ?? 'kbm');
-    const look = lookKey(p.hero.gear);
-    if (look !== v.look) { v.look = look; source(v.face, hero(p.id, p.hero.gear, false, -1).canvas().toDataURL()); }
+    const look = lookKey(lookOf(p.hero));
+    if (look !== v.look) { v.look = look; source(v.face, hero(p.id, lookOf(p.hero), false, -1).canvas().toDataURL()); }
+    v.mount.hidden = !p.hero.mount;
+    if (p.hero.mount) { source(v.mountIcon, mountIcon(p.hero.mount)); put(v.mountKey, keys.ride); v.mount.classList.toggle('on', p.riding); v.mount.classList.toggle('none', !w.canRide(p) || p.shaken > 0); }
     // The pale bar behind shows how much was just lost.
     v.trail = share > v.trail ? share : Math.max(share, v.trail - 0.006);
     v.hp.style.width = `${share * 100}%`;
@@ -302,6 +359,7 @@ export class Hud {
         box.shown = id;
         box.root.classList.toggle('none', !id);
         if (id) source(box.icon, skillIcon(NODE_OF[id].id));
+        tipOf(box.root, id ? NODE_OF[id].id : '');
         box.icon.hidden = !id;
       }
       put(box.key, [keys.skill1, keys.skill2, keys.skill3][n]);
@@ -359,8 +417,9 @@ export class Hud {
 
   private showQuest(w: World) {
     const playing = w.phase !== 'lobby' && w.phase !== 'won' && w.phase !== 'lost';
-    this.quest.hidden = !playing;
-    if (!playing) return;
+    // While a boss is up its bar says enough.
+    this.quest.hidden = !playing || w.lords.length > 0;
+    if (this.quest.hidden) return;
     this.arrow.hidden = true;
     let [done, all] = [0, 0];
     if (!(w instanceof OpenWorld)) {
@@ -425,7 +484,7 @@ export class Hud {
 
   private showBosses(w: World) {
     // Copies are never listed, or everybody would know which one is real. Twins are, a little smaller.
-    const named = w.enemies.filter((e) => (e.name || e.boss) && e.role !== 'clone' && e.awake && e.hp > 0).sort((a, b) => Number(!!b.boss && !b.role) - Number(!!a.boss && !a.role));
+    const named = w.enemies.filter((e) => (e.name || e.boss) && e.role !== 'clone' && e.kind !== 'totem' && e.awake && e.hp > 0).sort((a, b) => Number(!!b.boss && !b.role) - Number(!!a.boss && !a.role));
     const now = performance.now();
     while (this.bosses.children.length > named.length) this.bosses.lastChild!.remove();
     while (this.bosses.children.length < named.length) {
@@ -465,10 +524,59 @@ export class Hud {
     });
     // What makes this fight different from the last one.
     const marks = named.some((e) => e.boss) ? ([...w.marks] as MarkId[]) : [];
-    const key = marks.join();
+    const lord = w.lords.find((e) => e.awake);
+    const gifts = lord ? BOSS_GIFTS[lord.boss!] : [];
+    const ground = harshOf(w) && lord ? HARSH[lord.boss!].name : '';
+    const key = [...marks, ...gifts, ground].join();
     if (key === this.marksKey) return;
     this.marksKey = key;
-    this.marks.replaceChildren(...marks.map((m) => el('span', '', MARKS[m].name)));
+    this.marks.replaceChildren(...gifts.map((g) => { const s = el('span', 'gift', GIFTS[g].name); s.append(el('small', '', GIFTS[g].text)); return s; }), ...(ground ? [el('span', 'ground', ground)] : []), ...marks.map((m) => el('span', '', MARKS[m].name)));
+  }
+
+  private showSeal(w: World) {
+    const s = w.seal && w.seal.t > 0 ? w.seal : null;
+    this.seal.hidden = !s;
+    // Said once, when the ground of this fight wakes up.
+    const h = harshOf(w);
+    const ground = h && w.lords[0]?.awake ? groundOf(w) : '';
+    if (ground !== this.groundSeen) { this.groundSeen = ground; if (ground) this.toast(TEXT.ground(ground), 'flame', 5); }
+    if (!s) return;
+    const { name, text } = SEALS[s.kind];
+    put(this.sealName, name);
+    const light = s.kind === 'freeze' ? lamp(s) : '';
+    put(this.sealText, light === 'red' ? TEXT.lamp.red : light === 'amber' ? TEXT.lamp.amber : text);
+    this.seal.dataset.lamp = light;
+    this.sealFill.style.width = `${Math.min(1, s.done) * 100}%`;
+  }
+
+  /** Two buttons for a duel. They are only there while both stand close together in a quiet place. */
+  private showDuel(w: World) {
+    const o = w instanceof OpenWorld ? w : null;
+    const d = o?.duel ?? null;
+    const me = this.only;
+    const key = !o || this.waits ? '' : d?.state === 'ask' ? (me === null ? '' : d.by === me ? 'wait' : 'asked') : !d && o.canDuel ? 'free' : '';
+    if (key === this.duelKey) return;
+    this.duelKey = key;
+    const act = (label: string, no: boolean, cls = '') => button(label, (b) => { b.blur(); this.actions.duel(me ?? 0, no); }, cls);
+    const say = TEXT.duel;
+    this.duel.className = `duel ${key}`;
+    this.duel.replaceChildren(...(key === 'free' ? [act(say.ask, false)]
+      : key === 'wait' ? [el('span', '', say.wait), act(say.cancel, true)]
+        : key === 'asked' ? [el('span', '', say.asks(TEXT.player[me ? 0 : 1])), act(say.yes, false, 'first'), act(say.no, true)] : []));
+  }
+
+  private showParty(w: World, slots: Slots) {
+    const o = w instanceof OpenWorld ? w.party : null;
+    const key = !o ? '' : o.t < PARTY.dance ? 'dance' : 'win';
+    if (key === this.partyKey) return;
+    this.partyKey = key;
+    this.root.classList.toggle('partying', !!key);
+    this.party.className = `party ${key}`;
+    if (!o) { this.party.replaceChildren(); this.later.splice(0).forEach((say) => say()); return; }
+    const device = slots.find((d) => d);
+    this.party.replaceChildren(el('i'), el('i'), ...(key === 'win'
+      ? [el('h2', '', TEXT.victory), el('p', '', TEXT.cleansed(o.name)), el('small', '', device ? TEXT.partySkip(keyLabels(device).attack) : '')]
+      : [el('p', 'floor', TEXT.dance)]));
   }
 
   /** What the interact key would do here, one line for each player who stands at something. */
@@ -487,7 +595,14 @@ export class Hud {
     const say = TEXT.thing;
     switch (thing.kind) {
       case 'stone': return `「${plan.stones[thing.index].text}」`;
-      case 'merchant': return say.merchant(key, tradePrice(p.level), p.hero.essence);
+      case 'merchant': return say.merchant(key, w.price(p), p.hero.essence, STALL.stock - w.stall.sold[id]);
+      case 'board': {
+        const { shop } = w;
+        const turn = Math.atan2(shop.y - p.y, shop.x - p.x);
+        const away = Math.hypot(shop.x - p.x, shop.y - p.y);
+        return say.board(away < 260 ? '你旁邊' : TEXT.steps(WAYS[Math.round((turn / (Math.PI * 2)) * 8 + 8) % 8], Math.round(away / 100) * 10), Math.ceil(w.stays / 60), Math.ceil(w.refill / 60));
+      }
+      case 'nook': return say.nook(key, ACT.offer);
       case 'task':
         if (plan.quest.kind === 'dial') return say.use(key, '觸碰石柱', `上面有${'一二三四'[notches(w)[thing.index] - 1]}道刻痕，已經碰對 ${w.quest.turned} 根`);
         if (plan.quest.kind === 'beacons') return say.use(key, '點燃潮燈', TEXT.holdHint);

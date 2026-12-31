@@ -50,7 +50,7 @@ export function arrival(land: number, seed: number): Save | null {
     return h;
   }) as Save['heroes'];
   const none = { kills: 0, damage: 0, revives: 0, downs: 0 };
-  return { version: 5, wins: Object.fromEntries(CYCLE ? LANDS.flatMap((l) => l.sites.map((s) => [`${l.id}/${s.id}`, CYCLE])) : []), known: CYCLE ? LANDS.length - 1 : land, sparks: (land + CYCLE * LANDS.length) * 4, land, unlocked: land, cycle: CYCLE, finished: false, hard: 1, places: [], bonus, time: 0, level: ARRIVE[land], xp: 0, heroes, stats: [none, { ...none }] };
+  return { version: 6, wins: Object.fromEntries(CYCLE ? LANDS.flatMap((l) => l.sites.map((s) => [`${l.id}/${s.id}`, CYCLE])) : []), known: CYCLE ? LANDS.length - 1 : land, sparks: (land + CYCLE * LANDS.length) * 4, land, unlocked: land, cycle: CYCLE, finished: false, hard: 1, places: [], bonus, time: 0, level: ARRIVE[land], xp: 0, heroes, stats: [none, { ...none }] };
 }
 
 export function journey(land: number, players: (0 | 1)[], seed: number, reaction: number, hard = 1, limit = 30) {
@@ -80,6 +80,8 @@ export function journey(land: number, players: (0 | 1)[], seed: number, reaction
   /** When each last hurt something. Whoever keeps shooting at a rock walks around it. */
   const useful = [{ at: 0, damage: 0 }, { at: 0, damage: 0 }];
   const hunt = [0, 0];
+  /** Seconds spent fighting on the way, against bosses, riding, and knocked back to a camp. */
+  const spent = { fight: 0, boss: 0, ride: 0, walk: 0 };
   const chase: [Flow | null, Flow | null] = [null, null];
   for (; steps < 60 * 60 * limit && w.phase !== 'won' && w.landIndex === land; steps++) {
     for (const e of w.events) if (e.type === 'task') took.push(`t${((steps - from) / 3600).toFixed(1)}/L${w.level}`);
@@ -98,6 +100,8 @@ export function journey(land: number, players: (0 | 1)[], seed: number, reaction
     if (steps % 600 === 0 && Math.max(...tries) >= 6 && w.home()) tries.fill(0);
     if (steps % 120 === 0) players.forEach((id) => manage(w, id));
     const lead = w.players.find((p) => p.active && !p.downed)!;
+    // Nowhere left to go: the last root is healed and everybody dances.
+    if (w.phase === 'explore' && !w.goal) { w.step([idleCommand(), idleCommand()]); continue; }
     let goal: Point = lead;
     if (w.phase === 'explore') {
       const next = w.goal!;
@@ -163,6 +167,8 @@ export function journey(land: number, players: (0 | 1)[], seed: number, reaction
       const thing = w.thing(p);
       const mark = w.goal!;
       c.interact = steps % 20 === 0 && ((thing?.kind === 'gate' && mark.act === 'gate') || (thing?.kind === 'task' && (mark.act !== 'touch' || (!mark.hint && Math.hypot(mark.x - thing.x, mark.y - thing.y) < 1))));
+      // Whoever has found a mount uses it on the road.
+      if (!p.riding && steps % 40 === 0 && w.canRide(p) && !w.enemies.some((e) => e.awake && Math.hypot(e.x - p.x, e.y - p.y) < 300)) c.ride = true;
       const turn = flow!.next(p.x, p.y);
       // Wedged between a wall and some crates: tries every side in turn.
       head(turn ?? Math.atan2(goal.y - p.y, goal.x - p.x) + (tries[id] % 4) * (Math.PI / 2));
@@ -171,6 +177,7 @@ export function journey(land: number, players: (0 | 1)[], seed: number, reaction
       return c;
     }) as [Command, Command];
     players.forEach((id) => { before[id] = w.players[id].hp; });
+    spent[boss ? 'boss' : w.enemies.some((e) => e.awake && Math.hypot(e.x - lead.x, e.y - lead.y) < 300) ? 'fight' : lead.riding ? 'ride' : 'walk'] += 1 / 3600;
     w.step(cmds);
     if (boss) players.forEach((id) => {
       const p = w.players[id];
@@ -181,15 +188,17 @@ export function journey(land: number, players: (0 | 1)[], seed: number, reaction
   }
   const won = w.phase === 'won' || w.landIndex === land + 1;
   return {
-    won, minutes: +(steps / 3600).toFixed(1), level: w.level, hp: Math.max(...players.map((id) => w.maxHp(w.players[id]))), lost: JSON.stringify(lost).replace(/"/g, ''), took: took.join(' '), fights: Object.entries(fights).map(([k, v]) => `${k}:${v}s/-${(pain[k]?.[0] ?? 0).toFixed(1)}/${Math.round((pain[k]?.[1] ?? 0) * 100)}%`).join(' '),
+    spent: Object.entries(spent).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '), won, minutes: +(steps / 3600).toFixed(1), level: w.level, hp: Math.max(...players.map((id) => w.maxHp(w.players[id]))), lost: JSON.stringify(lost).replace(/"/g, ''), took: took.join(' '), fights: Object.entries(fights).map(([k, v]) => `${k}:${v}s/-${(pain[k]?.[0] ?? 0).toFixed(1)}/${Math.round((pain[k]?.[1] ?? 0) * 100)}%`).join(' '),
     stuckAt: won ? '' : JSON.stringify([w.landIndex, w.players.map((p) => [p.x, p.y, p.hp, p.stamina].map(Math.round)), w.enemies.filter((e) => e.awake).map((e) => [e.boss ?? e.kind, e.state, Math.round(e.x), Math.round(e.y), e.hp]).slice(0, 5), w.phase, w.goal, goalNow, w.players[0].stats.damage]),
   };
 }
 
 export function checkLand(land: number, skill: 'careful' | 'average') {
+  // The first land has four roots that all have to be healed, and in the last one every light is carried a long way.
+  const limit = land === 0 || land === 6 ? 42 : 32;
   it.each([['sword', [0]], ['bow', [1]], ['together', [0, 1]]] as [string, (0 | 1)[]][])(`${LANDS[land].name}, ${skill}: %s gets through`, { timeout: 200000 }, (name, players) => {
-    const row = journey(land, players, 31, skill === 'careful' ? 0.25 : 0.4);
-    console.log(`#${CYCLE ? `+${CYCLE} ` : ''}${land} ${skill} ${name}: ${row.won ? 'ok' : 'STUCK'} ${row.minutes}min L${row.level} hp${row.hp} lost${row.lost} took ${row.took} fights[${row.fights}] ${row.stuckAt}`);
+    const row = journey(land, players, 31, skill === 'careful' ? 0.25 : 0.4, 1, limit);
+    console.log(`#${CYCLE ? `+${CYCLE} ` : ''}${land} ${skill} ${name}: ${row.won ? 'ok' : 'STUCK'} ${row.minutes}min L${row.level} hp${row.hp} lost${row.lost} took ${row.took} spent[${row.spent}] fights[${row.fights}] ${row.stuckAt}`);
     expect(row.won, row.stuckAt).toBe(true);
   });
 }

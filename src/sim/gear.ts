@@ -2,6 +2,8 @@
 import {
   BASES, GROWTH, LEGEND_PERKS, LOOT, PERKS, RARE_PERKS, RARITY, SETS, STATS, UPGRADE, WEAPON_NAMES, type Base,
 } from '../data/gear';
+import { MOUNT_IDS, SKINS, TITLES, type FeatId, type Goal } from '../data/joy';
+import { LEGENDS, type LegendId } from '../data/secrets';
 import { NODE_OF, SKILL } from '../data/skills';
 import { WEAPON_GROWTH, WEAPON_KINDS, WEAPONS } from '../data/weapons';
 import type { Build, Character, GearSlot, Hero, Item, Knack, Perk, SetId, SkillId, Slot, Stat, WeaponKind } from './types';
@@ -19,10 +21,14 @@ export function newHero(): Hero {
     gear: { main: plainWeapon('sword'), off: plainWeapon('bow'), head: plainGear('leaf'), body: plainGear('tunic'), feet: plainGear('sandals'), charm: null, ring: null, relic: null },
     bag: WEAPON_KINDS.filter((k) => k !== 'sword' && k !== 'bow').map(plainWeapon),
     skills: {}, actives: [null, null, null], essence: 0, ults: {}, nextItem: 1,
+    kit: KIT, mounts: [], mount: null, skin: 'plain', title: null, feats: {}, dry: 0,
   };
   for (const item of [...Object.values(hero.gear), ...hero.bag]) if (item) item.id = hero.nextItem++;
   return hero;
 }
+
+/** Which set of starting weapons a hero has been given. */
+const KIT = 1;
 
 const pickFrom = <T>(random: () => number, list: readonly T[]) => list[Math.floor(random() * list.length)];
 
@@ -55,6 +61,14 @@ export function rollItem(random: () => number, level: number, minRarity = 0, slo
   return item;
 }
 
+/** The one weapon of its name. */
+export function legendItem(random: () => number, id: LegendId, level: number): Item {
+  const { kind, perks } = LEGENDS[id];
+  const item: Item = { id: 0, base: kind, kind, rarity: 4, level, plus: 0, affixes: [], perks: [...perks], legend: id };
+  for (let i = 0; i < 4; i++) rollAffix(random, item);
+  return item;
+}
+
 /** Adds one upgrade. Some upgrades bring a new bonus. */
 export function improve(item: Item, random: () => number) {
   item.plus++;
@@ -68,6 +82,7 @@ export const perksOf = (item: Item): Perk[] => {
 };
 
 export function itemName(item: Item): string {
+  if (item.legend) return `${LEGENDS[item.legend].name}${item.plus ? ` +${item.plus}` : ''}`;
   const name = item.kind ? WEAPON_NAMES[item.kind][item.rarity] : BASE[item.base].name;
   const lead = item.set ? `${SETS[item.set].name}・`
     : item.rarity >= 3 && !item.kind && item.perks ? `${PERKS[item.perks[0]].name}・`
@@ -75,7 +90,7 @@ export function itemName(item: Item): string {
         : item.rarity === 1 && !item.kind ? '精製' : '';
   return `${lead}${name}${item.plus ? ` +${item.plus}` : ''}`;
 }
-export const itemAbout = (item: Item) => (item.kind ? '' : BASE[item.base].about);
+export const itemAbout = (item: Item) => (item.legend ? LEGENDS[item.legend].about : item.kind ? '' : BASE[item.base].about);
 export const rarityName = (item: Item) => RARITY[item.rarity];
 
 /** Damage multiplier of a weapon. */
@@ -110,7 +125,7 @@ export function itemStats(item: Item): Partial<Record<Stat, number>> {
 /** A rough single number for how good an item is, used to mark upgrades. */
 export function itemScore(item: Item): number {
   const stats = Object.entries(itemStats(item)) as [Stat, number][];
-  return stats.reduce((sum, [s, v]) => sum + v * STATS[s].worth, 0) + perksOf(item).length * 9 + (item.set ? 5 : 0) + (item.kind ? (weaponPower(item) - 1) * 100 : 0);
+  return stats.reduce((sum, [s, v]) => sum + v * STATS[s].worth, 0) + perksOf(item).length * 9 + (item.set ? 5 : 0) + (item.legend ? 14 : 0) + (item.kind ? (weaponPower(item) - 1) * 100 : 0);
 }
 
 const KNACKS: Knack[] = ['melee', 'ranged', 'shot', 'dodge', 'heavy', 'grace'];
@@ -138,6 +153,7 @@ export function buildOf(hero: Hero, hand: 0 | 1, span?: Span): Build {
     add(SETS[id].fourStats);
     for (const perk of SETS[id].four) b.perks.add(perk);
   }
+  if (hero.title) add(TITLES[hero.title].gives);
   for (const [id, rank] of Object.entries(hero.skills)) {
     const node = SKILL[id];
     if (!node || !rank) continue;
@@ -172,6 +188,7 @@ export function readHero(raw: unknown): Hero {
     const perks = [...(item.perks ?? []), ...(perk ? [perk] : [])].filter((p) => p in PERKS);
     delete item.perks;
     if (item.set && !SETS[item.set]) delete item.set;
+    if (item.legend && LEGENDS[item.legend]?.kind !== item.kind) delete item.legend;
     return perks.length ? { ...item, perks } : item;
   };
   const wear = (slot: Exclude<GearSlot, 'main' | 'off'>) => { const i = h.gear![slot]; return ok(i) && slotOf(i) === slot ? mend(i) : null; };
@@ -189,11 +206,30 @@ export function readHero(raw: unknown): Hero {
   if (!Array.isArray(h.actives)) {
     for (const kind of ['frost', 'storm', 'spirit'] as const) if (bag.length < LOOT.bag) bag.push({ ...plainWeapon(kind), id: nextItem++ });
   }
+  // Whoever started before there were these gets a plain one of each.
+  if (h.gear && (h.kit ?? 0) < KIT) for (const kind of ['sabres', 'triple', 'quad'] as const) if (bag.length < LOOT.bag) bag.push({ ...plainWeapon(kind), id: nextItem++ });
   return {
+    kit: KIT,
     gear: { main: hold('main'), off: hold('off'), head: wear('head'), body: wear('body'), feet: wear('feet'), charm: wear('charm'), ring: wear('ring'), relic: wear('relic') },
-    bag, skills, actives, essence: h.essence ?? 0, ults, nextItem,
+    bag, skills, actives, essence: h.essence ?? 0, ults, nextItem, ...readJoy(h),
   };
 }
+
+/** Mounts, outfit, title and what they come from. Nothing is worn that has not been earned. */
+function readJoy(h: Partial<Hero>): Pick<Hero, 'mounts' | 'mount' | 'skin' | 'title' | 'feats' | 'dry'> {
+  const mounts = MOUNT_IDS.filter((m) => Array.isArray(h.mounts) && h.mounts.includes(m));
+  const feats: Hero['feats'] = {};
+  for (const [k, v] of Object.entries(h.feats ?? {})) if (typeof v === 'number' && Number.isFinite(v) && v > 0) feats[k as FeatId] = Math.min(1e7, v);
+  const own = { feats };
+  return {
+    mounts, feats, dry: count(h.dry, 0, 99),
+    mount: h.mount && mounts.includes(h.mount) ? h.mount : mounts[0] ?? null,
+    skin: h.skin && SKINS[h.skin] && earned(own, SKINS[h.skin].need) ? h.skin : 'plain',
+    title: h.title && TITLES[h.title] && earned(own, TITLES[h.title].need) ? h.title : null,
+  };
+}
+/** Whether a hero has done something often enough. */
+export const earned = (h: Pick<Hero, 'feats'>, need?: Goal) => !need || (h.feats[need.feat] ?? 0) >= need.n;
 
 const count = (v: unknown, least: number, most: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(least, Math.min(most, Math.floor(v))) : least);
 

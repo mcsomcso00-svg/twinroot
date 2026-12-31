@@ -631,7 +631,7 @@ export class GameScene extends Phaser.Scene {
     const fullH = map.h + map.pad * 2;
     const cover = Math.max(cam.width / fullW, cam.height / fullH);
     // Small screens are held close: show less, but large enough to see. Whichever way they are held, the same area fits.
-    const small = Math.min(innerWidth, innerHeight) < 600;
+    const small = Math.min(document.documentElement.clientWidth, document.documentElement.clientHeight) < 600;
     const close = small ? Math.sqrt((cam.width * cam.height) / (POCKET.w * POCKET.h)) : Math.min(cam.width / VIEW.w, cam.height / VIEW.h);
     const fit = Math.min(cam.width / (Math.min(apartX, LEASH.x) + 170), cam.height / (Math.min(apartY, LEASH.y) + 140));
     const zoom = Math.max(cover, Math.min(close, fit));

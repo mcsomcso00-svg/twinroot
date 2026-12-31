@@ -586,8 +586,11 @@ input.code::placeholder { color: #6b5a8c; }
 /* ---- fingers ---- */
 
 /* --u is one unit of the buttons: they grow with the screen, but never cover more than their corner. */
-.fingers { --u: clamp(.78px, min(100vh / 385, 100vw / 470), 1.45px); --left: max(10px, env(safe-area-inset-left)); --right: max(10px, env(safe-area-inset-right)); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-.fingers #game { touch-action: none; }
+.fingers { --u: clamp(.7px, min(100dvh / 385, 100vw / 470), 1.45px); --left: max(10px, env(safe-area-inset-left)); --right: max(10px, env(safe-area-inset-right)); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+/* No zooming anywhere, not even by tapping twice. Lists can still be scrolled: a browser starts afresh at everything that scrolls. */
+:root:has(.fingers), body.fingers { touch-action: none; }
+.fingers * { touch-action: pan-y; }
+.fingers #game, .fingers #game * { touch-action: none; }
 .touch { position: absolute; inset: 0; }
 .touch .zone { position: absolute; left: 0; bottom: 0; width: 44%; height: 74%; pointer-events: auto; touch-action: none; }
 .touch .base { position: fixed; left: calc(var(--left) + var(--u) * 84); top: calc(100% - var(--u) * 84); width: 104px; height: 104px; margin: -52px; border-radius: 50%; background: rgba(27, 22, 38, .3); box-shadow: 0 0 0 2px rgba(255, 243, 214, .28); opacity: .7; }
@@ -625,7 +628,7 @@ input.code::placeholder { color: #6b5a8c; }
 .tk.poor img { filter: grayscale(.8) brightness(.6); }
 .tk.none { opacity: .35; }
 .tops { position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: calc(var(--right) + 98px); display: grid; gap: 5px; }
-.tops button { margin: 0; min-width: 52px; min-height: 30px; padding: 3px 8px; font-size: 13px; background: rgba(56, 44, 74, .85); touch-action: manipulation; }
+.tops button { margin: 0; min-width: 52px; min-height: 30px; padding: 3px 8px; font-size: 13px; background: rgba(56, 44, 74, .85); }
 
 /* The bars move into the upper left corner, one player above the other. The pictures of skills are on the buttons already. */
 .fingers .panel { left: var(--left); right: auto; top: calc(env(safe-area-inset-top) + 8px); width: 188px; }
@@ -676,7 +679,6 @@ input.code::placeholder { color: #6b5a8c; }
 /* Low screens: everything that fills the window gets smaller, and scrolls where it still does not fit. */
 .fingers .pause, .fingers .book, .fingers .atlas, .fingers .centre { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
-.fingers button { touch-action: manipulation; }
 .fingers .pause button { min-height: 38px; }
 .headline button { white-space: nowrap; }
 @media (max-height: 520px) {

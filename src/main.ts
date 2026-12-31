@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { Sound } from './audio/sound';
 import { Input } from './input/input';
 import { KEYS } from './input/keys';
-import { isTouch } from './input/touch';
+import { holdStill, isTouch } from './input/touch';
 import { cleanCode, Room } from './net/room';
 import { GameScene } from './render/scene';
 import { OpenWorld } from './sim/openworld';
@@ -144,6 +144,8 @@ const touch = new Touch(hudRoot, [
   [TOUCH.map, () => minimap?.show()],
 ]);
 
+if (fingers) holdStill([surface, ...hudRoot.querySelectorAll<HTMLElement>('.touch .zone, .tk')]);
+
 function leaveRoom() {
   const guest = room!.me === 1 && (room!.step || !saving);
   const partner = room!.playing && room!.me === 0;
@@ -212,14 +214,17 @@ function online(delta: number, line: NonNullable<Room['step']>) {
 
 /** Phones draw more points than they say. Two for each is enough to look sharp. */
 const fine = () => Math.max(1, Math.min(2, devicePixelRatio || 1));
+/** The size of the page itself. The size of the window (innerWidth) shrinks on iPhones as soon as someone zooms in. */
+const pageSize = () => [surface.clientWidth, surface.clientHeight];
 let shape = '';
 /** Phones report a new size late, or not at all, after they were turned. So it is compared on every frame. */
 function fit() {
-  const now = `${innerWidth}x${innerHeight}x${fine()}`;
+  const [w, h] = pageSize();
+  const now = `${w}x${h}x${fine()}`;
   if (now === shape) return;
   shape = now;
   game.scale.setZoom(1 / fine());
-  game.scale.resize(Math.round(innerWidth * fine()), Math.round(innerHeight * fine()));
+  game.scale.resize(Math.round(w * fine()), Math.round(h * fine()));
 }
 const game = new Phaser.Game({
   type: Phaser.WEBGL,
@@ -227,7 +232,7 @@ const game = new Phaser.Game({
   backgroundColor: '#1b1626',
   pixelArt: true,
   scale: fingers
-    ? { mode: Phaser.Scale.NONE, width: Math.round(innerWidth * fine()), height: Math.round(innerHeight * fine()), zoom: 1 / fine() }
+    ? { mode: Phaser.Scale.NONE, width: Math.round(pageSize()[0] * fine()), height: Math.round(pageSize()[1] * fine()), zoom: 1 / fine() }
     : { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   audio: { noAudio: true },
   input: { keyboard: false, mouse: false, touch: false, gamepad: false },

@@ -1,0 +1,185 @@
+// Items, loadouts and the numbers that come out of them.
+import {
+  BASES, LEGEND_PERKS, LOOT, PERKS, RARE_PERKS, RARITY, SETS, STATS, UPGRADE, WEAPON_NAMES, type Base,
+} from '../data/gear';
+import { NODE_OF, SKILL } from '../data/skills';
+import { WEAPON_GROWTH, WEAPON_KINDS, WEAPONS } from '../data/weapons';
+import type { Build, GearSlot, Hero, Item, Knack, Perk, SetId, SkillId, Slot, Stat, WeaponKind } from './types';
+
+const BASE = Object.fromEntries(BASES.map((b) => [b.id, b])) as Record<string, Base>;
+export const GEAR_SLOTS: GearSlot[] = ['main', 'off', 'head', 'body', 'feet', 'charm', 'ring', 'relic'];
+export const slotOf = (item: Item): Slot => (item.kind ? 'weapon' : BASE[item.base].slot);
+
+export const plainWeapon = (kind: WeaponKind): Item => ({ id: 0, base: kind, kind, rarity: 0, level: 1, plus: 0, affixes: [] });
+const plainGear = (base: string): Item => ({ id: 0, base, rarity: 0, level: 1, plus: 0, affixes: [] });
+
+/** Everyone starts with one of each weapon, so the choice is open from the first minute. */
+export function newHero(): Hero {
+  const hero: Hero = {
+    gear: { main: plainWeapon('sword'), off: plainWeapon('bow'), head: plainGear('leaf'), body: plainGear('tunic'), feet: plainGear('sandals'), charm: null, ring: null, relic: null },
+    bag: WEAPON_KINDS.filter((k) => k !== 'sword' && k !== 'bow').map(plainWeapon),
+    skills: {}, actives: [null, null, null], essence: 0, ults: {}, nextItem: 1,
+  };
+  for (const item of [...Object.values(hero.gear), ...hero.bag]) if (item) item.id = hero.nextItem++;
+  return hero;
+}
+
+const pickFrom = <T>(random: () => number, list: readonly T[]) => list[Math.floor(random() * list.length)];
+
+/** One random bonus of a kind the item does not have yet. */
+function rollAffix(random: () => number, item: Item) {
+  const pool = (Object.keys(STATS) as Stat[]).filter((s) => !item.affixes.some((a) => a.stat === s));
+  const stat = pickFrom(random, pool);
+  const { roll: [lo, hi], level: grow } = STATS[stat];
+  item.affixes.push({ stat, value: Math.round(lo + (hi - lo) * random() + grow * (item.level - 1)) });
+}
+
+export function rollItem(random: () => number, level: number, minRarity = 0, slot?: Slot, familiar: WeaponKind[] = [], luck = 0): Item {
+  const pick = <T>(list: readonly T[]) => pickFrom(random, list);
+  // Luck moves weight from plain things to better ones.
+  const weights = LOOT.weights.map((w, i) => (i < minRarity ? 0 : i >= 2 ? w * (1 + luck / 100) : w));
+  let roll = random() * weights.reduce((a, b) => a + b, 0);
+  let rarity = weights.findIndex((w) => (roll -= w) < 0);
+  if (rarity < 0) rarity = Math.max(3, minRarity);
+  const weapon = slot ? slot === 'weapon' : random() < LOOT.weapons;
+  const kind = weapon ? pick(familiar.length && random() < LOOT.familiar ? familiar : WEAPON_KINDS) : undefined;
+  const base = kind ?? pick(BASES.filter((b) => !slot || b.slot === slot)).id;
+  const item: Item = { id: 0, base, rarity: rarity as Item['rarity'], level, plus: 0, affixes: [] };
+  if (kind) item.kind = kind;
+  for (let i = 0; i < rarity; i++) rollAffix(random, item);
+  const perks: Perk[] = [];
+  if (rarity === 2 && random() < LOOT.rarePerk) perks.push(pick(RARE_PERKS));
+  for (let i = 3; i <= rarity; i++) perks.push(pick(LEGEND_PERKS.filter((p) => !perks.includes(p) && p !== BASE[base]?.perk)));
+  if (perks.length) item.perks = perks;
+  if (!kind && rarity >= 2 && random() < LOOT.set) item.set = pick(Object.keys(SETS) as SetId[]);
+  return item;
+}
+
+/** Adds one upgrade. Some upgrades bring a new bonus. */
+export function improve(item: Item, random: () => number) {
+  item.plus++;
+  if (item.plus % UPGRADE.bonusEvery === 0 && item.affixes.length < Object.keys(STATS).length) rollAffix(random, item);
+}
+
+/** Everything special about an item: what it always does, and what it was lucky to get. */
+export const perksOf = (item: Item): Perk[] => {
+  const own = item.kind ? undefined : BASE[item.base].perk;
+  return own ? [own, ...(item.perks ?? [])] : item.perks ?? [];
+};
+
+export function itemName(item: Item): string {
+  const name = item.kind ? WEAPON_NAMES[item.kind][item.rarity] : BASE[item.base].name;
+  const lead = item.set ? `${SETS[item.set].name}・`
+    : item.rarity >= 3 && !item.kind && item.perks ? `${PERKS[item.perks[0]].name}・`
+      : item.rarity === 2 && item.affixes[0] ? STATS[item.affixes[0].stat].prefix
+        : item.rarity === 1 && !item.kind ? '精製' : '';
+  return `${lead}${name}${item.plus ? ` +${item.plus}` : ''}`;
+}
+export const itemAbout = (item: Item) => (item.kind ? '' : BASE[item.base].about);
+export const rarityName = (item: Item) => RARITY[item.rarity];
+
+/** Damage multiplier of a weapon. */
+export const weaponPower = (item: Item) =>
+  (1 + WEAPON_GROWTH.level * (item.level - 1)) * WEAPON_GROWTH.rarity[item.rarity] * (1 + WEAPON_GROWTH.plus * item.plus);
+
+/** All stats an item gives, with level and upgrades included. */
+export function itemStats(item: Item): Partial<Record<Stat, number>> {
+  const out: Partial<Record<Stat, number>> = {};
+  const plus = 1 + UPGRADE.stat * item.plus;
+  if (!item.kind) {
+    // Shares grow slowly with level, plain amounts quickly.
+    for (const [stat, v] of Object.entries(BASE[item.base].stats) as [Stat, number][]) {
+      out[stat] = v < 0 ? v : Math.round(v * (1 + (STATS[stat].percent ? 0.045 : 0.1) * (item.level - 1)) * plus);
+    }
+  }
+  for (const a of item.affixes) out[a.stat] = (out[a.stat] ?? 0) + Math.round(a.value * plus);
+  return out;
+}
+
+/** A rough single number for how good an item is, used to mark upgrades. */
+export function itemScore(item: Item): number {
+  const stats = Object.entries(itemStats(item)) as [Stat, number][];
+  return stats.reduce((sum, [s, v]) => sum + v * STATS[s].worth, 0) + perksOf(item).length * 9 + (item.set ? 5 : 0) + (item.kind ? (weaponPower(item) - 1) * 100 : 0);
+}
+
+const KNACKS: Knack[] = ['melee', 'ranged', 'shot', 'dodge', 'heavy', 'grace'];
+
+export function buildOf(hero: Hero, hand: 0 | 1): Build {
+  const b = Object.fromEntries([...Object.keys(STATS), ...KNACKS].map((k) => [k, 0])) as unknown as Build;
+  b.perks = new Set();
+  b.sets = {};
+  const add = (stats: Partial<Record<string, number>>, times = 1) => {
+    for (const [k, v] of Object.entries(stats)) (b as unknown as Record<string, number>)[k] += v! * times;
+  };
+  for (const slot of GEAR_SLOTS) {
+    const item = hero.gear[slot];
+    // Only the weapon in hand counts.
+    if (!item || (slot === 'main' && hand === 1) || (slot === 'off' && hand === 0)) continue;
+    add(itemStats(item));
+    for (const perk of perksOf(item)) b.perks.add(perk);
+    if (item.set) b.sets[item.set] = (b.sets[item.set] ?? 0) + 1;
+    const w = item.kind && WEAPONS[item.kind];
+    if (w && w.type === 'shoot') b.magic += w.magic;
+  }
+  for (const [id, count] of Object.entries(b.sets) as [SetId, number][]) {
+    if (count >= 2) add(SETS[id].two);
+    if (count < 4) continue;
+    add(SETS[id].fourStats);
+    for (const perk of SETS[id].four) b.perks.add(perk);
+  }
+  for (const [id, rank] of Object.entries(hero.skills)) {
+    const node = SKILL[id];
+    if (!node || !rank) continue;
+    if (node.stats) add(node.stats, rank);
+    if (node.perk) b.perks.add(node.perk);
+  }
+  b.armor = Math.min(65, b.armor);
+  b.cool = Math.min(55, b.cool);
+  b.speed = Math.min(45, b.speed);
+  return b;
+}
+
+export const spentPoints = (hero: Hero) => Object.values(hero.skills).reduce((a, b) => a + b, 0);
+
+/** Whether a skill can take another rank, ignoring points. */
+export function canLearn(hero: Hero, id: string): boolean {
+  const node = SKILL[id];
+  return (hero.skills[id] ?? 0) < node.ranks && (!node.needs.length || node.needs.some((n) => hero.skills[n]));
+}
+
+type OldItem = Item & { perk?: Perk };
+/** Repairs a loadout from a save, so old or damaged saves never break the game. */
+export function readHero(raw: unknown): Hero {
+  const fresh = newHero();
+  const h = raw as (Partial<Hero> & { active?: SkillId | null }) | null | undefined;
+  if (!h?.gear?.main || !h.gear.off || !Array.isArray(h.bag)) return fresh;
+  const ok = (i: Item | null | undefined): i is Item => !!i && (i.kind ? WEAPON_KINDS.includes(i.kind) : !!BASE[i.base])
+    && i.rarity in RARITY && Array.isArray(i.affixes) && i.affixes.every((a) => a.stat in STATS);
+  /** Items used to have at most one special effect. */
+  const mend = (i: Item): Item => {
+    const { perk, ...item } = i as OldItem;
+    const perks = [...(item.perks ?? []), ...(perk ? [perk] : [])].filter((p) => p in PERKS);
+    delete item.perks;
+    if (item.set && !SETS[item.set]) delete item.set;
+    return perks.length ? { ...item, perks } : item;
+  };
+  const wear = (slot: Exclude<GearSlot, 'main' | 'off'>) => { const i = h.gear![slot]; return ok(i) && slotOf(i) === slot ? mend(i) : null; };
+  const hold = (slot: 'main' | 'off') => { const i = h.gear![slot]; return ok(i) && i.kind ? mend(i) : fresh.gear[slot]; };
+  const skills: Record<string, number> = {};
+  // Skills are taken over from the top of the tree down, so nothing hangs in the air.
+  const wanted = Object.entries(h.skills ?? {}).filter(([id, n]) => SKILL[id] && n > 0).sort(([a], [b]) => SKILL[a].row - SKILL[b].row);
+  for (const [id, n] of wanted) if (canLearn({ ...fresh, skills }, id)) skills[id] = Math.min(n, SKILL[id].ranks);
+  const old = Array.isArray(h.actives) ? h.actives : [h.active ?? null];
+  const actives = [0, 1, 2].map((i) => { const id = old[i]; return id && NODE_OF[id] && skills[NODE_OF[id].id] ? id : null; }) as Hero['actives'];
+  const bag = h.bag.filter(ok).map(mend).slice(0, LOOT.bag);
+  let nextItem = h.nextItem ?? 1000;
+  const ults = Object.fromEntries(Object.entries(h.ults ?? {}).filter(([k, n]) => WEAPON_KINDS.includes(k as Item['kind'] & string) && (n === 0 || n === 1)));
+  // Heroes from before there were three skill slots never had these staffs; new ones start with them.
+  if (!Array.isArray(h.actives)) {
+    for (const kind of ['frost', 'storm', 'spirit'] as const) if (bag.length < LOOT.bag) bag.push({ ...plainWeapon(kind), id: nextItem++ });
+  }
+  return {
+    gear: { main: hold('main'), off: hold('off'), head: wear('head'), body: wear('body'), feet: wear('feet'), charm: wear('charm'), ring: wear('ring'), relic: wear('relic') },
+    bag, skills, actives, essence: h.essence ?? 0, ults, nextItem,
+  };
+}

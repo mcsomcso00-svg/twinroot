@@ -1,0 +1,639 @@
+// The bones of each land. Every element is built in its own way, so that no two lands can be walked alike:
+// tree rings, a maze on the sea floor, dunes and a city, islands in the sky, plates on lava, and caves.
+// Everything is first decided on a coarse grid and then turned into distances, which walls, holes and paint all share.
+import { atan2, cos, hypot, sin, sq } from './exact';
+import { hash, noise, rng } from './noise';
+import type { Bridge, FluidKind, Point } from './map';
+
+export type Style = 'plains' | 'rings' | 'maze' | 'city' | 'islands' | 'plates' | 'caves';
+/** Ground that moves whoever stands on it: a current along its direction, quicksand towards its middle. */
+export interface Flow extends Point { kind: 'current' | 'quicksand'; r: number; dir: number }
+
+export interface ShapePlan {
+  style: Style; w: number; h: number; seed: number;
+  /** Places that need open ground around them. */
+  places: (Point & { r: number })[];
+  /** Ways that have to exist, as they were sketched. */
+  roads: Point[][];
+  rivers: { kind: FluidKind; width: number; points: Point[] }[];
+  lakes: [number, number, number][];
+  fluidAt(p: Point): FluidKind;
+}
+export interface Shape {
+  /** Sketched ways after they have been led along the open ground. */
+  roads: Point[][];
+  bridges: Bridge[];
+  flows: Flow[];
+  /** Distance to the next solid mass. Below 0 is inside it. */
+  solid(x: number, y: number): number;
+  /** Distance to the next hole or lake. Below 0 is inside it. */
+  hole(x: number, y: number): number;
+  roadGap(p: Point): number;
+  /** Circles that together fill everything nobody can walk on. */
+  fill: { x: number; y: number; r: number; hole: boolean }[];
+  /** Where pieces of wall stand. */
+  rim: Point[];
+}
+
+const TAU = Math.PI * 2;
+/** Side of one square of the grid. */
+export const CELL = 16;
+const OPEN = 0;
+const SOLID = 1;
+const HOLE = 2;
+/** Half the width of a bridge. */
+export const DECK = 20;
+const gap = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
+
+function segmentGap(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+
+/** Exact distance from every square to the nearest marked one, in squares. */
+function distances(marked: Uint8Array, w: number, h: number): Float32Array {
+  const far = 1e9;
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = marked[i] ? 0 : far;
+  const n = Math.max(w, h);
+  const f = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  const line = (start: number, step: number, len: number) => {
+    for (let i = 0; i < len; i++) f[i] = out[start + i * step];
+    let k = 0;
+    v[0] = 0;
+    z[0] = -far;
+    z[1] = far;
+    for (let q = 1; q < len; q++) {
+      let s = 0;
+      do {
+        const r = v[k];
+        s = (f[q] + q * q - f[r] - r * r) / (2 * q - 2 * r);
+      } while (s <= z[k] && --k > -1);
+      k++;
+      v[k] = q;
+      z[k] = s;
+      z[k + 1] = far;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1] < q) k++;
+      out[start + q * step] = sq(q - v[k]) + f[v[k]];
+    }
+  };
+  for (let x = 0; x < w; x++) line(x, w, h);
+  for (let y = 0; y < h; y++) line(y * w, 1, w);
+  for (let i = 0; i < out.length; i++) out[i] = Math.sqrt(out[i]);
+  return out;
+}
+
+export function shapeLand(plan: ShapePlan): Shape {
+  const { style, seed, places } = plan;
+  const W = Math.ceil(plan.w / CELL);
+  const H = Math.ceil(plan.h / CELL);
+  const rand = rng(seed + 77);
+  const grid = new Uint8Array(W * H);
+  const mid = (i: number): Point => ({ x: ((i % W) + 0.5) * CELL, y: (Math.floor(i / W) + 0.5) * CELL });
+  const index = (p: Point) => Math.max(0, Math.min(H - 1, Math.floor(p.y / CELL))) * W + Math.max(0, Math.min(W - 1, Math.floor(p.x / CELL)));
+  const paint = (what: number, at: (p: Point, i: number) => boolean) => { for (let i = 0; i < grid.length; i++) if (at(mid(i), i)) grid[i] = what; };
+  const disc = (p: Point, r: number, what = OPEN) => {
+    for (let y = Math.max(0, Math.floor((p.y - r) / CELL)); y <= Math.min(H - 1, (p.y + r) / CELL); y++) {
+      for (let x = Math.max(0, Math.floor((p.x - r) / CELL)); x <= Math.min(W - 1, (p.x + r) / CELL); x++) {
+        if (hypot((x + 0.5) * CELL - p.x, (y + 0.5) * CELL - p.y) < r) grid[y * W + x] = what;
+      }
+    }
+  };
+  const strip = (a: Point, b: Point, r: number, what = OPEN) => {
+    const n = Math.max(1, Math.ceil(gap(a, b) / (CELL * 0.7)));
+    for (let k = 0; k <= n; k++) disc({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, r, what);
+  };
+  const box = (x: number, y: number, w: number, h: number, what: number) => {
+    for (let j = Math.max(0, Math.round(y / CELL)); j < Math.min(H, Math.round((y + h) / CELL)); j++) for (let i = Math.max(0, Math.round(x / CELL)); i < Math.min(W, Math.round((x + w) / CELL)); i++) grid[j * W + i] = what;
+  };
+  const away = (p: Point, extra: number) => places.every((s) => gap(s, p) > s.r + extra);
+  const flows: Flow[] = [];
+  const spans: [Point, Point][] = [];
+  const edge = (p: Point) => Math.min(p.x, p.y, plan.w - p.x, plan.h - p.y);
+
+  // ---- one way of building for each land ----
+
+  if (style === 'rings') {
+    // The inside of a trunk: halls that bend around the heart, one for every hundred years.
+    const c = { x: plan.w * 0.5, y: plan.h * 0.5 };
+    const flat = plan.w / plan.h;
+    const bend = noise(seed + 1, 520);
+    const HALL = 292;
+    const across = (p: Point) => hypot((p.x - c.x) / flat, p.y - c.y) + (bend(p.x, p.y) - 0.5) * 150;
+    const outer = plan.h * 0.56;
+    paint(SOLID, (p) => across(p) > outer);
+    for (let ring = 1; ring * HALL < outer; ring++) {
+      const doors = Array.from({ length: 2 + Math.floor(ring * 0.9) }, () => rand() * TAU);
+      const wet = ring % 4 === 3;
+      paint(wet ? HOLE : SOLID, (p) => {
+        const d = Math.abs(across(p) - ring * HALL);
+        if (d > (wet ? 38 : 15)) return false;
+        const a = atan2((p.y - c.y) * flat, p.x - c.x);
+        return wet || !doors.some((t) => Math.abs(atan2(sin(a - t), cos(a - t))) * ring * HALL < 58);
+      });
+      // Cracks run outward and part the halls into rooms.
+      for (let k = 0; k < 2 + ring; k++) {
+        const t = rand() * TAU;
+        const door = 60 + rand() * (HALL - 120);
+        const split = rand() < 0.3;
+        for (let d = 16; d < HALL; d += 8) {
+          if (Math.abs(d - door) < 48 && !split) continue;
+          const far = ring * HALL + d;
+          if (split && d > HALL * 0.55) continue;
+          disc({ x: c.x + cos(t) * far * flat, y: c.y + sin(t) * far }, 15, SOLID);
+        }
+      }
+    }
+  } else if (style === 'maze') {
+    const size = 264;
+    const thick = 34;
+    const nx = Math.floor(plan.w / size);
+    const ny = Math.floor(plan.h / size);
+    const [ox, oy] = [(plan.w - nx * size) / 2, (plan.h - ny * size) / 2];
+    // right[c] and down[c] tell whether the way out of a square is open.
+    const right = new Uint8Array(nx * ny);
+    const down = new Uint8Array(nx * ny);
+    const seen = new Uint8Array(nx * ny);
+    const stack = [0];
+    seen[0] = 1;
+    while (stack.length) {
+      const at = stack[stack.length - 1];
+      const [x, y] = [at % nx, Math.floor(at / nx)];
+      const next = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).filter(([dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < nx && y + dy < ny && !seen[(y + dy) * nx + x + dx]);
+      if (!next.length) { stack.pop(); continue; }
+      const [dx, dy] = next[Math.floor(rand() * next.length)];
+      const to = (y + dy) * nx + x + dx;
+      if (dx) right[Math.min(at, to)] = 1; else down[Math.min(at, to)] = 1;
+      seen[to] = 1;
+      stack.push(to);
+    }
+    // A maze with only one way through is no fun with friends: some walls fall, and some are trenches to look across.
+    const sort = (open: number) => (open || rand() < 0.2 ? OPEN : rand() < 0.22 ? HOLE : SOLID);
+    paint(SOLID, (p) => edge(p) < Math.min(ox, oy) + thick);
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const [px, py] = [ox + x * size, oy + y * size];
+        if (x + 1 < nx) { const s = sort(right[y * nx + x]); if (s) box(px + size - thick, py - thick, thick * 2, size + thick * 2, s); }
+        if (y + 1 < ny) { const s = sort(down[y * nx + x]); if (s) box(px - thick, py + size - thick, size + thick * 2, thick * 2, s); }
+      }
+    }
+    // Large chambers here and there, with a pillar of coral in some.
+    for (let k = 0; k < 26; k++) {
+      const p = { x: ox + size * (1 + Math.floor(rand() * (nx - 2)) + 0.5), y: oy + size * (1 + Math.floor(rand() * (ny - 2)) + 0.5) };
+      disc(p, 176 + rand() * 80);
+      if (k % 3 === 0) disc(p, 46, k % 2 ? HOLE : SOLID);
+    }
+    // Round off the corners, so that it looks grown and not built.
+    const lump = noise(seed + 2, 62);
+    const old = grid.slice();
+    for (let i = 0; i < grid.length; i++) {
+      const p = mid(i);
+      const from = index({ x: p.x + (lump(p.x, p.y) - 0.5) * 74, y: p.y + (lump(p.y + 500, p.x) - 0.5) * 74 });
+      grid[i] = edge(p) < 40 ? SOLID : old[from];
+    }
+    for (let k = 0; k < 900 && flows.length < 46; k++) {
+      const x = 1 + Math.floor(rand() * (nx - 2));
+      const y = 1 + Math.floor(rand() * (ny - 2));
+      const flat = !!right[y * nx + x];
+      if (!flat && !down[y * nx + x]) continue;
+      const p = { x: ox + (x + 0.5) * size, y: oy + (y + 0.5) * size };
+      if (!away(p, 160) || flows.some((f) => gap(f, p) < size * 1.6)) continue;
+      const dir = (flat ? 0 : Math.PI / 2) + (rand() < 0.5 ? Math.PI : 0);
+      for (const s of [0, 1, 2]) flows.push({ x: p.x + cos(dir) * s * 86, y: p.y + sin(dir) * s * 86, r: 58, dir, kind: 'current' });
+    }
+  } else if (style === 'city') {
+    // West: dunes, all bent by the same wind. East: streets and roofless houses.
+    const wall = plan.w * 0.5;
+    const drift = noise(seed + 1, 700);
+    const border = (y: number) => wall + (drift(0, y) - 0.5) * 520;
+    for (let k = 0; k < 900; k++) {
+      const p = { x: rand() * wall * 1.1, y: 120 + rand() * (plan.h - 240) };
+      if (p.x > border(p.y) - 170 || !away(p, 110)) continue;
+      const r = 90 + rand() * 170;
+      if (spans.some(([q]) => Math.abs(q.x - p.x) < 330 && Math.abs(q.y - p.y) < 210)) continue;
+      spans.push([p, p]);
+      for (let a = -1.15; a <= 1.15; a += 0.04) disc({ x: p.x + cos(a) * r, y: p.y + sin(a) * r * 0.85 }, 11 + 15 * cos(a * 1.3), SOLID);
+      if (k % 3 === 0 && away(p, 160)) flows.push({ x: p.x - 20, y: p.y, r: Math.min(80, r * 0.5), dir: 0, kind: 'quicksand' });
+    }
+    spans.length = 0;
+    const street = 112;
+    let row = 0;
+    for (let y = 110; y < plan.h - 200; row++) {
+      const tall = 208 + Math.floor(hash(row, 1, seed) * 3) * 48;
+      let col = 0;
+      for (let x = Math.round(wall - 300); x < plan.w - 160; col++) {
+        const wide = 224 + Math.floor(hash(row, col + 9, seed) * 4) * 64;
+        const c = { x: x + wide / 2, y: y + tall / 2 };
+        const kind = hash(col, row, seed + 3);
+        if (x > border(c.y) + 60 && x + wide < plan.w - 70 && y + tall < plan.h - 70 && kind > 0.12) {
+          if (kind > 0.9) box(x + 40, y + 40, wide - 80, tall - 80, HOLE);
+          else {
+            box(x, y, wide, tall, SOLID);
+            box(x + 16, y + 16, wide - 32, tall - 32, OPEN);
+            // A wall inside, with a door, and doors to two streets.
+            if (wide > 300) { box(c.x - 8, y, 16, tall, SOLID); box(c.x - 8, y + tall * 0.3, 16, 80, OPEN); }
+            const doors = [[c.x - wide * 0.27, y - 8], [c.x + wide * 0.2, y + tall - 24], [x - 8, c.y - 20], [x + wide - 24, c.y - 10]];
+            const first = Math.floor(hash(col, row, seed + 4) * 4);
+            for (const n of [first, (first + 1 + Math.floor(hash(col, row, seed + 5) * 2)) % 4]) box(doors[n][0], doors[n][1], n < 2 ? 80 : 32, n < 2 ? 32 : 80, OPEN);
+            // Part of it has fallen down.
+            if (kind < 0.5) disc({ x: x + (hash(col, row, seed + 6) < 0.5 ? 0 : wide), y: y + (hash(col, row, seed + 7) < 0.5 ? 0 : tall) }, 60 + kind * 90);
+          }
+        }
+        x += wide + street;
+      }
+      y += tall + street;
+    }
+  } else if (style === 'islands') {
+    const isles = places.map((p) => ({ x: p.x, y: p.y, r: p.r + 74 }));
+    for (let k = 0; k < 5200; k++) {
+      const p = { x: 200 + rand() * (plan.w - 400), y: 200 + rand() * (plan.h - 400), r: k < 900 ? 210 + rand() * 170 : 105 + rand() * 90 };
+      if (isles.every((q) => gap(p, q) > p.r + q.r + 62)) isles.push(p);
+    }
+    const ragged = noise(seed + 1, 130);
+    paint(HOLE, () => true);
+    for (const s of isles) {
+      const lean = rand() * TAU;
+      paint(OPEN, (p) => {
+        const d = gap(p, s);
+        if (d > s.r * 1.25) return false;
+        const a = atan2(p.y - s.y, p.x - s.x);
+        return d < s.r * (1 + cos((a - lean) * 2) * 0.1) + (ragged(p.x, p.y) - 0.62) * 90;
+      });
+    }
+    for (const s of places) disc(s, s.r + 10);
+    // Bridges of light: enough to reach every island, and some more so there is a choice.
+    const pairsOf = isles.flatMap((a, i) => isles.slice(i + 1).map((b) => ({ a, b, far: gap(a, b) - a.r - b.r }))).filter((e) => e.far < 520).sort((a, b) => a.far - b.far);
+    const group = new Map(isles.map((s, i) => [s, i]));
+    const linked: [Point, Point][] = [];
+    for (const { a, b, far } of pairsOf) {
+      const [ga, gb] = [group.get(a)!, group.get(b)!];
+      const free = !linked.some(([p, q]) => crosses(a, b, p, q)) && isles.every((s) => s === a || s === b || segmentGap(s, a, b) > s.r * 0.9);
+      if (ga === gb ? !(free && far < 190 && rand() < 0.36) : !free && far < 400) continue;
+      linked.push([a, b]);
+      if (ga !== gb) for (const [s, g] of group) if (g === gb) group.set(s, ga);
+    }
+    spans.push(...linked);
+  } else if (style === 'plates') {
+    // Cooled rock floats on what is below. The mountain in the middle is still awake.
+    const size = 430;
+    const seeds: Point[] = [];
+    for (let y = -1; y <= plan.h / size + 1; y++) for (let x = -1; x <= plan.w / size + 1; x++) seeds.push({ x: (x + 0.12 + hash(x, y, seed) * 0.76) * size, y: (y + 0.12 + hash(x, y, seed + 1) * 0.76) * size });
+    const cols = Math.floor(plan.w / size + 1) + 2;
+    const crack = noise(seed + 2, 90);
+    paint(HOLE, (p) => {
+      const q = { x: p.x + (crack(p.x, p.y) - 0.5) * 90, y: p.y + (crack(p.y + 900, p.x) - 0.5) * 90 };
+      const [cx, cy] = [Math.floor(q.x / size) + 1, Math.floor(q.y / size) + 1];
+      let [a, b, na, nb] = [1e9, 1e9, 0, 0];
+      for (let j = cy - 2; j <= cy + 2; j++) for (let i = cx - 2; i <= cx + 2; i++) {
+        const n = j * cols + i;
+        if (i < 0 || i >= cols || !seeds[n]) continue;
+        const d = gap(q, seeds[n]);
+        if (d < a) { b = a; nb = na; a = d; na = n; } else if (d < b) { b = d; nb = n; }
+      }
+      const [lo, hi] = [Math.min(na, nb), Math.max(na, nb)];
+      const width = 20 + hash(lo, hi, seed + 3) * 52;
+      // Between some plates the rock has never broken.
+      if (hash(lo, hi, seed + 4) < 0.34) return false;
+      return b - a < width;
+    });
+    const peak = { x: plan.w * 0.5, y: plan.h * 0.46 };
+    const ridge = noise(seed + 5, 150);
+    // Walls of rock run down the mountain like the folds of a cloak.
+    paint(SOLID, (p) => {
+      const d = gap(p, peak);
+      if (d > 1250 || d < 330) return false;
+      const a = atan2(p.y - peak.y, p.x - peak.x) + d * 0.00085 + (ridge(p.x, p.y) - 0.5) * 0.24;
+      const fold = Math.abs(sin(a * 4.5));
+      return fold * d < 46 && ridge(p.y, p.x) > 0.34;
+    });
+    paint(SOLID, (p) => { const d = gap(p, peak) + (ridge(p.x, p.y) - 0.5) * 120; return d > 262 && d < 330; });
+    disc(peak, 232);
+    disc(peak, 176, HOLE);
+    // Two ways up to the crater.
+    for (const a of [0.5, 0.5 + Math.PI]) strip({ x: peak.x + cos(a) * 200, y: peak.y + sin(a) * 200 }, { x: peak.x + cos(a) * 420, y: peak.y + sin(a) * 420 }, 50);
+    for (let k = 0; k < 240; k++) {
+      const p = { x: rand() * plan.w, y: rand() * plan.h };
+      if (gap(p, peak) > 1300 && away(p, 150)) { const r = 34 + rand() * 60; for (let i = 0; i < 4; i++) disc({ x: p.x + (rand() - 0.5) * r * 2, y: p.y + (rand() - 0.5) * r }, r * (0.45 + rand() * 0.4), SOLID); }
+    }
+  } else if (style === 'caves') {
+    // Every square looks at its neighbours a few times: what is left are caves.
+    const step = 3;
+    const [cw, ch] = [Math.ceil(W / step), Math.ceil(H / step)];
+    const wide = noise(seed + 1, 640);
+    let rock = Uint8Array.from({ length: cw * ch }, (_, i) => { const p = { x: (i % cw) * step * CELL, y: Math.floor(i / cw) * step * CELL }; return rand() < 0.42 + wide(p.x, p.y) * 0.2 ? 1 : 0; });
+    for (let round = 0; round < 6; round++) {
+      rock = rock.map((_, i) => {
+        const [x, y] = [i % cw, Math.floor(i / cw)];
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) n += x + dx < 0 || y + dy < 0 || x + dx >= cw || y + dy >= ch ? 1 : rock[(y + dy) * cw + x + dx];
+        return n >= 5 ? 1 : 0;
+      });
+    }
+    const lump = noise(seed + 2, 70);
+    paint(SOLID, (p) => {
+      const q = { x: p.x + (lump(p.x, p.y) - 0.5) * 80, y: p.y + (lump(p.y + 300, p.x) - 0.5) * 80 };
+      const i = Math.min(ch - 1, Math.max(0, Math.floor(q.y / CELL / step))) * cw + Math.min(cw - 1, Math.max(0, Math.floor(q.x / CELL / step)));
+      return edge(p) < 50 || rock[i] === 1;
+    });
+  }
+
+  // ---- rivers, lakes and the places people go to ----
+
+  if (style === 'rings' || style === 'city') {
+    for (const r of plan.rivers) for (let i = 1; i < r.points.length; i++) strip(r.points[i - 1], r.points[i], r.width + 8, HOLE);
+    for (const [x, y, r] of plan.lakes) if (away({ x, y }, r + 40)) disc({ x, y }, r, HOLE);
+  }
+  if (style === 'caves') {
+    const pool = noise(seed + 4, 260);
+    const depth = distances(Uint8Array.from(grid, (v) => +(v !== OPEN)), W, H);
+    paint(HOLE, (p, i) => grid[i] === OPEN && depth[i] * CELL > 74 && pool(p.x, p.y) > 0.66);
+  }
+  const ragged = noise(seed + 6, 60);
+  for (const s of places) {
+    for (let y = Math.max(0, Math.floor((s.y - s.r * 1.2) / CELL)); y < Math.min(H, (s.y + s.r * 1.2) / CELL); y++) {
+      for (let x = Math.max(0, Math.floor((s.x - s.r * 1.2) / CELL)); x < Math.min(W, (s.x + s.r * 1.2) / CELL); x++) {
+        const p = mid(y * W + x);
+        if (gap(p, s) < s.r + (ragged(p.x, p.y) - 0.35) * 40) grid[y * W + x] = OPEN;
+      }
+    }
+  }
+
+  // ---- bridges and ways ----
+
+  const bridges: Bridge[] = [];
+  const decks: [Point, Point][] = [];
+  const deckAt = new Uint8Array(W * H);
+  /** Lays planks across the hole between two points on firm ground. */
+  const span = (a: Point, b: Point) => {
+    const far = gap(a, b);
+    const at = (t: number) => ({ x: a.x + ((b.x - a.x) * t) / far, y: a.y + ((b.y - a.y) * t) / far });
+    let from = -1;
+    for (let t = 0; t <= far; t += 4) {
+      const hole = grid[index(at(t))] === HOLE;
+      if (hole && from < 0) from = t;
+      if ((hole && t + 4 <= far) || from < 0) continue;
+      const [p, q] = [at(Math.max(0, from - 20)), at(Math.min(far, t + 20))];
+      const len = Math.round(gap(p, q));
+      bridges.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, angle: atan2(q.y - p.y, q.x - p.x), len });
+      decks.push([p, q]);
+      for (let k = 0; k <= len; k += 6) {
+        const c = index({ x: p.x + ((q.x - p.x) * k) / len, y: p.y + ((q.y - p.y) * k) / len });
+        deckAt[c] = 1;
+      }
+      from = -1;
+    }
+  };
+  for (const [a, b] of spans) span(a, b);
+
+  // Ways are led along open ground on a grid twice as coarse. Breaking through costs a lot, so it happens rarely.
+  const S = 2;
+  const [rw, rh] = [Math.ceil(W / S), Math.ceil(H / S)];
+  const used = new Uint8Array(rw * rh);
+  const wander = noise(seed + 8, 150);
+  const roadAt = new Uint8Array(W * H);
+  const cost = (c: number) => {
+    const [x, y] = [c % rw, Math.floor(c / rw)];
+    let [solid, hole, deck] = [0, 0, 0];
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const n = Math.min(H - 1, y * S + j) * W + Math.min(W - 1, x * S + i);
+      if (deckAt[n]) deck++;
+      else if (grid[n] === SOLID) solid++;
+      else if (grid[n] === HOLE) hole++;
+    }
+    const border = x < 3 || y < 3 || x > rw - 4 || y > rh - 4 ? 30 : 0;
+    if (deck) return 0.7;
+    return (used[c] ? 0.45 : 0.8 + wander(x * 32, y * 32) * 0.9) + (solid ? 5 + solid * 3 : 0) + (hole ? 5 + hole * 3 : 0) + border;
+  };
+  let costs = new Float32Array(rw * rh);
+  const price = () => { for (let i = 0; i < costs.length; i++) costs[i] = cost(i); };
+  const cellOf = (p: Point) => Math.min(rh - 1, Math.floor(p.y / CELL / S)) * rw + Math.min(rw - 1, Math.floor(p.x / CELL / S));
+  const centre = (c: number): Point => ({ x: ((c % rw) + 0.5) * CELL * S, y: (Math.floor(c / rw) + 0.5) * CELL * S });
+  const roads: Point[][] = [];
+  /** The cheapest way from a point to another, or to the nearest way there already is. */
+  const lead = (from: Point, to: Point | null) => {
+    const start = cellOf(from);
+    const goal = to ? cellOf(to) : -1;
+    const best = new Float32Array(rw * rh).fill(1e9);
+    const back = new Int32Array(rw * rh).fill(-1);
+    const heap = new Heap();
+    best[start] = 0;
+    heap.push(start, 0);
+    let end = -1;
+    for (let c = heap.pop(); c >= 0; c = heap.pop()) {
+      if (c === goal || (goal < 0 && used[c])) { end = c; break; }
+      const [x, y] = [c % rw, Math.floor(c / rw)];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dy) || x + dx < 1 || y + dy < 1 || x + dx >= rw - 1 || y + dy >= rh - 1) continue;
+        const n = (y + dy) * rw + x + dx;
+        const total = best[c] + costs[n] * (dx && dy ? 1.42 : 1);
+        if (total >= best[n]) continue;
+        best[n] = total;
+        back[n] = c;
+        heap.push(n, total);
+      }
+    }
+    if (end < 0) return;
+    const cells: number[] = [];
+    for (let c = end; c !== start; c = back[c]) cells.push(c);
+    cells.push(start);
+    cells.reverse();
+    const line = [from, ...cells.slice(1, -1).map(centre), to ?? centre(end)];
+    // Holes on the way get a bridge or, on lava, a causeway. Walls get a doorway.
+    let dry = 0;
+    for (let i = 1; i < line.length; i++) {
+      const wet = grid[index(line[i])] === HOLE && !decks.some(([a, b]) => segmentGap(line[i], a, b) < 26);
+      if (wet && i < line.length - 1) continue;
+      if (i - dry > 1) {
+        if (style === 'plates') for (let k = dry + 1; k <= i; k++) strip(line[k - 1], line[k], 46);
+        else span(line[dry], line[i]);
+      }
+      dry = i;
+    }
+    for (let i = 1; i < line.length; i++) {
+      const n = Math.ceil(gap(line[i - 1], line[i]) / 10);
+      for (let k = 0; k <= n; k++) {
+        const p = { x: line[i - 1].x + ((line[i].x - line[i - 1].x) * k) / n, y: line[i - 1].y + ((line[i].y - line[i - 1].y) * k) / n };
+        for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+          if (hypot(dx, dy) > 2.9) continue;
+          const c = index({ x: p.x + dx * CELL, y: p.y + dy * CELL });
+          if (grid[c] === SOLID) grid[c] = OPEN;
+        }
+        roadAt[index(p)] = 1;
+      }
+    }
+    // Along the edge of a hole a way needs firm ground too, except where planks lie.
+    for (const p of line) if (!decks.some(([a, b]) => segmentGap(p, a, b) < 40)) {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const c = index({ x: p.x + dx * CELL, y: p.y + dy * CELL }); if (hypot(dx, dy) < 2.3 && grid[c] === HOLE) grid[c] = OPEN; }
+    }
+    for (const c of cells) used[c] = 1;
+    roads.push(line.filter((_, i) => i % 3 === 0 || i === line.length - 1));
+    price();
+  };
+  price();
+  for (const road of plan.roads) for (let i = 1; i < road.length; i++) lead(road[i - 1], road[i]);
+  for (const s of places) if (!used[cellOf(s)]) lead(s, null);
+
+  // Pockets nobody can get to are joined when they are worth it, and filled up when they are not.
+  const firm = (n: number) => n >= 0 && n < grid.length && (grid[n] === OPEN || deckAt[n] === 1);
+  /** Room enough to walk through, not just a crack. */
+  const roomy = (n: number) => firm(n) && (deckAt[n] === 1 || (firm(n - 1) && firm(n + 1) && firm(n - W) && firm(n + W)));
+  const spread = (from: number, seen: Uint8Array) => {
+    const list = [from];
+    seen[from] = 1;
+    for (let i = 0; i < list.length; i++) {
+      const [x, y] = [list[i] % W, Math.floor(list[i] / W)];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const n = list[i] + dy * W + dx;
+        if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H || seen[n] || !(deckAt[list[i]] ? firm(n) : roomy(n))) continue;
+        seen[n] = 1;
+        list.push(n);
+      }
+    }
+    return list;
+  };
+  let seen = new Uint8Array(W * H);
+  spread(index(places[0]), seen);
+  const tried = new Uint8Array(W * H);
+  for (let i = 0; i < grid.length; i++) {
+    if (seen[i] || tried[i] || !roomy(i)) continue;
+    const pocket = spread(i, tried);
+    if (pocket.length > 60) {
+      lead(mid(pocket[pocket.length >> 1]), null);
+      seen = new Uint8Array(W * H);
+      spread(index(places[0]), seen);
+    } else for (const c of pocket) for (const n of [c, c - 1, c + 1, c - W, c + W]) if (grid[n] === OPEN) grid[n] = style === 'plates' || style === 'islands' ? HOLE : SOLID;
+  }
+
+  // ---- distances ----
+
+  const signed = (what: number): Float32Array => {
+    const inside = distances(Uint8Array.from(grid, (v) => +(v !== what)), W, H);
+    const outside = distances(Uint8Array.from(grid, (v) => +(v === what)), W, H);
+    return outside.map((v, i) => (Math.min(v, 90) - Math.min(inside[i], 90) + (v > 0 ? -0.5 : 0.5)) * CELL);
+  };
+  const read = (field: Float32Array) => (x: number, y: number) => {
+    const fx = Math.max(0, Math.min(W - 1.001, x / CELL - 0.5));
+    const fy = Math.max(0, Math.min(H - 1.001, y / CELL - 0.5));
+    const [i, j] = [fx | 0, fy | 0];
+    const [tx, ty] = [fx - i, fy - j];
+    const a = j * W + i;
+    const b = j + 1 < H ? a + W : a;
+    return (field[a] * (1 - tx) + field[a + 1] * tx) * (1 - ty) + (field[b] * (1 - tx) + field[b + 1] * tx) * ty;
+  };
+  const solidField = signed(SOLID);
+  const holeField = signed(HOLE);
+  const deckNear = distances(deckAt, W, H);
+  const solid = read(solidField);
+  const plainHole = read(holeField);
+  /** Planks make their own firm ground. */
+  const onDeck = (x: number, y: number) => {
+    if (deckNear[index({ x, y })] * CELL > 200) return -999;
+    let near = 999;
+    for (const [a, b] of decks) { if (Math.abs(a.x - x) > 700 || Math.abs(a.y - y) > 700) continue; near = Math.min(near, segmentGap({ x, y }, a, b)); }
+    return DECK + 3 - near;
+  };
+  const roadNear = distances(roadAt, W, H);
+  for (let i = 0; i < roadNear.length; i++) roadNear[i] = roadNear[i] * CELL;
+  const roadGap = read(roadNear);
+
+  const fill: Shape['fill'] = [];
+  const pack = (field: Float32Array, hole: boolean) => {
+    const order: number[] = [];
+    const depth = new Float32Array(W * H);
+    for (let i = 0; i < field.length; i++) {
+      if (field[i] >= 0) continue;
+      const p = mid(i);
+      depth[i] = hole ? Math.min(-field[i], -onDeck(p.x, p.y) + 2) : -field[i];
+      if (depth[i] > 5) order.push(i);
+    }
+    order.sort((a, b) => depth[b] - depth[a]);
+    const covered = new Uint8Array(W * H);
+    for (const i of order) {
+      if (covered[i]) continue;
+      const p = mid(i);
+      const r = Math.min(150, depth[i] + 3);
+      fill.push({ ...p, r, hole });
+      const n = Math.ceil(r / CELL);
+      const [cx, cy] = [i % W, Math.floor(i / W)];
+      for (let y = Math.max(0, cy - n); y <= Math.min(H - 1, cy + n); y++) for (let x = Math.max(0, cx - n); x <= Math.min(W - 1, cx + n); x++) if (hypot(x - cx, y - cy) * CELL < r - 4) covered[y * W + x] = 1;
+    }
+  };
+  pack(solidField, false);
+  pack(holeField, true);
+
+  // Pieces of wall stand all along the edge of whatever is solid.
+  const rim: Point[] = [];
+  const taken = new Map<number, Point[]>();
+  for (let i = 0; i < grid.length; i++) {
+    if (grid[i] !== SOLID) continue;
+    const x = i % W;
+    const edgeCell = (x > 0 && grid[i - 1] !== SOLID) || (x < W - 1 && grid[i + 1] !== SOLID) || (i >= W && grid[i - W] !== SOLID) || (i + W < grid.length && grid[i + W] !== SOLID);
+    if (!edgeCell) continue;
+    const p = mid(i);
+    const key = Math.floor(p.y / 32) * 4096 + Math.floor(p.x / 32);
+    let close = false;
+    for (const d of [-4097, -4096, -4095, -1, 0, 1, 4095, 4096, 4097]) if (taken.get(key + d)?.some((q) => gap(p, q) < 15.5)) close = true;
+    if (close) continue;
+    rim.push(p);
+    const list = taken.get(key);
+    if (list) list.push(p); else taken.set(key, [p]);
+  }
+  return {
+    roads, bridges, fill, rim, solid, roadGap: (p) => roadGap(p.x, p.y),
+    flows: flows.filter((f) => solid(f.x, f.y) > 30 && plainHole(f.x, f.y) > 40 && places.every((s) => gap(s, f) > s.r + 20)),
+    hole: (x, y) => Math.max(plainHole(x, y), onDeck(x, y)),
+  };
+}
+
+function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
+  if (a === c || a === d || b === c || b === d) return false;
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+}
+
+/** Hands back the cheapest entry first. */
+class Heap {
+  private ids: number[] = [];
+  private keys: number[] = [];
+  push(id: number, key: number) {
+    const { ids, keys } = this;
+    let i = ids.length;
+    ids.push(id);
+    keys.push(key);
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (keys[up] <= key) break;
+      ids[i] = ids[up]; keys[i] = keys[up];
+      i = up;
+    }
+    ids[i] = id; keys[i] = key;
+  }
+
+  pop(): number {
+    const { ids, keys } = this;
+    if (!ids.length) return -1;
+    const top = ids[0];
+    const id = ids.pop()!;
+    const key = keys.pop()!;
+    const n = ids.length;
+    if (!n) return top;
+    let i = 0;
+    for (;;) {
+      let k = i * 2 + 1;
+      if (k >= n) break;
+      if (k + 1 < n && keys[k + 1] < keys[k]) k++;
+      if (keys[k] >= key) break;
+      ids[i] = ids[k]; keys[i] = keys[k];
+      i = k;
+    }
+    ids[i] = id; keys[i] = key;
+    return top;
+  }
+}

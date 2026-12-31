@@ -1,0 +1,273 @@
+import Phaser from 'phaser';
+import { Sound } from './audio/sound';
+import { Input } from './input/input';
+import { KEYS } from './input/keys';
+import { isTouch } from './input/touch';
+import { cleanCode, Room } from './net/room';
+import { GameScene } from './render/scene';
+import { OpenWorld } from './sim/openworld';
+import { carryOut, type Give } from './sim/orders';
+import { World } from './sim/world';
+import { loadGame, storeGame, wipeGame } from './save';
+import { Book } from './ui/book';
+import { idleCommand, type Command } from './sim/types';
+import { Hud } from './ui/hud';
+import { Menu } from './ui/menu';
+import { Minimap } from './ui/minimap';
+import { settings } from './ui/settings';
+import { NET, TOUCH } from './ui/strings';
+import { Touch } from './ui/touch';
+import './ui/style.css';
+
+const arena = new URLSearchParams(location.search).get('mode') === 'arena';
+const open = arena ? null : new OpenWorld(Date.now(), loadGame());
+const world = open ?? new World(Date.now());
+const sound = new Sound();
+sound.volume = settings.volume;
+const scene = new GameScene();
+const surface = document.getElementById('game')!;
+const hudRoot = document.getElementById('hud')!;
+const fingers = isTouch();
+document.body.classList.toggle('fingers', fingers);
+
+/** On two devices an order goes through the shared line of steps. On one it is simply done. */
+const give: Give = (id, name, args, then) => {
+  if (room?.step) { room.step.give(id, name, args, then); return; }
+  const result = carryOut(world, id, name, args);
+  then?.(result as never);
+};
+
+const room = open && new Room(open, {
+  changed: () => {
+    menu.refresh('online');
+    hud.refresh();
+    // The friend's world cannot be kept, so a guest who is turned away goes back to their own journey.
+    if (room!.state === 'off' && room!.me === 1 && !saving) setTimeout(leaveRoom, 2500);
+  },
+  started: () => {
+    // The guest plays in the host's world. Their own journey stays as it was.
+    if (room!.me === 1) saving = false;
+    input.settle(room!.me, fingers ? 'touch' : 'kbm');
+    scene.focus = book.only = hud.only = room!.me;
+    if (minimap) minimap.only = room!.me;
+    book.hide();
+    minimap?.hide();
+    menu.hide();
+    hud.say(NET.came, NET.cameAbout);
+    keep();
+  },
+  parted: () => {
+    if (room!.me === 1) { menu.show('online'); return; }
+    input.settle(null, fingers ? 'touch' : 'kbm');
+    scene.focus = book.only = hud.only = null;
+    if (minimap) minimap.only = null;
+    book.hide();
+    open.leave(1);
+    hud.say(NET.gone, NET.goneAbout);
+    keep();
+  },
+});
+const minimap = open && new Minimap(hudRoot, open, give, () => { input.clear(); keep(); });
+let saveIn = 0;
+let saving = true;
+
+const hud = new Hud(hudRoot, {
+  newCycle,
+  onward: () => give(me(), 'onward', []),
+  controls: () => menu.show('controls'),
+  help: () => menu.show('help'),
+  online: () => menu.show('online'),
+  start: () => { wide(); input.touch(); input.confirm(); },
+});
+
+/** Who gives the orders on this device when it does not matter who. */
+const me = (): 0 | 1 => room?.step ? room.me : 0;
+
+/** Phones have little room to spare, so the bars of the browser go away. */
+function wide() {
+  if (!fingers || document.fullscreenElement) return;
+  void document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape')).catch(() => { /* Not every phone allows it. */ });
+  void navigator.wakeLock?.request('screen').catch(() => { /* The screen may go dark then. */ });
+}
+
+function newCycle() {
+  give(me(), 'newCycle', [], () => keep());
+  resume();
+}
+
+const input: Input = new Input(surface, KEYS, {
+  aimAt: (slot, x, y) => scene.aimAt(slot, x, y),
+  onJoin: (slot) => world.join(slot),
+  onLeave: (slot) => leave(slot),
+  onPause: () => {
+    if (book.open) book.hide();
+    else if (minimap?.big) minimap.hide();
+    else if (!menu.open) menu.show();
+    else if (!menu.back()) resume();
+  },
+  onMap: () => { if (!menu.open) minimap?.show(); },
+  onMenu: (slot) => { if (!menu.open && world.phase !== 'won' && world.phase !== 'lost') book.show(slot); },
+  inPlay: () => world.phase === 'fight' || world.phase === 'rest' || world.phase === 'explore',
+});
+
+const menu = new Menu(hudRoot, world, input, KEYS, {
+  resume: () => resume(),
+  restart: () => { give(me(), 'reset', []); resume(); },
+  room,
+  joinRoom: (code) => { wide(); keep(); void room!.join(code); },
+  openRoom: () => { wide(); void room!.open(); },
+  leaveRoom,
+  give: (name, args) => give(me(), name, args),
+  leave: (slot) => { leave(slot); resume(); },
+  switchMode: () => {
+    keep();
+    // Keeps everything else in the address, so a test page stays a test page.
+    const query = new URLSearchParams(location.search);
+    if (arena) query.delete('mode'); else query.set('mode', 'arena');
+    location.search = query.toString();
+  },
+  newCycle,
+  newGame: () => {
+    saving = false;
+    wipeGame();
+    location.reload();
+  },
+  volume: () => { sound.volume = settings.volume; },
+  keysChanged: () => hud.refresh(),
+  visit: (land, site) => give(me(), 'visit', [land, site], (ok) => { if (ok) resume(); }),
+});
+
+const book = new Book(hudRoot, world, input.slots, give, () => { input.clear(); keep(); });
+const touch = new Touch(hudRoot, [
+  [TOUCH.menu, () => menu.show()],
+  [TOUCH.bag, () => { const at = input.slots.indexOf('touch'); if (at >= 0) book.show(at as 0 | 1); }],
+  [TOUCH.map, () => minimap?.show()],
+]);
+
+function leaveRoom() {
+  const guest = room!.me === 1 && (room!.step || !saving);
+  const partner = room!.playing && room!.me === 0;
+  room!.close();
+  if (guest) {
+    // Back to their own journey.
+    const u = new URL(location.href);
+    u.searchParams.delete('room');
+    setTimeout(() => location.replace(u.href), 350);
+    return;
+  }
+  if (partner) { input.settle(null, fingers ? 'touch' : 'kbm'); scene.focus = book.only = hud.only = null; if (minimap) minimap.only = null; open!.leave(1); }
+  menu.refresh('online');
+}
+
+function leave(slot: 0 | 1) {
+  // A gamepad that is unplugged does not end a game with someone far away.
+  if (room?.step) { input.slots[slot] = fingers ? 'touch' : 'kbm'; return; }
+  world.leave(slot);
+  input.release(slot);
+}
+
+function resume() {
+  menu.hide();
+  input.clear();
+  keep();
+}
+
+/** Things nobody wants to do twice. */
+const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch']);
+
+function keep() {
+  if (open && saving) storeGame(open.save());
+}
+
+addEventListener('keydown', () => sound.unlock());
+addEventListener('mousedown', () => sound.unlock());
+addEventListener('touchend', () => sound.unlock());
+addEventListener('blur', () => { if (!room?.step && !book.open && !menu.open && !minimap?.big && (world.phase === 'fight' || world.phase === 'explore')) menu.show(); });
+addEventListener('pagehide', keep);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+
+/** One frame while the other player is at another device. Nothing pauses: looking into the bag leaves this hero standing still. */
+function online(delta: number, line: NonNullable<Room['step']>) {
+  let cmds: [Command, Command] = [idleCommand(), idleCommand()];
+  if (book.open || minimap?.big) {
+    const navs = input.navigate(delta);
+    if (book.open) book.step(navs);
+    else minimap!.step(navs);
+  } else {
+    cmds = input.poll(delta);
+    if (menu.open) cmds = [idleCommand(), idleCommand()];
+  }
+  saveIn -= delta;
+  if (saveIn <= 0) { saveIn = 10; keep(); }
+  return {
+    cmds, paused: false, consumed: () => {},
+    run: () => {
+      line.frame(delta, () => cmds[room!.me], () => input.consumed(cmds));
+      room!.watch();
+      hud.waits = line.waited > 0.7;
+      return line.blend;
+    },
+  };
+}
+
+/** Phones draw more points than they say. Two for each is enough to look sharp. */
+const fine = () => Math.max(1, Math.min(2, devicePixelRatio || 1));
+let shape = '';
+/** Phones report a new size late, or not at all, after they were turned. So it is compared on every frame. */
+function fit() {
+  const now = `${innerWidth}x${innerHeight}x${fine()}`;
+  if (now === shape) return;
+  shape = now;
+  game.scale.setZoom(1 / fine());
+  game.scale.resize(Math.round(innerWidth * fine()), Math.round(innerHeight * fine()));
+}
+const game = new Phaser.Game({
+  type: Phaser.WEBGL,
+  parent: surface,
+  backgroundColor: '#1b1626',
+  pixelArt: true,
+  scale: fingers
+    ? { mode: Phaser.Scale.NONE, width: Math.round(innerWidth * fine()), height: Math.round(innerHeight * fine()), zoom: 1 / fine() }
+    : { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
+  audio: { noAudio: true },
+  input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+  banner: false,
+});
+game.scene.add('game', scene, true, {
+  world,
+  hooks: {
+    frame: (delta: number) => {
+      if (room?.step) return online(delta, room.step);
+      if (book.open || minimap?.big) {
+        const navs = input.navigate(delta);
+        if (book.open) book.step(navs);
+        else minimap!.step(navs);
+        return { cmds: [idleCommand(), idleCommand()], paused: true, consumed: () => {} };
+      }
+      const cmds = input.poll(delta);
+      saveIn -= delta;
+      if (saveIn <= 0) { saveIn = 10; keep(); }
+      return { cmds, paused: menu.open || book.open || !!minimap?.big, consumed: () => input.consumed(cmds) };
+    },
+    event: (e: World['events'][number]) => {
+      sound.play(e);
+      hud.event(e, world);
+      if (e.type === 'atlas') minimap?.show();
+      if (WORTH_KEEPING.has(e.type)) keep();
+    },
+    afterFrame: () => {
+      if (fingers) fit();
+      hud.update(world, input.slots);
+      const at = input.slots.indexOf('touch');
+      touch.update(world, at < 0 ? null : (at as 0 | 1), menu.open || book.open || !!minimap?.big);
+      minimap?.draw();
+    },
+  },
+});
+
+// A link from a friend leads straight into their room.
+const invited = cleanCode(new URLSearchParams(location.search).get('room') ?? '');
+if (room && invited) { menu.show('online'); void room.join(invited); }
+
+// Lets browser checks look inside the running game. Removed from release builds.
+if (import.meta.env.DEV) Object.assign(window, { __game: { world, input, open, game, scene, minimap, book, menu, hud, KEYS, room, give, touch } });

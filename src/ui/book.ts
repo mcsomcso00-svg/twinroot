@@ -1,0 +1,661 @@
+// The screen for gear, skills and abilities. Each player has their own half and can use it at the same time.
+import { GROWTH, LOOT, PERKS, RARITY_COLOURS, SETS, SLOTS, STATS, UPGRADE, grown, salvageValue, upgradeCost } from '../data/gear';
+import { ACTIVES, BRANCHES, NODE_OF, SKILL, SKILLS, type SkillNode } from '../data/skills';
+import { INFUSIONS, ULT, ULTS, type Infusion } from '../data/ults';
+import { WEAPONS } from '../data/weapons';
+import type { Device, Nav } from '../input/input';
+import { fromFinger } from '../input/touch';
+import { glyphUrl } from '../render/glyphs';
+import { hero, itemIcon, lookKey, weapon } from '../render/people';
+import { skillIcon } from '../render/icons';
+import { canLearn, GEAR_SLOTS, itemAbout, itemName, itemStats, perksOf, rarityName, slotOf, weaponPower } from '../sim/gear';
+import type { Item, Perk, Player, SetId, Stat, WeaponKind } from '../sim/types';
+import { beats, spareItems, type Give, type OrderArgs, type OrderName, type OrderResult } from '../sim/orders';
+import { infusions } from '../sim/ults';
+import type { World } from '../sim/world';
+import { el, picture } from './dom';
+import { BOOK, menuKeys, TEXT } from './strings';
+
+/** Cells across: the eight things worn on top, the bag below. */
+const COLS = GEAR_SLOTS.length;
+const ROWS = 7;
+/** What can be scrolled on low screens. */
+const SCROLLS = ['.page', '.stash', '.split', '.ultlist'];
+const TABS = ['gear', 'skills', 'ults', 'self'] as const;
+const KINDS = Object.keys(ULTS) as WeaponKind[];
+type Tab = (typeof TABS)[number];
+interface Half { tab: Tab; at: number; skill: string; /** Two for every kind of weapon. */ ult: number; done: boolean; sure: string; say: string }
+
+export class Book {
+  open = false;
+  /** The player of this device, when the other one has their own. */
+  only: 0 | 1 | null = null;
+  private root = el('div', 'book');
+  private halves: Half[] = [0, 1].map(() => ({ tab: 'gear', at: COLS, skill: 'b1', ult: 0, done: false, sure: '', say: '' }));
+  private panes: HTMLElement[] = [];
+  private targets = new WeakMap<Element, { pick(h: Half): void; act?: () => void }>();
+  private portraits = new Map<string, string>();
+
+  constructor(parent: HTMLElement, private world: World, private slots: [Device | null, Device | null], private give: Give, private closed: () => void) {
+    this.root.hidden = true;
+    for (const id of [0, 1]) {
+      const pane = el('section', `half p${id + 1}`);
+      this.panes.push(pane);
+      this.listen(id as 0 | 1, pane);
+      this.root.append(pane);
+    }
+    parent.append(this.root);
+  }
+
+  show(first: 0 | 1) {
+    this.open = true;
+    this.root.hidden = false;
+    this.halves.forEach((h, i) => {
+      h.done = !this.shown(i as 0 | 1);
+      h.sure = h.say = '';
+      if (this.world.points(this.world.players[i]) > 0 && i === first) h.tab = 'skills';
+    });
+    this.draw();
+  }
+
+  private shown(id: 0 | 1) { return this.world.players[id].active && (this.only === null || this.only === id); }
+
+  /** Gives an order and shows what came of it, now or once the other device has it too. */
+  private order<K extends OrderName>(id: 0 | 1, name: K, args: OrderArgs<K>, say?: (r: OrderResult<K>) => string) {
+    let later = false;
+    this.give(id, name, args, (r) => {
+      if (say) this.halves[id].say = say(r);
+      if (later && this.open) this.draw();
+    });
+    later = true;
+  }
+
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.root.hidden = true;
+    this.closed();
+  }
+
+  /** Runs one frame of key presses for both halves. */
+  step(navs: [Nav, Nav]) {
+    let changed = false;
+    navs.forEach((n, i) => {
+      const id = i as 0 | 1;
+      const h = this.halves[id];
+      if (!this.shown(id)) {
+        if (!h.done) { h.done = true; changed = true; }
+        return;
+      }
+      if (!(n.dx || n.dy || n.ok || n.tab || n.salvage || n.upgrade || n.close || n.skill)) return;
+      changed = true;
+      if (h.done) {
+        // Any key brings a finished half back.
+        h.done = false;
+        return;
+      }
+      if (n.dx || n.dy) this.move(h, n.dx, n.dy);
+      if (n.tab) this.turn(h, TABS[(TABS.indexOf(h.tab) + 1) % TABS.length]);
+      if (n.ok) this.ok(id);
+      if (n.salvage) this.salvage(id);
+      if (n.upgrade) this.upgrade(id);
+      if (n.skill) this.special(id, (n.skill - 1) as 0 | 1 | 2);
+      if (n.close) h.done = true;
+    });
+    if (!changed) return;
+    if (this.halves.every((h) => h.done)) this.hide();
+    else this.draw();
+  }
+
+  private turn(h: Half, tab: Tab) {
+    if (tab === 'ults' && h.tab !== 'ults') {
+      const p = this.world.players[this.halves.indexOf(h)];
+      h.ult = KINDS.indexOf(p.weapon) * 2 + (p.hero.ults[p.weapon] ?? 0);
+    }
+    h.tab = tab;
+    h.sure = h.say = '';
+  }
+
+  private move(h: Half, dx: number, dy: number) {
+    h.sure = h.say = '';
+    if (h.tab === 'self') return;
+    if (h.tab === 'ults') {
+      const all = KINDS.length * 2;
+      h.ult = dy ? (h.ult + dy * 2 + all) % all : h.ult ^ 1;
+      return;
+    }
+    if (h.tab === 'gear') {
+      const rows = 1 + LOOT.bag / COLS;
+      const x = (h.at % COLS + dx + COLS) % COLS;
+      const y = (Math.floor(h.at / COLS) + dy + rows) % rows;
+      h.at = y * COLS + x;
+      return;
+    }
+    const from = SKILL[h.skill];
+    let best = Infinity;
+    for (const s of SKILLS) {
+      if (s.branch !== from.branch) continue;
+      const along = (s.col - from.col) * dx + (s.row - from.row) * dy;
+      if (along <= 0) continue;
+      const across = Math.abs((s.col - from.col) * dy) + Math.abs((s.row - from.row) * dx);
+      // Sideways only counts when it stays roughly level, so the edge leads to the next branch.
+      if (dx && across > 1) continue;
+      const cost = along + across * (dy ? 0.6 : 2);
+      if (cost < best) { best = cost; h.skill = s.id; }
+    }
+    if (best < Infinity || !dx) return;
+    const branch = (from.branch + dx + BRANCHES.length) % BRANCHES.length;
+    const next = SKILLS.filter((s) => s.branch === branch).sort((a, b) => Math.abs(a.row - from.row) - Math.abs(b.row - from.row) || (a.col - b.col) * dx);
+    h.skill = next[0].id;
+  }
+
+  private picked(id: 0 | 1): Item | null {
+    const { hero: owner } = this.world.players[id];
+    const { at } = this.halves[id];
+    return at < COLS ? owner.gear[GEAR_SLOTS[at]] : owner.bag[at - COLS] ?? null;
+  }
+
+  private ok(id: 0 | 1) {
+    const h = this.halves[id];
+    h.sure = h.say = '';
+    if (h.tab === 'skills') {
+      const { skill } = h;
+      this.order(id, 'learn', [skill], (ok) => (ok ? '' : this.whyNot(this.world.players[id], skill)));
+      return;
+    }
+    if (h.tab === 'ults') {
+      const [kind, n] = [KINDS[h.ult >> 1], (h.ult & 1) as 0 | 1];
+      this.order(id, 'ult', [kind, n], (ok) => (ok ? BOOK.ultPicked(ULTS[kind][n].name) : BOOK.ultLocked(ULT.second)));
+      return;
+    }
+    const item = this.picked(id);
+    if (h.tab !== 'gear' || !item) return;
+    if (h.at < 2) this.order(id, 'hand', [h.at as 0 | 1]);
+    else if (h.at >= COLS) this.order(id, 'equip', [item.id], () => BOOK.wearing(itemName(item)));
+  }
+
+  private salvage(id: 0 | 1) {
+    const h = this.halves[id];
+    const item = this.picked(id);
+    if (h.tab !== 'gear' || !item) return;
+    if (h.at < COLS) { h.say = BOOK.worn; return; }
+    // Anything better than plain asks twice.
+    const key = `salvage${item.id}`;
+    if (item.rarity > 0 && h.sure !== key) { h.sure = key; h.say = BOOK.sureSalvage; return; }
+    h.sure = '';
+    this.order(id, 'salvage', [item.id], () => BOOK.salvaged(salvageValue(item.rarity, item.level, item.plus)));
+  }
+
+  private upgrade(id: 0 | 1) {
+    const h = this.halves[id];
+    const p = this.world.players[id];
+    if (h.tab === 'self' || h.tab === 'ults') return;
+    if (h.tab === 'skills') {
+      if (!Object.keys(p.hero.skills).length) return;
+      if (h.sure !== 'respec') { h.sure = 'respec'; h.say = BOOK.sureRespec; return; }
+      h.sure = '';
+      this.order(id, 'respec', [], () => BOOK.respecDone);
+      return;
+    }
+    const item = this.picked(id);
+    if (!item) return;
+    if (item.plus >= UPGRADE.max) h.say = BOOK.maxed;
+    else this.order(id, 'upgrade', [item.id], (ok) => (ok ? BOOK.upgraded : BOOK.poor(upgradeCost(item.rarity, item.level, item.plus), p.hero.essence)));
+  }
+
+  /** The three skill keys: put a skill on a key, or tidy the bag. */
+  private special(id: 0 | 1, n: 0 | 1 | 2) {
+    const h = this.halves[id];
+    const p = this.world.players[id];
+    if (h.tab === 'skills') {
+      const { active, name } = SKILL[h.skill];
+      if (active) this.order(id, 'assign', [n, active], (ok) => (ok ? BOOK.putDone(name, menuKeys(this.slots[id]!).skills[n]) : BOOK.learnFirst));
+      return;
+    }
+    if (h.tab !== 'gear') return;
+    if (n === 0) this.order(id, 'best', [], (many) => BOOK.bestDone(many));
+    else if (n === 1) {
+      const list = spareItems(p);
+      if (h.sure !== 'clear' || !list.length) { h.sure = 'clear'; h.say = BOOK.sureClear(list.length); return; }
+      this.order(id, 'clear', [], ([many, essence]) => BOOK.cleared(many, essence));
+    } else this.order(id, 'tidy', [], () => BOOK.sorted);
+    h.sure = '';
+  }
+
+  private whyNot(p: Player, id: string): string {
+    const node = SKILL[id];
+    if ((p.hero.skills[id] ?? 0) >= node.ranks) return BOOK.full;
+    if (!canLearn(p.hero, id)) return BOOK.needs(node.needs.map((n) => SKILL[n].name).join(BOOK.or));
+    return BOOK.noPoints;
+  }
+
+  // ---- drawing ----
+
+  private draw() {
+    const both = this.shown(0) && this.shown(1);
+    this.root.classList.toggle('solo', !both);
+    this.world.players.forEach((p, i) => {
+      const pane = this.panes[i];
+      pane.hidden = !this.shown(p.id);
+      if (pane.hidden) return;
+      const h = this.halves[i];
+      pane.classList.toggle('done', h.done);
+      const body = h.tab === 'gear' ? this.gear(p, h) : h.tab === 'skills' ? this.skills(p, h) : h.tab === 'ults' ? this.ults(p, h) : this.self(p);
+      const page = el('div', `page ${h.tab}`);
+      page.append(...body);
+      // Whoever has scrolled down in a list wants to stay there.
+      const kept = pane.querySelector(`.page.${h.tab}`) ? SCROLLS.map((s) => pane.querySelector(s)?.scrollTop ?? 0) : [];
+      pane.replaceChildren(this.header(p, h), page, this.footer(p, h));
+      kept.forEach((top, n) => { const node = top && pane.querySelector(SCROLLS[n]); if (node) node.scrollTop = top; });
+      if (h.done) pane.append(el('div', 'wait', BOOK.waiting));
+    });
+  }
+
+  /** Marks something the mouse can point at or press. */
+  private mouse(node: HTMLElement, pick: (h: Half) => void, act?: () => void) {
+    this.targets.set(node, { pick, act });
+  }
+
+  /**
+   * Listens on the pane itself, because everything inside it is replaced on every change.
+   * Mouse input only works on the half that belongs to the mouse.
+   */
+  private listen(id: 0 | 1, pane: HTMLElement) {
+    const under = (e: MouseEvent) => {
+      if (this.slots[id] !== 'kbm' && this.slots[id] !== 'touch') return null;
+      let node = document.elementFromPoint(e.clientX, e.clientY);
+      while (node && node !== pane) {
+        const target = this.targets.get(node);
+        if (target) return target;
+        node = node.parentElement;
+      }
+      return null;
+    };
+    const point = (e: MouseEvent) => {
+      const h = this.halves[id];
+      const before = `${h.at}${h.skill}/${h.ult}`;
+      const target = under(e);
+      target?.pick(h);
+      if (`${h.at}${h.skill}/${h.ult}` !== before) { h.sure = h.say = ''; this.draw(); }
+      return target;
+    };
+    pane.addEventListener('mousemove', (e) => { if (!fromFinger()) point(e); });
+    pane.addEventListener('mousedown', (e) => {
+      const h = this.halves[id];
+      if (e.button !== 0) return;
+      if (h.done) h.done = false;
+      else {
+        const at = `${h.at}${h.skill}/${h.ult}`;
+        const target = point(e);
+        // Fingers cannot point without touching, so the first tap only chooses.
+        if (fromFinger() && `${h.at}${h.skill}/${h.ult}` !== at) return;
+        if (!target?.act) return;
+        target.act();
+      }
+      if (this.open) this.draw();
+    });
+  }
+
+  private header(p: Player, h: Half): HTMLElement {
+    const head = el('header');
+    const tabs = el('nav');
+    for (const tab of TABS) {
+      const t = el('span', h.tab === tab ? 'tab on' : 'tab', BOOK.tabs[tab]);
+      if (tab === 'skills' && this.world.points(p) > 0) t.append(el('em', '', String(this.world.points(p))));
+      this.mouse(t, () => {}, () => this.turn(h, tab));
+      tabs.append(t);
+    }
+    const level = el('div', 'level');
+    const bar = el('div', 'bar');
+    const fill = el('i');
+    fill.style.width = `${Math.min(1, this.world.xp / GROWTH.xp(this.world.level)) * 100}%`;
+    bar.append(fill);
+    level.append(el('span', '', BOOK.level(this.world.level)), bar);
+    head.append(el('strong', '', TEXT.player[p.id]), level, tabs);
+    return head;
+  }
+
+  // ---- gear ----
+
+  private gear(p: Player, h: Half): HTMLElement[] {
+    const { hero: owner } = p;
+    const slots = el('div', 'grid worn');
+    GEAR_SLOTS.forEach((slot, i) => {
+      const cell = this.cell(p, h, i, owner.gear[slot]);
+      cell.append(el('small', '', BOOK.slots[slot]));
+      if (i < 2 && p.hand === i) cell.classList.add('held');
+      slots.append(cell);
+    });
+    const bag = el('div', 'grid bag');
+    for (let i = 0; i < LOOT.bag; i++) {
+      const item = owner.bag[i] ?? null;
+      const cell = this.cell(p, h, COLS + i, item);
+      if (item && beats(p, item)) cell.classList.add('better');
+      bag.append(cell);
+    }
+    const line = el('div', 'line');
+    const rich = el('span', 'essence', BOOK.essence(owner.essence));
+    rich.prepend(picture(glyphUrl('essence'), ''));
+    line.append(el('span', '', BOOK.bag(owner.bag.length, LOOT.bag)), rich);
+    const low = el('div', 'low');
+    const doll = el('div', 'doll');
+    doll.append(picture(this.portrait(p), 'portrait'), this.totals(p));
+    low.append(doll, this.detail(p, h));
+    const stash = el('div', 'stash');
+    stash.append(slots, line, bag);
+    return [stash, low];
+  }
+
+  private cell(p: Player, h: Half, at: number, item: Item | null): HTMLElement {
+    const cell = el('div', 'cell');
+    if (h.at === at) cell.classList.add('at');
+    if (item) {
+      cell.style.setProperty('--rare', RARITY_COLOURS[item.rarity]);
+      cell.classList.add('has', `r${item.rarity}`);
+      cell.append(picture(itemIcon(item), item.kind ? `icon ${item.kind}` : 'icon'), el('b', '', String(item.level)));
+      if (item.set) { const dot = el('u'); dot.style.background = SETS[item.set].colour; cell.append(dot); }
+      if (item.plus) cell.append(el('em', '', `+${item.plus}`));
+    }
+    this.mouse(cell, (half) => { half.at = at; }, () => this.ok(p.id));
+    return cell;
+  }
+
+  private portrait(p: Player): string {
+    const key = `${p.id}${lookKey(p.hero.gear)}`;
+    let url = this.portraits.get(key);
+    if (!url) this.portraits.set(key, (url = hero(p.id, p.hero.gear, false, -1).canvas().toDataURL()));
+    return url;
+  }
+
+  /** How much more damage everything does, without the weapon's own numbers. */
+  private power(p: Player) {
+    return weaponPower(this.world.held(p)) * (1 + this.world.bonus.power + p.build.power / 100 + GROWTH.power * grown(this.world.level));
+  }
+
+  private totals(p: Player): HTMLElement {
+    const list = el('dl', 'totals');
+    const add = (name: string, value: string) => { const d = el('div'); d.append(el('dt', '', name), el('dd', '', value)); list.append(d); };
+    add(STATS.hp.name, String(Math.round(this.world.maxHp(p))));
+    add(STATS.mana.name, String(Math.round(this.world.maxMana(p))));
+    add(BOOK.damage, `×${this.power(p).toFixed(2)}`);
+    add(STATS.armor.name, `${p.build.armor}%`);
+    add(STATS.crit.name, `${p.build.crit + WEAPONS[p.weapon].crit}%`);
+    return list;
+  }
+
+  private detail(p: Player, h: Half): HTMLElement {
+    const box = el('div', 'detail');
+    const item = this.picked(p.id);
+    if (!item) {
+      box.append(el('p', 'about', h.at < COLS ? BOOK.emptySlot : BOOK.emptyBag));
+      return box;
+    }
+    const slot = slotOf(item);
+    const worn = h.at < COLS ? null : slot === 'weapon' ? this.world.held(p) : p.hero.gear[slot];
+    const title = el('h3', '', itemName(item));
+    title.style.color = RARITY_COLOURS[item.rarity];
+    title.append(el('small', '', BOOK.kind(rarityName(item), item.kind ? WEAPONS[item.kind].name : SLOTS[slot], item.level)));
+    box.append(title, el('p', 'about', item.kind ? WEAPONS[item.kind].about : itemAbout(item)));
+    const list = el('ul');
+    const line = (name: string, value: number, before: number | null, percent: boolean) => {
+      const row = el('li');
+      row.append(el('span', '', name), el('b', '', `${value > 0 ? '+' : ''}${value}${percent ? '%' : ''}`));
+      const change = before === null ? 0 : value - before;
+      // An empty place keeps the numbers in one column.
+      if (worn) row.append(el('i', change > 0 ? 'up' : 'down', change ? `${change > 0 ? '▲' : '▼'}${Math.abs(change)}` : ''));
+      list.append(row);
+    };
+    if (item.kind) {
+      const w = WEAPONS[item.kind];
+      const base = w.damage[w.damage.length - 1];
+      line(BOOK.weaponDamage, Math.round(base * weaponPower(item)), worn?.kind === item.kind ? Math.round(base * weaponPower(worn)) : null, false);
+      if (w.type === 'shoot' && w.magic) line(STATS.magic.name, w.magic + (itemStats(item).magic ?? 0), null, true);
+    }
+    const now = itemStats(item);
+    const then = worn ? itemStats(worn) : {};
+    for (const stat of Object.keys(STATS) as Stat[]) {
+      if (stat === 'magic' && item.kind && WEAPONS[item.kind].type === 'shoot' && (WEAPONS[item.kind] as { magic: number }).magic) continue;
+      if (now[stat] || (worn && then[stat])) line(STATS[stat].name, now[stat] ?? 0, h.at < COLS ? null : then[stat] ?? 0, STATS[stat].percent);
+    }
+    box.append(list);
+    for (const perk of perksOf(item)) box.append(this.perk(perk));
+    if (item.set) box.append(this.set(item.set, p.build.sets[item.set] ?? 0));
+    const foot = [worn && list.querySelector('i:not(:empty)') ? BOOK.compare(itemName(worn)) : '', item.plus < UPGRADE.max ? BOOK.bonusSoon(item.plus < UPGRADE.bonusEvery ? UPGRADE.bonusEvery : UPGRADE.max) : ''].filter(Boolean).join('　');
+    if (foot) box.append(el('p', 'about', foot));
+    return box;
+  }
+
+  private perk(perk: Perk): HTMLElement {
+    const line = el('p', 'perk');
+    line.append(el('b', '', PERKS[perk].name), document.createTextNode(PERKS[perk].about));
+    return line;
+  }
+
+  private set(id: SetId, n: number): HTMLElement {
+    const s = SETS[id];
+    const box = el('div', 'set');
+    box.style.setProperty('--set', s.colour);
+    box.append(el('b', '', BOOK.setLine(s.name, n)));
+    for (const [need, label, about] of [[2, BOOK.two, s.twoAbout], [4, BOOK.four, s.fourAbout]] as [number, string, string][]) box.append(el('p', n >= need ? 'on' : '', `${label}　${about}`));
+    return box;
+  }
+
+  // ---- skills ----
+
+  private skills(p: Player, h: Half): HTMLElement[] {
+    const node = SKILL[h.skill];
+    const tabs = el('div', 'branches');
+    BRANCHES.forEach((b, i) => {
+      const spent = SKILLS.filter((s) => s.branch === i).reduce((n, s) => n + (p.hero.skills[s.id] ?? 0), 0);
+      const t = el('div', i === node.branch ? 'on' : '');
+      t.style.setProperty('--branch', b.colour);
+      t.append(el('b', '', b.name), el('small', '', spent ? BOOK.spent(spent) : b.about));
+      this.mouse(t, () => {}, () => { h.skill = SKILLS.find((s) => s.branch === i)!.id; h.sure = h.say = ''; });
+      tabs.append(t);
+    });
+
+    const branch = BRANCHES[node.branch];
+    const area = el('div', 'nodes');
+    area.style.setProperty('--branch', branch.colour);
+    const nodes = SKILLS.filter((s) => s.branch === node.branch);
+    const spot = (s: { row: number; col: number }) => ({ x: 50 + s.col * 20.5, y: ((s.row + 0.5) / ROWS) * 100 });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    for (const s of nodes) for (const need of s.needs) {
+      const [a, c] = [spot(SKILL[need]), spot(s)];
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', `M${a.x} ${a.y} C${a.x} ${(a.y + c.y) / 2} ${c.x} ${(a.y + c.y) / 2} ${c.x} ${c.y}`);
+      if (p.hero.skills[need]) path.setAttribute('class', p.hero.skills[s.id] ? 'on' : 'near');
+      svg.append(path);
+    }
+    area.append(svg);
+    for (const s of nodes) {
+      const rank = p.hero.skills[s.id] ?? 0;
+      const box = el('div', 'node');
+      const { x, y } = spot(s);
+      box.style.left = `${x}%`;
+      box.style.top = `${y}%`;
+      if (rank) box.classList.add('has');
+      else if (canLearn(p.hero, s.id)) box.classList.add('near');
+      if (s.active) box.classList.add('active');
+      if (s.ranks > 99) box.classList.add('endless');
+      if (h.skill === s.id) box.classList.add('at');
+      const key = s.active ? p.hero.actives.indexOf(s.active) : -1;
+      box.append(picture(skillIcon(s.id)), el('b', '', s.ranks > 99 ? String(rank) : `${rank}/${s.ranks}`));
+      if (key >= 0) box.append(el('kbd', '', String(key + 1)));
+      this.mouse(box, (half) => { half.skill = s.id; }, () => this.ok(p.id));
+      area.append(box);
+    }
+
+    const line = el('div', 'line');
+    const points = el('span', this.world.points(p) > 0 ? 'points some' : 'points', BOOK.points(this.world.points(p)));
+    line.append(points, el('span', '', BOOK.perLevel));
+    const side = el('div', 'side');
+    side.append(this.bar(p, h), this.about(p, node));
+    const split = el('div', 'split');
+    split.append(area, side);
+    return [tabs, line, split];
+  }
+
+  /** What is on the three skill keys. */
+  private bar(p: Player, h: Half): HTMLElement {
+    const box = el('div', 'loadout');
+    const keys = this.slots[p.id] ? menuKeys(this.slots[p.id]!).skills : ['1', '2', '3'];
+    p.hero.actives.forEach((id, n) => {
+      const slot = el('div', id ? 'slot skill ready' : 'slot skill none');
+      if (id) slot.append(picture(skillIcon(NODE_OF[id].id), ''));
+      const cell = el('div', 'load');
+      cell.append(slot, el('kbd', '', keys[n]), el('small', '', id ? ACTIVES[id].name : BOOK.emptyKey));
+      this.mouse(cell, () => {}, () => {
+        // Pressing a key's place puts the chosen skill there, or shows what is on it.
+        if (SKILL[h.skill].active && p.hero.skills[h.skill] && p.hero.actives[n] !== SKILL[h.skill].active) this.special(p.id, n as 0 | 1 | 2);
+        else if (id) h.skill = NODE_OF[id].id;
+      });
+      box.append(cell);
+    });
+    return box;
+  }
+
+  private about(p: Player, s: SkillNode): HTMLElement {
+    const box = el('div', 'detail');
+    const rank = p.hero.skills[s.id] ?? 0;
+    const title = el('h3', '', s.name);
+    title.style.color = BRANCHES[s.branch].colour;
+    title.append(el('small', '', `${s.active ? BOOK.activeSkill : BOOK.passive}　${BOOK.rank(rank, s.ranks)}`));
+    box.append(title, el('p', '', s.about));
+    if (s.active) {
+      box.append(el('p', 'perk', BOOK.cost(ACTIVES[s.active].mana, ACTIVES[s.active].cool)), el('p', 'about', BOOK.rankUp));
+      if (this.slots[p.id]) box.append(el('p', 'about', BOOK.useWith(menuKeys(this.slots[p.id]!).skills)));
+    } else if (s.stats && s.ranks > 1) {
+      const sum = (n: number) => Object.entries(s.stats!).map(([k, v]) => `${KNACK[k] ?? STATS[k as Stat].name} ${v! * n > 0 ? '+' : ''}${v! * n}`).join('、');
+      if (rank) box.append(el('p', 'perk', `目前合計：${sum(rank)}`));
+      if (rank < s.ranks && s.ranks < 99) box.append(el('p', 'about', `學滿 ${s.ranks} 級：${sum(s.ranks)}`));
+    }
+    const after = SKILLS.filter((n) => n.needs.includes(s.id));
+    if (after.length) box.append(el('p', 'about', `往下通往：${after.map((n) => n.name).join('、')}`));
+    if (!rank && !canLearn(p.hero, s.id)) box.append(el('p', 'warn', BOOK.needs(s.needs.map((n) => SKILL[n].name).join(BOOK.or))));
+    return box;
+  }
+
+  // ---- ultimates ----
+
+  private ults(p: Player, h: Half): HTMLElement[] {
+    const list = el('div', 'ultlist');
+    KINDS.forEach((kind, row) => {
+      const held = p.hero.gear.main.kind === kind || p.hero.gear.off.kind === kind;
+      const line = el('div', held ? 'ultrow held' : 'ultrow');
+      const name = el('div', 'arm');
+      name.append(picture(this.arm(kind), kind), el('span', '', WEAPONS[kind].name));
+      if (held) name.append(el('small', '', BOOK.ultHand));
+      line.append(name);
+      ULTS[kind].forEach((u, n) => {
+        const at = row * 2 + n;
+        const shut = n === 1 && this.world.level < ULT.second;
+        const box = el('div', 'choice2');
+        if ((p.hero.ults[kind] ?? 0) === n) box.classList.add('on');
+        if (shut) box.classList.add('shut');
+        if (h.ult === at) box.classList.add('at');
+        box.append(picture(skillIcon(`u-${u.id}`), ''), el('span', '', u.name));
+        this.mouse(box, (half) => { half.ult = at; }, () => this.ok(p.id));
+        line.append(box);
+      });
+      list.append(line);
+    });
+
+    const [kind, n] = [KINDS[h.ult >> 1], h.ult & 1];
+    const u = ULTS[kind][n];
+    const box = el('div', 'detail');
+    const title = el('h3', '', u.name);
+    const on = (p.hero.ults[kind] ?? 0) === n;
+    title.append(el('small', '', `${WEAPONS[kind].name}　${on ? BOOK.ultNow : n && this.world.level < ULT.second ? BOOK.ultLocked(ULT.second) : ''}`));
+    const top = el('div', 'ulttop');
+    const words = el('div');
+    words.append(title, el('p', '', u.text));
+    top.append(picture(skillIcon(`u-${u.id}`), 'big'), words);
+    box.append(top, el('h4', '', BOOK.ultMix), el('p', 'about', BOOK.ultMixAbout));
+    const mine = p.weapon === kind ? infusions(p) : [];
+    for (const [id, i] of Object.entries(INFUSIONS) as [Infusion, (typeof INFUSIONS)[Infusion]][]) {
+      const line = el('p', mine.includes(id) ? 'mix on' : 'mix');
+      line.style.setProperty('--mix', `#${i.colour.toString(16).padStart(6, '0')}`);
+      if (i.name) line.append(el('b', '', i.name));
+      line.append(document.createTextNode(i.text));
+      box.append(line);
+    }
+    box.append(el('p', 'about', BOOK.ultDuo));
+    const split = el('div', 'split');
+    split.append(list, box);
+    return [el('p', 'about', BOOK.ultsAbout), split];
+  }
+
+  /** A plain picture of each kind of weapon. */
+  private arm(kind: WeaponKind): string {
+    let url = this.portraits.get(kind);
+    if (!url) this.portraits.set(kind, (url = weapon(kind, 1).canvas().toDataURL()));
+    return url;
+  }
+
+  // ---- abilities ----
+
+  private self(p: Player): HTMLElement[] {
+    const { build } = p;
+    const stats = el('div', 'stats');
+    const add = (name: string, value: string) => { const d = el('div'); d.append(el('span', '', name), el('b', '', value)); stats.append(d); };
+    const w = this.world;
+    add(STATS.hp.name, String(Math.round(w.maxHp(p))));
+    add(STATS.stamina.name, String(Math.round(w.maxStamina(p))));
+    add(STATS.mana.name, String(Math.round(w.maxMana(p))));
+    add(BOOK.damage, `×${this.power(p).toFixed(2)}`);
+    add('近戰傷害', `+${build.melee}%`);
+    add('弓箭傷害', `+${build.ranged}%`);
+    for (const stat of ['magic', 'armor', 'crit', 'critdmg', 'haste', 'speed', 'regen', 'cool', 'area', 'heal', 'luck', 'leech'] as Stat[]) {
+      const v = stat === 'crit' ? build.crit + WEAPONS[p.weapon].crit : build[stat];
+      add(STATS[stat].name, `${v > 0 ? '+' : ''}${v}${STATS[stat].percent ? '%' : ''}`);
+    }
+    const perks = el('div', 'perks');
+    if (build.perks.size) for (const perk of build.perks) perks.append(this.perk(perk));
+    else perks.append(el('p', 'about', BOOK.noEffects));
+    const sets = el('div', 'sets');
+    const mine = Object.entries(build.sets) as [SetId, number][];
+    if (mine.length) for (const [id, n] of mine) sets.append(this.set(id, n));
+    else sets.append(el('p', 'about', BOOK.noSets));
+    return [stats, el('p', 'about', BOOK.growth(w.level, GROWTH.soft)), el('h4', '', BOOK.effects), perks, el('h4', '', BOOK.sets), sets];
+  }
+
+  private footer(p: Player, h: Half): HTMLElement {
+    const foot = el('footer');
+    foot.append(el('p', 'say', h.say || '\u00a0'));
+    const device = this.slots[p.id];
+    if (!device) return foot;
+    const k = menuKeys(device);
+    const row = el('div', 'keys');
+    const key = (label: string, name: string, act?: () => void) => {
+      const b = el('span', act ? 'key can' : 'key');
+      if (device !== 'touch') b.append(el('kbd', '', label));
+      b.append(document.createTextNode(name));
+      if (act) this.mouse(b, () => {}, act);
+      row.append(b);
+    };
+    if (h.tab === 'gear') {
+      const item = this.picked(p.id);
+      key(k.ok, h.at < 2 ? BOOK.hold : BOOK.wear, () => this.ok(p.id));
+      key(k.salvage, BOOK.salvage, () => this.salvage(p.id));
+      key(k.upgrade, item && item.plus < UPGRADE.max ? BOOK.upgradeFor(upgradeCost(item.rarity, item.level, item.plus)) : BOOK.upgrade, () => this.upgrade(p.id));
+      [BOOK.best, BOOK.clear, BOOK.sort].forEach((name, n) => key(k.skills[n], name, () => this.special(p.id, n as 0 | 1 | 2)));
+    } else if (h.tab === 'ults') key(k.ok, BOOK.ultPick, () => this.ok(p.id));
+    else if (h.tab === 'skills') {
+      key(k.ok, BOOK.learn, () => this.ok(p.id));
+      if (SKILL[h.skill].active && device === 'touch') k.skills.forEach((name, n) => key('', BOOK.putOn(name), () => this.special(p.id, n as 0 | 1 | 2)));
+      else if (SKILL[h.skill].active) key(k.skills.join(' '), BOOK.put);
+      key(k.upgrade, BOOK.respec, () => this.upgrade(p.id));
+    }
+    const next = TABS[(TABS.indexOf(h.tab) + 1) % TABS.length];
+    if (device !== 'touch') key(k.tab, BOOK.tabs[next], () => this.turn(h, next));
+    key(k.close, BOOK.close, () => { h.done = true; if (this.halves.every((x) => x.done)) this.hide(); });
+    foot.append(row);
+    return foot;
+  }
+}
+
+/** Names of the bonuses that only the tree gives. */
+const KNACK: Record<string, string> = { melee: '近戰傷害 %', ranged: '弓箭傷害 %', shot: '發射速度 %', dodge: '閃避省下的體力', heavy: '重擊傷害 %', grace: '無敵時間（百分之一秒）' };

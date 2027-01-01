@@ -1,6 +1,7 @@
 // Things to find off the road: camps, wells, races, cages and whatever else is worth a detour.
 import { hypot } from './exact';
-import { BELL, BIOME, EVENT, FEAST, FEAST_TIME, RACE, SPARKS, TOTEM, TOWER_SIGHT, WISH, smithPrice } from '../data/land';
+import { BELL, BIOME, EVENT, FEAST, FEAST_TIME, RACE, SPARKS, TOTEM, TOWER_SIGHT, WISH } from '../data/land';
+import { RAISE } from '../data/gear';
 import { STEP } from '../data/tuning';
 import type { Feature, FeatureKind, Point } from './map';
 import type { OpenWorld } from './openworld';
@@ -126,14 +127,12 @@ export function useFeature(w: OpenWorld, p: Player, i: number) {
       say('附近的地形都看清楚了');
       break;
     case 'smith': {
-      const item = w.held(p);
-      const need = smithPrice(p.level);
-      if (item.level >= p.level) { say('這把武器現在很好，不用重鑄'); break; }
-      if (p.hero.essence < need) { say(`重鑄要 ${need} 點精華`); break; }
-      p.hero.essence -= need;
-      item.level = p.level;
-      w.refresh(p);
-      say(`武器重鑄到等級 ${p.level}`);
+      const { items, cost } = w.behind(p, RAISE.smith);
+      if (!items.length) { say('身上的裝備都跟得上你，不用重鑄'); break; }
+      const n = w.raiseWorn(p.id, RAISE.smith);
+      if (!n) say(`全部重鑄要 ${cost} 點精華，現在連一件都不夠`);
+      else if (n < items.length) say(`${n} 件重鑄到等級 ${p.level}，還有 ${items.length - n} 件精華不夠`);
+      else say(`身上 ${n} 件裝備都重鑄到等級 ${p.level}`);
       break;
     }
   }

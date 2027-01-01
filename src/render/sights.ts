@@ -312,6 +312,16 @@ export class Calls {
         const small = p.r < 45;
         this.image(p.id, seen, 'meteor').setPosition(p.x + up * 0.55, p.y - up - 10).setDepth(99000).setScale(FINE * (small ? 0.7 : 1.5)).setAngle(now * 260);
         s.puff(p.x + up * 0.55 + 5, p.y - up - 18, 3, Math.random() < 0.5 ? 0xff8a30 : 0xffd76a, 50, 0.5);
+      } else if (p.kind === 'slow') {
+        const fade = Math.min(1, left * 2, p.t * 4);
+        const hand = now * 0.8;
+        s.fx.floor.round(p.x, p.y, 0, p.r, (d, a, i, j) => {
+          if (d > p.r - 2.6) return ink(0xe0d0ff, 0.95 * fade);
+          if (d > p.r - 13 && Math.abs(Math.sin(a * 6)) < 0.05 + 1.2 / d) return ink(0xffffff, 0.9 * fade);
+          if (Math.abs(Math.sin(a - hand)) * d < 1.8 && Math.cos(a - hand) > 0 && d < p.r * 0.8) return ink(0xfff0c0, fade);
+          if (Math.abs(Math.sin(a - hand / 12)) * d < 2.4 && Math.cos(a - hand / 12) > 0 && d < p.r * 0.5) return ink(0xfff0c0, fade);
+          return grain(i, j) < 0.3 ? ink(colour, 0.4 * fade) : ink(0x5a48a0, 0.3 * fade);
+        });
       } else if (p.kind === 'snare') {
         const open = Math.min(1, p.t / 0.35);
         this.image(p.id, seen, 'snare0').setPosition(p.x, p.y).setDepth(p.y - 12).setScale(FINE * (0.6 + open * 0.4)).setAlpha(Math.min(1, left * 2));
@@ -328,6 +338,15 @@ export class Calls {
       if (a.kind === 'sprite') {
         this.image(a.id, seen, `firefly${Math.floor(now * 16) % 2}`).setPosition(x, y).setDepth(y + 20).setFlipX(Math.cos(a.dir) < 0);
         if (Math.random() < 0.3) s.puff(x, y, 1, 0xf0ffa0, 10, 0.5);
+        continue;
+      }
+      if (a.kind === 'turret') {
+        s.floor.fillStyle(0x120c22, 0.35).fillEllipse(x, y + 1, 22, 9);
+        s.floor.lineStyle(1.4, TINTS[a.owner], 0.8).strokeEllipse(x, y + 1, 24, 10);
+        this.image(a.id, seen, 'turretLegs').setOrigin(0.5, 0.92).setPosition(x, y + 2).setDepth(y).setFlipY(false).setRotation(0).setScale(FINE);
+        const back = Math.max(0, a.swing) * 14;
+        this.image(a.id + 0.5, seen, 'turretTop').setOrigin(0.3, 0.5).setPosition(x - Math.cos(a.dir) * back, y - 15 - Math.sin(a.dir) * back).setDepth(y + 1).setRotation(a.dir).setScale(FINE);
+        if (a.t < 2 && Math.random() < 0.3) s.puff(x, y - 8, 1, 0xcbb79a, 30, 0.4);
         continue;
       }
       s.floor.fillStyle(0x120c22, 0.35).fillEllipse(x, y + 1, 26, 10);

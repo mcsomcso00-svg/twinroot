@@ -26,6 +26,9 @@ export const fuzz = (a: number, b: number, c = 0) => {
 type Round = (d: number, a: number, i: number, j: number) => Ink;
 type Along = (along: number, across: number, i: number, j: number) => Ink;
 
+/** White, pale, the colour itself, and two darker ones. */
+export const steps = (colour: number) => [ink(0xffffff), ink(blend(colour, 0xffffff, 0.6)), ink(colour), ink(blend(colour, 0x3a1a4a, 0.4), 0.92), ink(blend(colour, 0x2a1438, 0.72), 0.7)];
+
 export class Layer {
   readonly img: Phaser.GameObjects.Image;
   private tex: Phaser.Textures.CanvasTexture;

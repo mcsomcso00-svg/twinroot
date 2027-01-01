@@ -12,9 +12,9 @@ const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
 const angleTo = (a: Point, b: Point) => atan2(b.y - a.y, b.x - a.x);
 type Script = Generator<void, void, void>;
 
-const SKY: Record<Infusion, SkyKind> = { none: 'light', fire: 'fire', ice: 'ice', storm: 'bolt', venom: 'slime', spirit: 'light' };
-const SHOT: Record<Infusion, Shot['kind']> = { none: 'wave', fire: 'orb', ice: 'ice', storm: 'spark', venom: 'seed', spirit: 'spirit' };
-const ELEMENT: Partial<Record<Infusion, Element>> = { fire: 'fire', ice: 'ice', storm: 'storm', spirit: 'spirit' };
+const SKY: Record<Infusion, SkyKind> = { none: 'light', fire: 'fire', ice: 'ice', storm: 'bolt', venom: 'slime', spirit: 'light', water: 'water', wind: 'petal' };
+const SHOT: Record<Infusion, Shot['kind']> = { none: 'wave', fire: 'orb', ice: 'ice', storm: 'spark', venom: 'seed', spirit: 'spirit', water: 'drop', wind: 'gust' };
+const ELEMENT: Partial<Record<Infusion, Element>> = { fire: 'fire', ice: 'ice', storm: 'storm', spirit: 'spirit', water: 'water', wind: 'wind' };
 
 export function* wait(time: number, each?: (share: number) => void): Script {
   const n = Math.max(1, Math.round(time / STEP));

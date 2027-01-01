@@ -1,5 +1,7 @@
 // Everything a player can wear, and the random bonuses that come with it.
-import type { EnemyKind, Perk, SetId, Slot, Stat } from '../sim/types';
+import type { BossId, EnemyKind, Perk, SetId, Slot, Stat } from '../sim/types';
+import { KEEPSAKES, type Keepsake } from './spoils';
+import { TALENTS, type TALENT_PERKS } from './talents';
 
 export const RARITY = ['普通', '精良', '稀有', '傳說', '遠古'] as const;
 export const RARITY_COLOURS = ['#d8cfc4', '#7fd6ff', '#d79bff', '#ffc14a', '#ff6a5a'] as const;
@@ -26,7 +28,7 @@ export const STATS: Record<Stat, { name: string; prefix: string; percent: boolea
   luck: { name: '掉寶率', prefix: '幸運的', percent: true, roll: [6, 12], level: 0.5, worth: 0.25 },
 };
 
-export interface Base { id: string; slot: Exclude<Slot, 'weapon'>; name: string; about: string; stats: Partial<Record<Stat, number>>; /** What a relic always does. */ perk?: Perk }
+export interface Base { id: string; slot: Exclude<Slot, 'weapon'>; name: string; about: string; stats: Partial<Record<Stat, number>>; /** What a relic always does. */ perk?: Perk; /** Only this boss leaves it behind. */ from?: BossId }
 
 export const BASES: Base[] = [
   { id: 'leaf', slot: 'head', name: '葉帽', about: '一片不肯枯萎的葉子', stats: { stamina: 7 } },
@@ -59,6 +61,7 @@ export const BASES: Base[] = [
   { id: 'drum', slot: 'relic', name: '雷鼓', about: '沒有人敲它也會響', stats: { power: 3 }, perk: 'static' },
   { id: 'jar', slot: 'relic', name: '螢蟲罐', about: '蓋子是牠自己關上的', stats: { regen: 8 }, perk: 'sprite' },
   { id: 'ash', slot: 'relic', name: '灰燼爐', about: '走過的地方都會留下腳印', stats: { speed: 2 }, perk: 'trail' },
+  ...(Object.entries(KEEPSAKES) as [BossId, Keepsake][]).map(([from, k]) => ({ id: `k-${from}`, slot: k.slot, name: k.name, about: k.about, stats: k.stats, from })),
 ];
 
 /** Names for better weapons, by rarity. */
@@ -73,6 +76,8 @@ export const WEAPON_NAMES = {
   bow: ['藤弓', '鹿角弓', '月弦弓', '長風', '落雁'],
   staff: ['焦枝火杖', '餘燼火杖', '焰晶火杖', '落日', '燎原'],
   frost: ['霜枝冰杖', '薄冰杖', '雪晶冰杖', '長冬', '永凍'],
+  tide: ['露珠水杖', '竹節水杖', '藍潮水杖', '退潮', '滄海'],
+  gale: ['羽毛風杖', '風車杖', '銀鈴風杖', '穿堂', '扶搖'],
   storm: ['裂枝雷杖', '銅鈴雷杖', '紫電杖', '驚蟄', '天怒'],
   spirit: ['細枝靈杖', '螢光杖', '夢蝶杖', '千燈', '萬靈'],
 } as const;
@@ -111,6 +116,7 @@ export const PERKS: Record<Perk, { name: string; about: string }> = {
   trail: { name: '焰跡', about: '閃避時留下一道火' },
   medic: { name: '園丁', about: '救援快一倍，被救的人生命更多' },
   sprite: { name: '螢伴', about: '一隻螢火蟲跟著你，自己攻擊敵人' },
+  ...(Object.fromEntries(TALENTS.flatMap((r) => r.of.filter((t) => t.perk).map((t) => [t.perk, { name: t.name, about: t.about }]))) as Record<(typeof TALENT_PERKS)[number], { name: string; about: string }>),
 };
 /** Rare things sometimes have one of the first list, legendary ones always have one of either. */
 export const RARE_PERKS: Perk[] = ['ember', 'frostbite', 'venom', 'thorns', 'bloom', 'gale', 'siphon', 'stomp'];
@@ -155,6 +161,12 @@ export const ANCIENT = { chance: 0.15, luck: 0.1, again: 0.03, /** Levels above 
 /** Every fifth upgrade also adds a new random bonus. */
 export const UPGRADE = { max: 10, stat: 0.05, bonusEvery: 5 };
 export const salvageValue = (rarity: number, level: number, plus: number) => 2 + rarity * 4 + level + plus * 3;
+/**
+ * Bringing an old thing up to the level of its owner. It costs more the further behind it is, up to a limit.
+ * A smith asks for less and does everything that is worn in one go.
+ */
+export const RAISE = { level: 1, steep: 0.08, smith: 0.7 };
+export const raiseCost = (from: number, to: number, share = 1) => (to > from ? Math.ceil(Math.min(12 + to * 4, (to - from) * (RAISE.level + RAISE.steep * to)) * share) : 0);
 export const upgradeCost = (rarity: number, level: number, plus: number) => (plus + 1) * (3 + rarity * 2 + level);
 
 /**
@@ -173,5 +185,7 @@ export const grown = (level: number) => Math.min(level, GROWTH.soft) - 1 + Math.
 export const LAGGING = { over: 1, free: 4, each: 0.12, least: 0.1 };
 export const XP: Record<EnemyKind, number> = {
   moss: 6, thorn: 7, stump: 16, horn: 13, wisp: 10, sentry: 15, shade: 12, mimic: 13, crab: 13, prism: 14, moth: 12, imp: 12, gaze: 15, cog: 16, sign: 15, ray: 16,
+  mole: 11, shield: 14, roller: 14, puppet: 14, angler: 14, puffer: 13, scorpion: 14, mirage: 15, bunny: 14, glass: 15,
+  turtle: 17, fuse: 12, stalker: 17, maw: 17, hour: 16, dial: 17, claw: 16, tile: 16, hole: 17, saucer: 16,
   mite: 2, puff: 2, bat: 3, thief: 24, nest: 14, furnace: 40, egg: 1, totem: 2, arm: 4, boss: 60,
 };

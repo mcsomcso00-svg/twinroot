@@ -9,7 +9,9 @@ import type { Give } from '../sim/orders';
 import type { OpenWorld } from '../sim/openworld';
 import type { Point } from '../sim/map';
 import { button, el, picture, put } from './dom';
-import { ATLAS, TEXT } from './strings';
+import { ATLAS, TALE_TEXT, TEXT } from './strings';
+import { settings } from './settings';
+import { found, roverAt } from '../sim/tales';
 import { nookOf } from '../sim/secrets';
 
 const SMALL = 176;
@@ -197,7 +199,7 @@ export class Minimap {
       count(ATLAS.counts.sparks, 'star', sparks.filter(({ i }) => w.found.has(i)).length, sparks.length),
     );
     const legend = el('div', 'legend');
-    for (const [name, icon] of [[ATLAS.marks.task, 'bolt'], [ATLAS.marks.gate, 'gate'], [ATLAS.marks.merchant, 'merchant'], [ATLAS.marks.folk, 'folk'], [ATLAS.marks.feature, 'spot']] as [string, Glyph][]) {
+    for (const [name, icon] of [[ATLAS.marks.task, 'bolt'], [ATLAS.marks.gate, 'gate'], [ATLAS.marks.merchant, 'merchant'], [ATLAS.marks.tale, 'beast'], [ATLAS.marks.folk, 'folk'], [ATLAS.marks.feature, 'spot']] as [string, Glyph][]) {
       const line = el('span');
       line.append(picture(glyphUrl(icon), ''), document.createTextNode(name));
       legend.append(line);
@@ -274,6 +276,7 @@ export class Minimap {
       g.drawImage(glyph(icon), Math.round(x - size / 2), Math.round(y - size / 2), size, size);
       g.globalAlpha = 1;
     };
+    this.written = [];
     const name = (p: Point, text: string, down = 21) => { if (big) { const [x, y] = spot(p); this.label(g, text, x, y + down); } };
 
     land.features.forEach((f, i) => {
@@ -283,12 +286,22 @@ export class Minimap {
       const icon = FEATURE_GLYPH[f.kind] ?? 'spot';
       mark(f, icon, big ? 13 : 9, used);
     });
+    for (const s of w.lively.spots) if ((s.kind === 'stall' || s.kind === 'portal') && seen(s)) mark(s, s.kind === 'stall' ? 'game' : 'gate', big ? 13 : 9, s.rest > 0);
     land.chests.forEach((c, i) => { if (!w.chests[i] && (seen(c) || w.sniffs(c))) mark(c, 'chest', big ? 14 : 11); });
     plan.altars.forEach((a, i) => { if (seen(a)) { mark(a, 'altar', undefined, w.altars[i]); name(a, a.name); } });
     if (seen(w.shop)) { mark(w.shop, 'merchant'); name(w.shop, ATLAS.marks.merchant); }
     // Somebody has talked: a wide circle, not a place.
     const nook = w.secret.heard ? nookOf(w) : null;
     if (nook) { const [x, y] = spot({ x: nook.x + 130 * Math.sin(w.secret.stage * 5 + 1), y: nook.y + 130 * Math.cos(w.secret.stage * 5 + 1) }); this.ring(g, x, y, 330 * scale, '#f0b0ff', true); if (big) this.label(g, TEXT.secretHint, x, y + 4); }
+    // Places of the old stories, and where the one with the cart has been heard.
+    if (w.phase === 'explore') for (const f of found(w)) {
+      const followed = w.track === f.id;
+      const [x, y] = spot(f);
+      if (followed) this.edge(g, x, y, cssW, cssH, 'beast', big); else mark(f, 'beast', big ? 18 : 13);
+      name(f, f.chapter.name);
+    }
+    const cart = roverAt(w);
+    if (cart && (w.rover.heard >= 0 || seen(cart))) { mark(cart, 'cart', big ? 20 : 14); name(cart, TALE_TEXT.rover); }
     plan.gates.forEach((gate, i) => {
       if (!seen(gate) && !w.gateOpen(i)) return;
       mark(gate, 'gate', undefined, !w.gateOpen(i));
@@ -361,9 +374,19 @@ export class Minimap {
     g.restore();
   }
 
+  /** Where names already stand in this picture. */
+  private written: { x: number; y: number; wide: number }[] = [];
   private label(g: CanvasRenderingContext2D, text: string, x: number, y: number) {
-    g.font = '700 12px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+    const tall = Math.round(13 * settings.size);
+    g.font = `700 ${tall}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
+    // Whole words, also at the sides, and never one over another.
+    const wide = g.measureText(text).width / 2 + 3;
+    const side = g.canvas.width / g.getTransform().a;
+    if (x + wide < 0 || x - wide > side) return;
+    x = Math.max(wide, Math.min(side - wide, x));
+    for (let n = 0; n < 4 && this.written.some((o) => Math.abs(o.x - x) < o.wide + wide && Math.abs(o.y - y) < tall); n++) y += tall + 1;
+    this.written.push({ x, y, wide });
     // Names of places near the lower edge move up a little, so they can be read.
     const end = g.canvas.height / g.getTransform().d;
     if (y > end - 5 && y < end + 21) y = end - 5;

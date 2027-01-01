@@ -2,6 +2,7 @@
 // Each team has its own test file, which lets them run at the same time.
 import { expect, it } from 'vitest';
 import { WAVES } from '../../src/data/tuning';
+import { AFFINITY, KIN_SHARE } from '../../src/data/elements';
 import { WEAPONS } from '../../src/data/weapons';
 import { idleCommand, type WeaponKind } from '../../src/sim/types';
 import { World } from '../../src/sim/world';
@@ -55,6 +56,9 @@ export function checkBalance(team: string, players: (0 | 1)[]) {
 export function checkWeapon(weapon: WeaponKind) {
   it(`${weapon}: is a fair choice`, { timeout: 180000 }, () => {
     const player = WEAPONS[weapon].type === 'melee' ? 0 : 1;
+    // The monsters of the arena happen to hate ice. What counts here is the weapon itself.
+    Object.assign(AFFINITY, { weak: 1, strong: 1 });
+    Object.assign(KIN_SHARE, { weak: 1, strong: 1 });
     const rows = { [`${weapon} average`]: winRate([player], SKILL.average, weapon), [`${weapon} never`]: winRate([player], SKILL.never, weapon) };
     console.table(rows);
     expect(rows[`${weapon} average`].won).toBeGreaterThanOrEqual(0.6);

@@ -1,5 +1,6 @@
 // Mounts, all of them from the side and facing right. Six pictures make one stride.
 import type { MountId } from '../data/joy';
+import type { FoodId } from '../data/stable';
 import { hash } from '../sim/noise';
 import { INK, pack, Pix, ramp, type Ramp } from './pix';
 
@@ -9,12 +10,31 @@ export const STRIDE = 6;
 export const SEAT: Record<MountId, { up: number; back: number }> = {
   snail: { up: 17, back: 5 }, goat: { up: 13, back: 2 }, duck: { up: 13, back: 3 }, hare: { up: 14, back: 3 }, pig: { up: 11, back: 2 }, rhino: { up: 14, back: 4 }, fox: { up: 12, back: 3 }, dragon: { up: 18, back: 3 },
   turtle: { up: 16, back: 4 }, crab: { up: 13, back: 0 }, panda: { up: 14, back: 4 }, bus: { up: 21, back: 5 }, cat: { up: 14, back: 4 }, lion: { up: 14, back: 5 }, goose: { up: 13, back: 3 }, deer: { up: 14, back: 4 },
+  loong: { up: 14, back: 4 }, tabby: { up: 14, back: 4 }, robin: { up: 14, back: 2 }, mill: { up: 19, back: 4 }, unicorn: { up: 14, back: 4 }, cart: { up: 17, back: 4 },
 };
+/** What mounts eat. */
+export function food(id: FoodId): Pix {
+  const p = new Pix(26, 26);
+  switch (id) {
+    case 'greens': for (const [x, a] of [[8, -6], [13, 0], [18, 6]]) { p.limb(13, 23, x + a * 0.2, 10, 2, 1.6, ramp('#b8e88a')); p.ball(x + a * 0.4, 7, 5, 4.4, ramp('#4ab04a')); } p.rect(8, 17, 11, 3, ramp('#e8483a')[4]); break;
+    case 'sea': p.limb(3, 24, 23, 3, 1, 1, ramp('#d8a870')); for (const [x, y] of [[8, 18], [13, 13], [18, 8]]) { p.ball(x, y, 4.6, 4.6, ramp('#ffc04a')); p.set(x - 2, y - 2, WHITE); } break;
+    case 'meat': p.poly([[2, 15], [7, 6], [20, 5], [24, 13], [19, 21], [6, 22]], ramp('#c8382a')); for (const [x, y] of [[7, 11], [12, 9], [17, 8]]) p.limb(x, y, x + 2, y + 9, 1.4, 1.2, ramp('#ff9a6a')); p.line(5, 9, 19, 7, WHITE); break;
+    case 'sweet': p.poly([[3, 9], [23, 9], [19, 22], [7, 22]], ramp('#7ac8f0')); p.ball(13, 9, 10.4, 4.6, ramp('#c87a4a')); for (const [x, y] of [[8, 9], [13, 7], [17, 10], [12, 11]]) p.ball(x, y, 1.6, 1.2, ramp('#7a2a3a')); break;
+    case 'shine': p.limb(13, 2, 13, 10, 1, 1, ramp('#8a5a3c')); for (const [x, y] of [[7, 14], [19, 14], [13, 20]]) { p.ball(x, y, 5.4, 5.4, ramp('#8a6ae8')); p.ball(x - 1, y - 1, 2.6, 2.6, ramp('#f0e0ff')); } break;
+  }
+  return p.outline();
+}
+export function foodIcon(id: FoodId): string {
+  let u = icons.get(id);
+  if (!u) icons.set(id, (u = food(id).canvas().toDataURL()));
+  return u;
+}
+
 const WHITE = pack([255, 255, 255]);
 const TAU = Math.PI * 2;
 
 /** Frame -1 stands still. */
-export function mount(id: MountId, frame: number): Pix {
+export function mount(id: MountId, frame: number, rank = 0): Pix {
   const p = new Pix(RIDE_SIZE.w, RIDE_SIZE.h);
   const foot = RIDE_SIZE.foot;
   const go = frame >= 0;
@@ -392,13 +412,188 @@ export function mount(id: MountId, frame: number): Pix {
       saddle(45, foot - 38 - bob, ramp('#c8a0ff'), 8);
       break;
     }
+    case 'loong': {
+      // A long roll of rice noodle, shiny with soy sauce, that rides on little clouds.
+      const skin = ramp('#f4fbf0', 0.7);
+      const spine = ramp('#4ac8a0');
+      const at = (t: number): [number, number] => [12 + t * 58, foot - 27 - bob - Math.sin(t * 5.4 + phase) * (go ? 5 : 3.4) - t * t * 12];
+      for (let i = 0; i < 5; i++) { const x = 15 + i * 13; p.ball(x, foot - 5 + (i % 2), 9, 5, ramp('#e8f8ff', 0.5)); p.ball(x + 4, foot - 9 + (i % 2), 5, 4, ramp('#ffffff', 0.4)); }
+      for (let i = 0; i < 18; i++) { const [x, y] = at(i / 17); p.ball(x, y, 6 + Math.sin((i / 17) * Math.PI) * 4, 7 + Math.sin((i / 17) * Math.PI) * 3, skin, { bump: (_, b) => (b > y + 4 ? -0.14 : 0) }); }
+      // Prawns show through, and the sauce runs down.
+      for (const t of [0.25, 0.48, 0.7]) { const [x, y] = at(t); p.ball(x, y + 1, 4, 2.6, ramp('#ffb09a', 0.7)); }
+      for (const t of [0.16, 0.36, 0.58, 0.8]) { const [x, y] = at(t); p.limb(x, y - 7, x + 2, y + 2, 1.6, 1.1, ramp('#7a3a1e')); }
+      for (let i = 1; i < 16; i += 2) { const [x, y] = at(i / 17); p.poly([[x - 3, y - 8], [x - 1, y - 15], [x + 3, y - 8]], spine); }
+      for (const t of [0.3, 0.72]) { const [x, y] = at(t); const k = go ? Math.sin(phase + t * 9) * 4 : 0; p.limb(x, y + 7, x + k, y + 15, 2.2, 1.6, skin); for (const s of [-3, 0, 3]) p.limb(x + k, y + 15, x + k + s, y + 18, 1, 0.7, spine); }
+      const [tx, ty] = at(0);
+      for (const d of [-7, 0, 7]) p.limb(tx, ty, tx - 9, ty + d - 3, 2.4, 0.9, spine);
+      const [hx, hy] = [74, foot - 45 - bob + (go ? Math.sin(phase + 5.4) : 0) * 2];
+      p.limb(66, foot - 38 - bob, hx, hy, 7, 7, skin);
+      for (let i = 0; i < 6; i++) p.ball(hx - 8 - (i % 2) * 2, hy - 8 + i * 4, 3.6, 3, spine);
+      p.ball(hx, hy, 10, 8.6, skin);
+      p.ball(hx + 9, hy + 3, 7, 5, skin);
+      p.ball(hx + 14, hy + 1, 2.4, 2, ramp('#ffb0a0'));
+      for (const s of [-3, 3]) { p.limb(hx + s - 2, hy - 7, hx + s - 7, hy - 17, 2, 1.1, ramp('#ffc83a')); p.limb(hx + s - 5, hy - 12, hx + s - 1, hy - 17, 1.3, 0.8, ramp('#ffc83a')); }
+      for (const d of [0, 4]) { p.line(hx + 12, hy + 5, hx + 16, hy + 10 + d, spine[2]); p.line(hx + 16, hy + 10 + d, hx + 12, hy + 15 + d, spine[2]); }
+      p.line(hx + 4, hy + 7, hx + 14, hy + 6, INK);
+      eye(hx + 3, hy - 2, 2.8);
+      blush(hx + 1, hy + 4);
+      const [sx, sy] = at(0.52);
+      saddle(sx, sy - 9, ramp('#1f8a6a'), 8);
+      break;
+    }
+    case 'tabby': {
+      const fur = ramp('#f0f2f8', 0.7);
+      const iron = ramp('#5a6478');
+      legs([27, 33, 56, 62], foot - 17, 4.6, fur, ramp('#aab2c4'), 10);
+      p.limb(23, foot - 30 - bob, 11, foot - 40 - bob, 4, 3.6, fur);
+      p.limb(11, foot - 40 - bob, 13, foot - 53 - bob + (go ? Math.sin(phase) * 3 : 0), 3.6, 3, iron);
+      // Stripes that are slats of a shutter.
+      p.ball(44, foot - 28 - bob, 24, 13, fur, { bump: (x, y) => ((x + (y >> 2)) % 9 < 2 && y < foot - 22 - bob ? -0.7 : 0) });
+      p.ball(64, foot - 33 - bob, 10, 11, fur);
+      p.ball(73, foot - 42 - bob, 12.6, 11, fur);
+      for (const x of [64, 79]) { p.ball(x, foot - 52 - bob, 4.4, 4.4, fur); p.ball(x, foot - 51 - bob, 2.2, 2.2, ramp('#ffb0b8')); }
+      p.ball(82, foot - 38 - bob, 6, 5, ramp('#ffffff', 0.5));
+      p.ball(86, foot - 41 - bob, 2, 1.5, ramp('#ff8a9a'));
+      // The mark of the shop on its forehead, and whiskers.
+      for (const d of [0, 3, 6]) p.rect(70, foot - 52 - bob + d, 8, 1, iron[1]);
+      p.rect(73, foot - 53 - bob, 2, 9, iron[1]);
+      for (const d of [0, 3]) { p.line(62, foot - 39 - bob + d, 67, foot - 38 - bob + d, iron[2]); p.line(85, foot - 36 - bob + d, 91, foot - 37 - bob + d, iron[2]); }
+      p.line(82, foot - 36 - bob, 86, foot - 37 - bob, INK);
+      eye(77, foot - 43 - bob, 2.8); eye(69, foot - 43 - bob, 2.4);
+      blush(70, foot - 37 - bob);
+      // Keys around its neck.
+      p.limb(62, foot - 29 - bob, 76, foot - 29 - bob, 2.2, 2.2, ramp('#e8362e'));
+      for (const x of [66, 71]) { p.ball(x, foot - 25 - bob, 2.4, 2.4, ramp('#ffc83a')); p.rect(x, foot - 23 - bob, 1, 6, ramp('#ffc83a')[4]); p.rect(x + 1, foot - 19 - bob, 2, 1, ramp('#ffc83a')[4]); }
+      saddle(43, foot - 41 - bob, ramp('#3a4a6a'), 9);
+      break;
+    }
+    case 'robin': {
+      const red = ramp('#f04a2a');
+      const gold = ramp('#ffc83a');
+      const flap = go ? Math.sin(phase) * 11 : 2;
+      for (const [x, s] of [[43, 0], [52, Math.PI]] as const) { const k = go ? Math.sin(phase + s) * 7 : 0; p.limb(x, foot - 13, x + k, foot - 3, 2, 1.5, gold); p.poly([[x + k - 3, foot], [x + k + 8, foot], [x + k + 2, foot - 4]], gold); }
+      // Five streamers for a tail, a small lantern on each.
+      for (let i = 0; i < 5; i++) { const w = Math.sin(phase + i) * 2.6; const [x, y] = [9 + Math.abs(i - 2) * 2, foot - 52 + i * 10 - bob + w]; p.limb(28, foot - 26 - bob, x, y, 2.6, 1, i % 2 ? gold : red); p.ball(x, y + 3, 3.6, 4, ramp('#ff8a3a', 0.5)); p.rect(x - 1, y - 2, 3, 1, gold[4]); p.rect(x, y + 7, 1, 3, gold[3]); }
+      // The body is a paper lantern with ribs, lit from within.
+      const light = 0.14 + (go ? (frame % 2) * 0.08 : 0);
+      p.ball(46, foot - 26 - bob, 22, 16, red, { bump: (x, y) => (Math.abs(((x - 46) / Math.max(4, Math.sqrt(Math.max(0, 1 - ((y - foot + 26 + bob) / 16) ** 2)) * 22)) * 3.4 % 1) < 0.16 ? -0.24 : 0) + ((x - 48) ** 2 / 190 + (y - foot + 24 + bob) ** 2 / 90 < 1 ? light + 0.16 : 0) });
+      p.ball(46, foot - 41 - bob, 9, 2.6, gold);
+      p.ball(46, foot - 11 - bob, 8, 2.4, gold);
+      p.limb(61, foot - 32 - bob, 69, foot - 46 - bob, 5.6, 5, red);
+      p.ball(72, foot - 50 - bob, 8.4, 7.6, red);
+      p.ball(74, foot - 47 - bob, 5, 4, ramp('#ffe0b0', 0.6));
+      p.poly([[79, foot - 53 - bob], [90, foot - 49 - bob], [79, foot - 46 - bob]], gold);
+      for (const [x, h] of [[-5, 9], [0, 13], [5, 9]]) { p.limb(70, foot - 56 - bob, 69 + x - (go ? 3 : 0), foot - 56 - h - bob, 1.5, 0.9, gold); p.ball(69 + x - (go ? 3 : 0), foot - 57 - h - bob, 2, 2, ramp('#ffe88a', 0.5)); }
+      eye(74, foot - 52 - bob, 2.5);
+      blush(71, foot - 46 - bob);
+      for (let i = 0; i < 4; i++) p.limb(48, foot - 29 - bob, 33 - i * 3, foot - 42 - bob - flap + i * 7, 4.8, 1.8, i % 2 ? gold : ramp('#ff7a3a'));
+      saddle(48, foot - 43 - bob, ramp('#a81f2a'), 7);
+      break;
+    }
+    case 'mill': {
+      const skin = ramp('#6a9aa0');
+      const stone = ramp('#a8b4b8');
+      const crawl = go ? Math.sin(phase) * 5 : 0;
+      for (const [x, s] of [[24, 1], [36, -1], [56, 1], [66, -1]]) { p.limb(x, foot - 12, x + crawl * s, foot - 4, 6.4, 5.4, skin); for (const d of [-2, 1, 4]) p.ball(x + crawl * s + d, foot - 1, 1.4, 1.2, ramp('#e8f0f0')); }
+      p.limb(68, foot - 17 - bob * 0.5, 80, foot - 25 - bob * 0.5, 6.6, 6, skin);
+      p.ball(83, foot - 27 - bob * 0.5, 8.4, 7.4, skin);
+      // A snake for a tail that keeps looking over its shoulder.
+      const wag = go ? Math.sin(phase * 2) * 2 : 0;
+      p.limb(20, foot - 16, 9, foot - 22, 3.4, 3, ramp('#3a6a72'));
+      p.limb(9, foot - 22, 10 + wag, foot - 36, 3, 2.8, ramp('#3a6a72'));
+      p.ball(14 + wag, foot - 38, 4.6, 3.4, ramp('#3a6a72'));
+      p.set(16 + wag, foot - 39, ramp('#ffe08a')[5]); p.line(18 + wag, foot - 37, 21 + wag, foot - 37, ramp('#ff5a5a')[3]);
+      // Two millstones on top of each other, with sesame running down, and the mouth of a well.
+      const [cx, cy] = [44, foot - 20 - bob * 0.5];
+      p.ball(cx, cy + 4, 27, 10, stone, { bump: (x, y) => ((x * 3 + y * 5) % 17 === 0 ? -0.24 : 0) });
+      p.rect(cx - 24, cy - 2, 49, 2, ramp('#3a3a44')[2]);
+      for (const x of [-15, -2, 12]) p.limb(cx + x, cy - 1, cx + x + 1, cy + 7, 2.2, 1.2, ramp('#3a3440'));
+      p.ball(cx, cy - 8, 23, 9, stone, { bump: (x, y) => ((x + phase * 4) % 8 < 1.4 ? -0.24 : 0) + (y > cy - 4 ? -0.1 : 0) });
+      p.ball(cx, cy - 15, 15, 4.4, ramp('#7a8a90'));
+      p.ball(cx, cy - 15, 10, 2.6, ramp('#2a4a6a'));
+      p.limb(cx - 20, cy - 12, cx - 27, cy - 19, 2, 1.8, ramp('#9a6a3a'));
+      eye(86, foot - 29 - bob * 0.5, 2.5);
+      p.line(85, foot - 23 - bob * 0.5, 90, foot - 24 - bob * 0.5, INK);
+      for (const d of [0, 3]) p.line(81, foot - 33 - bob * 0.5 - d, 87, foot - 33 - bob * 0.5 - d, ramp('#e8f0f0')[3]);
+      blush(82, foot - 24 - bob * 0.5);
+      saddle(cx, cy - 18, ramp('#2a5a6a'), 8);
+      break;
+    }
+    case 'unicorn': {
+      const jade = ramp('#a8ecc8', 0.8);
+      const gold = ramp('#ffc83a');
+      const mane = ramp('#ff9a4a');
+      legs([29, 35, 57, 62], foot - 20, 3.4, jade, gold, 12);
+      // Little flames at every joint, and a tail like one.
+      for (const [x, y] of [[29, 17], [57, 17]]) for (const d of [0, 4]) p.poly([[x - 2, foot - y + d], [x - 10, foot - y - 4 + d - (go ? 1 : 0)], [x - 1, foot - y - 3 + d]], mane);
+      for (let i = 0; i < 4; i++) p.limb(23, foot - 32 - bob, 7 + i * 2, foot - 46 + i * 6 - bob + Math.sin(phase + i) * 2.4, 4, 1.4, i % 2 ? gold : mane);
+      p.ball(45, foot - 29 - bob, 22, 12, jade, { bump: (x, y) => ((x + ((y >> 2) % 2) * 3) % 6 === 0 && y % 4 < 2 ? -0.28 : 0) });
+      p.ball(46, foot - 21 - bob, 13, 3.6, gold);
+      p.limb(61, foot - 33 - bob, 69, foot - 47 - bob, 7, 5.4, jade);
+      for (let i = 0; i < 6; i++) p.ball(58 + i * 2.2 - (go ? 2 : 0), foot - 37 - i * 3.4 - bob, 4, 3.4, i % 2 ? gold : mane);
+      p.ball(74, foot - 51 - bob, 8.4, 7.4, jade);
+      p.ball(81, foot - 47 - bob, 5.6, 4.6, ramp('#e0fff0', 0.6));
+      p.ball(85, foot - 49 - bob, 1.3, 1.2, [INK, INK]);
+      // One horn, with a star at its tip.
+      p.limb(75, foot - 57 - bob, 82, foot - 68 - bob, 2.2, 0.9, gold, (_, y) => (y % 3 === 0 ? -0.3 : 0));
+      p.set(83, foot - 69 - bob, WHITE); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) p.set(83 + i, foot - 69 - bob + j, gold[5]);
+      p.limb(68, foot - 55 - bob, 62, foot - 59 - bob, 2.6, 1.3, jade);
+      for (const d of [0, 4]) p.line(83, foot - 43 - bob, 80 + d, foot - 36 - bob, gold[3]);
+      eye(76, foot - 52 - bob, 2.6);
+      blush(75, foot - 46 - bob);
+      for (let i = 0; i < 5; i++) { const t = ((go ? frame : 0) + i * 2) % 10; p.set(16 - t, foot - 6 - i * 3, gold[5]); p.set(15 - t, foot - 6 - i * 3, WHITE); }
+      saddle(44, foot - 40 - bob, ramp('#e8483a'), 9);
+      break;
+    }
+    case 'cart': {
+      // Everything a hawker needs: a pan, two pots, an umbrella and a wheel that squeaks.
+      const wood = ramp('#b8743a');
+      const rattle = go ? (frame % 2) * 1.2 : 0;
+      for (const x of [24, 66]) { p.ball(x, foot - 8, 8.4, 8.4, ramp('#3a3444')); p.ball(x, foot - 8, 6, 6, ramp('#c8ccd8')); for (let i = 0; i < 3; i++) { const a = phase * 1.4 + (i / 3) * Math.PI; p.line(x - Math.cos(a) * 5.4, foot - 8 - Math.sin(a) * 5.4, x + Math.cos(a) * 5.4, foot - 8 + Math.sin(a) * 5.4, ramp('#5a5468')[2]); } p.ball(x, foot - 8, 1.8, 1.8, ramp('#ff6a3a')); }
+      p.poly([[12, foot - 32 - rattle], [76, foot - 32 - rattle], [73, foot - 12 - rattle], [15, foot - 12 - rattle]], wood, (x, y) => 0.72 - ((y - foot + 60) % 7 === 0 ? 0.3 : 0) - (x % 23 === 0 ? 0.2 : 0));
+      p.rect(10, foot - 35 - rattle, 69, 4, ramp('#d8dce8')[4]);
+      p.rect(10, foot - 31 - rattle, 69, 1, ramp('#d8dce8')[2]);
+      // A red cloth with a sign that says nothing in particular.
+      p.poly([[24, foot - 29 - rattle], [60, foot - 29 - rattle], [58, foot - 16 - rattle], [26, foot - 16 - rattle]], ramp('#e8362e'));
+      for (const x of [33, 42, 51]) { p.ball(x, foot - 22.5 - rattle, 3.4, 3.4, ramp('#ffd24a')); p.ball(x, foot - 22.5 - rattle, 1.6, 1.6, ramp('#ff8a3a')); }
+      p.ball(66, foot - 38 - rattle, 9, 5, ramp('#4a4a58'));
+      for (const [x, y] of [[61, -40], [66, -42], [70, -40]]) p.ball(x, foot + y - rattle, 3, 2.8, ramp('#ffb83a'));
+      for (let i = 0; i < 3; i++) { const t = ((go ? frame : 0) + i * 2) % 6; p.ball(62 + i * 4 + Math.sin(t + i) * 2, foot - 46 - t * 3 - rattle, 2, 1.6, ramp('#ffffff', 0.4)); }
+      p.limb(76, foot - 33 - rattle, 87, foot - 42 - rattle, 2, 2, ramp('#8a5a30'));
+      p.ball(88, foot - 43 - rattle, 2.6, 2.6, ramp('#ff6a3a'));
+      // Two round lamps make a face, by accident.
+      for (const y of [-27, -19]) { p.ball(78, foot + y - rattle, 3.6, 3.6, ramp('#fff0a0', 0.5)); }
+      eye(79, foot - 27 - rattle, 1.8); eye(79, foot - 19 - rattle, 1.8);
+      // The umbrella leans behind.
+      p.limb(20, foot - 33 - rattle, 15, foot - 62 - rattle, 1.4, 1.4, ramp('#c8ccd8'));
+      for (let i = 0; i < 6; i++) p.poly([[14, foot - 68 - rattle], [0 + i * 5, foot - 56 - rattle + Math.abs(i - 2.5)], [5 + i * 5, foot - 56 - rattle + Math.abs(i - 1.5)]], ramp(i % 2 ? '#ffffff' : '#3a8ae8', 0.7));
+      saddle(42, foot - 38 - rattle, ramp('#3a6ad0'), 9);
+      break;
+    }
+  }
+  // Grown ones carry a banner behind the saddle, and the largest wear gold.
+  if (rank) {
+    const top = foot - SEAT[id].up * 2 - bob;
+    const x = RIDE_SIZE.w / 2 - SEAT[id].back * 2 - 12;
+    const cloth = ramp(rank > 1 ? '#ffc14a' : '#e8483a');
+    const fly = go ? Math.sin(phase * 2) * 2 : 0;
+    p.limb(x, top + 6, x - 3, top - 22, 1.2, 1, ramp('#8a5a3c'));
+    p.poly([[x - 3, top - 22], [x - 19, top - 18 + fly], [x - 15, top - 14 + fly], [x - 20, top - 9 + fly], [x - 2, top - 11]], cloth);
+    p.ball(x - 3, top - 23, 2, 2, ramp('#ffd24a'));
+    if (rank > 1) {
+      for (const [dx, dy] of [[-10, 2], [-2, 5], [7, 6], [16, 5], [24, 2]]) { p.ball(x + 12 + dx, top + dy + 5, 2.2, 2.2, ramp('#ffd24a')); p.set(x + 11 + dx, top + dy + 4, WHITE); }
+      for (let i = 0; i < 5; i++) { const a = (go ? frame : 0) * 0.5 + i * 1.3; p.set(48 + Math.cos(a) * 42, foot - 34 + Math.sin(a) * 30, ramp('#fff0a8', 0.5)[4]); }
+    }
   }
   return p.outline();
 }
 
-const icons = new Map<MountId, string>();
-export function mountIcon(id: MountId): string {
-  let u = icons.get(id);
-  if (!u) icons.set(id, (u = mount(id, -1).canvas().toDataURL()));
+const icons = new Map<string, string>();
+/** How grand it looks at a level. */
+export const rankOf = (level: number) => (level >= 10 ? 2 : level >= 5 ? 1 : 0);
+export function mountIcon(id: MountId, rank = 0): string {
+  const key = `${id}${rank}`;
+  let u = icons.get(key);
+  if (!u) icons.set(key, (u = mount(id, -1, rank).canvas().toDataURL()));
   return u;
 }

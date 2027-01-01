@@ -1,6 +1,8 @@
 // Holding a finger, or the mouse, on a picture of a skill brings up what it does.
 import { ACTIVES, BRANCHES, SKILL } from '../data/skills';
+import { ART, type ArtId } from '../data/arts';
 import { ULTS } from '../data/ults';
+import { WEAPONS } from '../data/weapons';
 import type { WeaponKind } from '../sim/types';
 import { skillIcon } from '../render/icons';
 import { el, picture } from './dom';
@@ -18,6 +20,13 @@ function words(key: string): HTMLElement[] | null {
     const u = all?.find((o) => `u-${o.id}` === key);
     if (!u || !kind) return null;
     return [el('h3', '', u.name), el('p', '', u.text)];
+  }
+  if (key.startsWith('a-')) {
+    const a = ART[key.slice(2) as ArtId];
+    if (!a) return null;
+    const title = el('h3', '', a.name);
+    title.append(el('small', '', `${WEAPONS[a.kind].name}${a.grand ? BOOK.arts.grand : ''}`));
+    return [title, el('p', '', a.about), el('p', 'perk', BOOK.cost(a.mana, a.cool))];
   }
   const s = SKILL[key];
   if (!s) return null;

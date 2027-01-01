@@ -513,6 +513,25 @@ export function brazier(lights: number, frame: number): Pix {
 
 // ---- helpers and spells ----
 
+/** A crossbow on three legs that shoots by itself. It points right. */
+export function turretTop(): Pix {
+  const p = new Pix(54, 40);
+  const [wood, iron, gold] = [ramp('#9a6a44'), ramp('#d6e2f0'), ramp('#ffc14a')];
+  p.limb(8, 20, 42, 20, 4, 3.4, wood);
+  for (const s of [-1, 1]) { p.limb(34, 20, 26, 20 + s * 15, 3, 1.8, wood); p.line(26, 20 + s * 15, 14, 20, pack([246, 234, 210])); }
+  p.limb(14, 20, 44, 20, 1.2, 1.2, iron);
+  p.poly([[44, 15], [53, 20], [44, 25]], iron);
+  p.ball(12, 20, 4.4, 4.4, gold);
+  return p.outline();
+}
+export function turretLegs(): Pix {
+  const p = new Pix(40, 34);
+  const wood = ramp('#8a5a3c');
+  for (const x of [7, 20, 33]) p.limb(20, 6, x, x === 20 ? 31 : 27, 3, 2, wood);
+  p.ball(20, 6, 6, 4.4, ramp('#a8b0c8'));
+  return p.outline();
+}
+
 export function treant(frame: number, swing: boolean): Pix {
   const p = new Pix(76, 84);
   const foot = 78;
@@ -600,6 +619,25 @@ export function spiritShot(frame: number): Pix {
   p.ball(21, 9, 5.4, 5.4, c);
   p.ball(22, 8, 2.4, 2.4, [WHITE, WHITE]);
   return p.outline(0.4);
+}
+
+/** A drop of water on its way. */
+export function dropShot(frame: number): Pix {
+  const p = new Pix(32, 20);
+  const c = ramp('#4ab0f4', 0.7);
+  p.limb(4, 10 + (frame - 1) * 2, 20, 10, 1, 6, c);
+  p.ball(21, 10, 7.4, 7, c);
+  p.ball(23, 7, 2.6, 2, [WHITE, WHITE]);
+  for (const [x, y] of [[6, 4], [3, 15], [10, 17]]) p.ball(x + frame * 2, y, 1.4, 1.4, c);
+  return p.outline(0.4);
+}
+/** A blade of wind. */
+export function gustShot(frame: number): Pix {
+  const p = new Pix(34, 30);
+  const c = ramp('#a8f0d8', 0.8);
+  for (let a = -1.25; a < 1.25; a += 0.02) { const k = Math.cos(a * 1.2); for (let d = 0; d < 6 * k; d += 0.5) p.set(10 + Math.cos(a) * (19 - d), 15 + Math.sin(a) * (14 - d * 0.7), d < 1.6 ? WHITE : c[4 - Math.min(3, Math.floor(d / 1.6))]); }
+  for (const y of [8, 15, 22]) p.line(2 + ((frame * 5 + y) % 7), y, 14, y, c[4]);
+  return p.outline(0.3);
 }
 
 function gem(c: Ramp, shape: [number, number][], w: number, h: number): Pix {

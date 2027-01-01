@@ -1,5 +1,6 @@
 // The pause menu, with pages for the keys and for how to play.
 import { bodyOf, MARKS } from '../data/bosses';
+import { PASSIVES, SIGN, STYLES } from '../data/ordeals';
 import { HARD, LANDS } from '../data/land';
 import type { Device, Input } from '../input/input';
 import { ACTS, boardOf, BOARDS, FIXED, keyName, type Act, type Board, type Keys } from '../input/keys';
@@ -7,18 +8,22 @@ import { boss } from '../render/bosses';
 import { foe } from '../render/foes';
 import type { Biome } from '../sim/map';
 import { begun, OpenWorld } from '../sim/openworld';
+import { isOut, roverAt, roverWins } from '../sim/tales';
+import { BEAST_IDS, CHAPTER_HOW, PATRONS, ROVER, TALES } from '../data/tales';
+import { KEEPSAKES } from '../data/spoils';
 import { backup, canUndo, readBackup, restore, undoRestore, type Backup } from '../save';
 import type { World } from '../sim/world';
 import { button, el, picture } from './dom';
+import { pinchSize, sizeButtons, sizeText } from './size';
 import { characters, controlCards } from './lobby';
 import { isTouch } from '../input/touch';
 import { cleanCode, type Room } from '../net/room';
 import type { OrderArgs, OrderName } from '../sim/orders';
-import { ACT_NAMES, BACKUP, HELP, MENU, NET, TEXT } from './strings';
+import { ACT_NAMES, BACKUP, HELP, MENU, NET, TALE_TEXT, TEXT, WAYS } from './strings';
 import { clampZoom, keepSettings, settings, ZOOM } from './settings';
 
-export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string, back?: boolean): void; keep(): void; reload(): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
-type Page = 'main' | 'controls' | 'help' | 'lands' | 'online' | 'backup';
+export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; speak(): boolean; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string, back?: boolean): void; keep(): void; reload(): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
+type Page = 'main' | 'tales' | 'controls' | 'help' | 'lands' | 'online' | 'backup';
 
 export class Menu {
   open = false;
@@ -35,6 +40,7 @@ export class Menu {
   constructor(parent: HTMLElement, private world: World, private input: Input, private keys: Keys, private actions: MenuActions) {
     this.root.hidden = true;
     parent.append(this.root);
+    pinchSize(this.root);
   }
 
   show(page: Page = 'main') {
@@ -76,7 +82,7 @@ export class Menu {
 
   private draw() {
     this.root.className = `pause ${this.page}`;
-    this.root.replaceChildren(...(this.page === 'main' ? this.main() : this.page === 'controls' ? this.controls() : this.page === 'lands' ? this.lands() : this.page === 'online' ? this.online() : this.page === 'backup' ? this.backup() : this.help()));
+    this.root.replaceChildren(...(this.page === 'main' ? this.main() : this.page === 'controls' ? this.controls() : this.page === 'lands' ? this.lands() : this.page === 'tales' ? this.tales() : this.page === 'online' ? this.online() : this.page === 'backup' ? this.backup() : this.help()));
   }
 
   private main(): HTMLElement[] {
@@ -89,7 +95,7 @@ export class Menu {
     const list = el('div', 'list');
     list.append(
       button(TEXT.resume, () => this.actions.resume(), 'first'),
-      ...(open ? [button(MENU.lands, () => this.go('lands')), button(MENU.online, () => this.go('online'))] : []),
+      ...(open ? [button(MENU.lands, () => this.go('lands')), button(TALE_TEXT.page, () => this.go('tales')), button(MENU.online, () => this.go('online'))] : []),
       button(MENU.controls, () => this.go('controls')),
       button(MENU.help, () => this.go('help')),
       ...(open ? [button(MENU.backup, () => this.go('backup'))] : []),
@@ -109,12 +115,12 @@ export class Menu {
     const group = el('div', 'choice');
     HARD.forEach((h, i) => group.append(button(h.name, (b) => { this.actions.give('hard', [i]); for (const o of group.children) o.classList.toggle('on', o === b); }, w.hard === i ? 'on' : '')));
     row(TEXT.hard, group);
-    for (const [key, name] of [['volume', MENU.sound], ['music', MENU.music]] as const) {
+    for (const [key, name] of [['volume', MENU.sound], ['music', MENU.music], ['voice', MENU.voice]] as const) {
       const slider = document.createElement('input');
       Object.assign(slider, { type: 'range', min: '0', max: '100', value: String(Math.round(settings[key] * 100)) });
       slider.setAttribute('aria-label', name);
       slider.addEventListener('input', () => { settings[key] = Number(slider.value) / 100; keepSettings(); this.actions.volume(); });
-      row(name, slider);
+      row(name, slider, ...(key === 'voice' ? [button(MENU.tryVoice, (b) => { b.textContent = this.actions.speak() ? MENU.trying : MENU.noVoice; }, 'small')] : []));
     }
     const view = document.createElement('input');
     const size = el('b', 'much', `${Math.round(settings.zoom * 100)}%`);
@@ -122,6 +128,10 @@ export class Menu {
     view.setAttribute('aria-label', MENU.zoom);
     view.addEventListener('input', () => { settings.zoom = clampZoom(Number(view.value) / 100); size.textContent = `${Math.round(settings.zoom * 100)}%`; keepSettings(); });
     row(MENU.zoom, view, size);
+    const words = el('b', 'much', sizeText());
+    const sizes = sizeButtons();
+    sizes.addEventListener('click', () => { words.textContent = sizeText(); });
+    row(MENU.size, sizes, words);
     for (const key of ['shake', 'numbers'] as const) {
       const b = button(settings[key] ? MENU.on : MENU.off, () => { settings[key] = !settings[key]; keepSettings(); b.textContent = settings[key] ? MENU.on : MENU.off; b.classList.toggle('on', settings[key]); }, settings[key] ? 'on' : '');
       row(MENU[key], b);
@@ -267,7 +277,7 @@ export class Menu {
     top.append(words, go);
     side.append(top);
     land.sites.forEach((site, s) => {
-      const { wins, level, marks } = w.rival(this.landAt, s);
+      const { wins, level, marks, style, passives } = w.rival(this.landAt, s);
       const row = el('div', wins ? 'rival' : 'rival shut');
       const last = site.waves[site.waves.length - 1];
       const faces = el('div', 'faces');
@@ -279,9 +289,13 @@ export class Menu {
       if (wins) {
         const chips = el('div', 'chips');
         chips.append(el('span', 'lv', MENU.next(level)));
+        if (style && last.bosses) { const c = el('span', 'style', STYLES[style].name); c.title = STYLES[style].text; chips.append(c); }
+        if (last.bosses) for (const m of passives) { const c = el('span', 'gift', PASSIVES[m].name); c.title = PASSIVES[m].text; chips.append(c); }
         for (const m of marks) { const c = el('span', '', MARKS[m].name); c.title = MARKS[m].text; chips.append(c); }
         about.append(chips);
-        if (marks.length) about.append(el('p', 'note', marks.map((m) => MARKS[m].text).join('；')));
+        const notes = [...(style && last.bosses ? [STYLES[style].text] : []), ...(last.bosses ? passives.map((m) => PASSIVES[m].text) : []), ...marks.map((m) => MARKS[m].text)];
+        if (notes.length) about.append(el('p', 'note', notes.join('；')));
+        if (last.bosses) about.append(el('p', 'note', last.bosses.map((id) => `絕技「${SIGN[id].name}」：${SIGN[id].text}`).join('　')));
       }
       const fight = button(wins ? MENU.fight : MENU.notYet, () => this.actions.visit(this.landAt, s), wins ? 'danger' : '');
       fight.disabled = !wins || !w.canLeave;
@@ -291,6 +305,64 @@ export class Menu {
     const body = el('div', 'landbody');
     body.append(list, side);
     sheet.append(head, el('p', 'sub', w.canLeave ? MENU.landsSub : MENU.landWait), body);
+    return [sheet];
+  }
+
+  // ---- the old stories ----
+
+  private tales(): HTMLElement[] {
+    const w = this.world as OpenWorld;
+    const sheet = el('div', 'sheet wide');
+    const head = el('div', 'headline');
+    head.append(el('h2', '', TALE_TEXT.page), button(MENU.back, () => this.leavePage()));
+    const list = el('div', 'talelist');
+    const fly = (land: number) => {
+      const b = button(land === w.landIndex ? TALE_TEXT.here : TALE_TEXT.go(LANDS[land].name), () => this.actions.visit(land, -1), land === w.landIndex ? '' : 'first');
+      b.disabled = land === w.landIndex || !w.canLeave;
+      return b;
+    };
+    for (const id of BEAST_IDS) {
+      const tale = TALES[id];
+      const known = isOut(w, id);
+      const done = w.tales[id] ?? 0;
+      const card = el('div', `tale${known ? '' : ' shut'}${done > 2 ? ' won' : ''}${w.track === id ? ' on' : ''}`);
+      const pic = picture(this.face(id, () => boss(id, 'move', 0, 0).canvas()), done > 2 ? '' : 'shade');
+      const words = el('div', 'words');
+      words.append(el('h3', '', known ? tale.name : TEXT.hidden), el('p', 'note', known ? `「${tale.rumour}」` : tale.last ? TALE_TEXT.sealedLast : TALE_TEXT.sealed(LANDS[tale.from].name)));
+      if (known) {
+        const steps = el('ol');
+        tale.chapters.forEach((c, n) => {
+          const li = el('li', n < done ? 'done' : n === done ? 'now' : '');
+          li.append(el('b', '', n <= done ? c.name : TEXT.hidden), el('small', '', n <= done ? LANDS[c.land].name : ''));
+          steps.append(li);
+        });
+        words.append(steps);
+        if (done < 3) { const c = tale.chapters[done]; words.append(el('p', '', c.hint), el('p', 'note', `${TALE_TEXT.how}：${CHAPTER_HOW[c.kind]}`)); }
+        else { const q = w.quarry(id); words.append(el('p', '', TALE_TEXT.over), el('p', 'note', `${TALE_TEXT.wins(q.wins)}　${TALE_TEXT.next(q.level)}${q.style ? `　${STYLES[q.style].name}` : ''}`)); }
+        words.append(el('p', 'note gift', `${TALE_TEXT.gifts}：${KEEPSAKES[id].name}、${done > 2 ? '更好的裝備' : `坐騎、造型、守護神獸「${PATRONS[id].name}」`}`));
+      }
+      const acts = el('div', 'acts');
+      if (known) {
+        if (done < 3) acts.append(button(w.track === id ? TALE_TEXT.following : TALE_TEXT.follow, () => { this.actions.give('track', [w.track === id ? null : id]); setTimeout(() => this.refresh('tales'), 120); }, w.track === id ? 'on' : ''));
+        acts.append(fly(tale.chapters[Math.min(2, done)].land));
+      }
+      card.append(pic, words, acts);
+      list.append(card);
+    }
+    const wins = roverWins(w);
+    const card = el('div', `tale rover${wins ? ' won' : ''}`);
+    const words = el('div', 'words');
+    const at = roverAt(w);
+    const from = w.players.find((p) => p.active);
+    words.append(el('h3', '', TALE_TEXT.rover), el('p', '', TALE_TEXT.roverAbout));
+    if (at && from) {
+      const turn = Math.atan2(at.y - from.y, at.x - from.x);
+      words.append(el('p', 'note gift', TALE_TEXT.roverHere(TEXT.steps(WAYS[Math.round((turn / (Math.PI * 2)) * 8 + 8) % 8], Math.round(Math.hypot(at.x - from.x, at.y - from.y) / 100) * 10))));
+    } else words.append(el('p', 'note', w.known < ROVER.from ? TALE_TEXT.roverNo : TALE_TEXT.roverGone));
+    if (wins) words.append(el('p', 'note', `${TALE_TEXT.wins(wins)}　${TALE_TEXT.next(w.quarry('rover').level)}`));
+    card.append(picture(this.face('rover', () => boss('rover', 'move', 0, 0).canvas()), wins ? '' : 'shade'), words, el('div', 'acts'));
+    list.append(card);
+    sheet.append(head, el('p', 'sub', w.canLeave ? TALE_TEXT.sub : MENU.landWait), list);
     return [sheet];
   }
 

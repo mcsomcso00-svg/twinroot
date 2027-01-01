@@ -274,4 +274,140 @@ export const DRESS: Record<Exclude<SkinId, 'plain'>, Dress> = {
       star(p, cx + 11, cy - 11, ramp('#8ae0ff')[4]);
     },
   },
+  steamer: {
+    coat: ramp('#2a9a7a'), sleeve: ramp('#e8fff4', 0.7), trim: GOLD, shoe: ramp('#1f6a5a'), legs: ramp('#e8fff4', 0.7), scarf: ramp('#9af0d0'), skirt: 11, flare: 3, hem: GOLD,
+    behind(p, f) { const g = ramp('#4ac8a0'); for (let i = 0; i < 7; i++) { const t = i / 6; p.ball(f.cx - 7 - t * 13, f.foot - 14 - f.bob - Math.sin(t * 4 + f.wave * 0.2) * 5 - t * 8, 3.6 - t * 1.4, 3.4 - t * 1.2, g); p.poly([[f.cx - 8 - t * 13, f.foot - 18 - f.bob - t * 9], [f.cx - 9 - t * 13, f.foot - 23 - f.bob - t * 9], [f.cx - 5 - t * 13, f.foot - 18 - f.bob - t * 9]], GOLD); } },
+    chest(p, f) {
+      for (let y = 0; y < 4; y++) for (let x = -2; x <= 2; x++) p.ball(f.cx + x * 3.6 + (y % 2) * 1.8, f.top + 4 + y * 3.6, 1.7, 1.5, ramp(y % 2 ? '#4ac8a0' : '#7ae8c0'));
+      if (!f.back) { p.ball(f.cx + 1, f.top + 8, 3, 3, ramp('#fff6e0', 0.6)); for (const a of [0, 1, 2]) p.line(f.cx + 1, f.top + 6, f.cx - 1 + a * 2, f.top + 9, ramp('#d8b090')[2]); }
+    },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      const cane = ramp('#dcae68');
+      // A bamboo steamer with the lid a little open, and two buns that look out.
+      p.poly([[cx - 13, cy - 13], [cx + 11, cy - 13], [cx + 10, cy - 5], [cx - 12, cy - 5]], cane, (x, y) => 0.76 - ((x + 60) % 5 === 0 ? 0.24 : 0) - (y === Math.round(cy - 9) ? 0.3 : 0));
+      for (const x of [-7, 0, 6]) { p.ball(cx + x, cy - 14, 3.8, 3.4, ramp('#fffaf0', 0.5)); p.set(cx + x - 1, cy - 14, INK); p.set(cx + x + 1, cy - 14, INK); }
+      p.limb(cx - 14, cy - 16, cx + 9, cy - 19, 2.4, 2.4, cane, (x) => (x % 4 === 0 ? -0.24 : 0));
+      p.ball(cx - 2, cy - 20, 1.8, 1.4, cane);
+      for (const [x, y] of [[13, -17], [15, -20], [12, -22]]) p.ball(cx + x, cy + y + f.wave * 0.3, 2, 1.8, ramp('#ffffff', 0.4));
+    },
+  },
+  shutter: {
+    coat: ramp('#dfe4ee'), sleeve: ramp('#5a6478'), trim: RED, shoe: ramp('#3a4256'), legs: ramp('#5a6478'), scarf: RED, skirt: 7, flare: 1, hem: ramp('#5a6478'), hood: true,
+    behind: (p, f) => tail(p, f, ramp('#f0f2f8', 0.7), ramp('#5a6478'), 12, 3),
+    chest(p, f) { for (let y = 3; y < 17; y += 3) p.rect(f.cx - 8, f.top + y, 17, 1, ramp('#8a94aa')[2]); if (!f.back) { p.rect(f.cx - 2, f.top + 10, 5, 4, GOLD[3]); p.rect(f.cx, f.top + 11, 1, 2, INK); } },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      hood(p, f, ramp('#eef1f8', 0.7), ramp('#5a6478')[3]);
+      pair(f, (side, x) => { p.ball(x + side * 10, cy - 11, 4.4, 4.4, ramp('#eef1f8', 0.7)); p.ball(x + side * 10, cy - 10.6, 2.2, 2.2, ramp('#ffb0b8')); });
+      // The mark on the forehead: three slats and a bar.
+      for (const d of [0, 3, 6]) p.rect(cx - 4, cy - 13 + d, 9, 1, ramp('#3a4256')[2]);
+      p.rect(cx, cy - 14, 1, 9, ramp('#3a4256')[2]);
+      if (!f.back) pair(f, (side, x) => { for (const d of [0, 3]) p.line(x + side * 8, cy + 5 + d, x + side * 13, cy + 4 + d, ramp('#5a6478')[2]); });
+    },
+  },
+  lantern: {
+    coat: ramp('#f04a2a'), sleeve: ramp('#ffb03a'), trim: GOLD, shoe: ramp('#a81f1a'), legs: ramp('#ffe0b0', 0.7), scarf: GOLD, skirt: 12, flare: 6, hem: GOLD,
+    behind(p, f) { for (const [i, s] of [-1, 1].entries()) for (let k = 0; k < 4; k++) p.limb(f.cx + s * 4, f.top + 5, f.cx + s * (20 - k * 2), f.top - 4 + k * 6 + f.wave * (i ? 1 : -1) * 0.5, 2.8, 1.2, ramp(k % 2 ? '#ffc83a' : '#ff6a3a', 0.7)); },
+    chest(p, f) { for (const x of [-7, -3, 1, 5]) p.line(f.cx + x, f.top + 12, f.cx + x * 1.4, f.foot - 11 - f.bob, GOLD[3]); if (!f.back) p.ball(f.cx + 1, f.top + 7, 3, 3.4, ramp('#fff0a0', 0.4)); },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      p.rect(cx - 5, cy - 11, 11, 2, GOLD[3]);
+      p.ball(cx, cy - 15, 9.4, 6.4, ramp('#f04a2a'), { bump: (x, y) => (Math.abs(x - cx) % 4 === 0 ? -0.2 : 0) + ((x - cx) ** 2 / 30 + (y - cy + 14) ** 2 / 18 < 1 ? 0.26 : 0) });
+      p.rect(cx - 4, cy - 22, 9, 2, GOLD[4]);
+      p.limb(cx, cy - 22, cx, cy - 24, 1, 1, GOLD);
+      pair(f, (side, x) => { p.line(x + side * 10, cy - 7, x + side * 13, cy + 1 + f.wave * 0.3, GOLD[2]); p.ball(x + side * 13, cy + 3 + f.wave * 0.3, 2.6, 3, ramp('#ff6a3a', 0.6)); p.rect(x + side * 13, cy + 6 + f.wave * 0.3, 1, 3, GOLD[3]); });
+      p.rect(cx - 11, cy - 8, 23, 2, GOLD[3]);
+    },
+  },
+  well: {
+    coat: ramp('#2a4a5a'), sleeve: ramp('#3f6a78'), trim: ramp('#8ad0c8'), shoe: ramp('#1f3440'), legs: ramp('#2a3a4a'), scarf: ramp('#8ad0c8'), skirt: 9, flare: 2, hem: ramp('#8ad0c8'),
+    behind(p, f) {
+      // A shell of stones behind the back, round like the mouth of a well.
+      p.ball(f.cx - 3, f.top + 10, 16, 15, ramp('#8a9aa0'), { bump: (x, y) => ((x + ((y >> 2) % 2) * 4) % 8 === 0 || y % 4 === 0 ? -0.26 : 0) });
+    },
+    chest(p, f) { if (f.back) { p.ball(f.cx, f.top + 9, 9, 9, ramp('#8a9aa0')); p.ball(f.cx, f.top + 9, 6, 6, ramp('#1f3a5a')); return; } for (const y of [5, 9]) p.ball(f.cx + 1, f.top + y, 1.5, 1.5, ramp('#8ad0c8')); },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      // A little roof over the head, a rope and a bucket.
+      p.poly([[cx - 16, cy - 8], [cx - 1, cy - 21], [cx + 14, cy - 8]], ramp('#3a5a6a'), (_, y) => 0.8 - ((y + 200) % 4 === 0 ? 0.34 : 0));
+      p.rect(cx - 17, cy - 8, 33, 2, ramp('#1f3440')[3]);
+      p.ball(cx - 1, cy - 21, 2.4, 2.4, ramp('#8ad0c8'));
+      const s = f.wave * 0.4;
+      p.line(cx + 14, cy - 7, cx + 14 + s, cy + 2, ramp('#d8b070')[3]);
+      p.poly([[cx + 10 + s, cy + 2], [cx + 18 + s, cy + 2], [cx + 17 + s, cy + 8], [cx + 11 + s, cy + 8]], ramp('#b8743a'));
+      p.rect(cx + 11 + s, cy + 3, 7, 1, ramp('#6ac8f0')[4]);
+    },
+  },
+  jade: {
+    coat: ramp('#e8fff0', 0.7), sleeve: ramp('#9af0c8'), trim: GOLD, shoe: GOLD, legs: ramp('#e8fff0', 0.7), scarf: ramp('#ffe08a'), skirt: 13, flare: 7, hem: ramp('#7ad8a8'),
+    behind(p, f) { for (let i = 0; i < 5; i++) { const a = Math.PI * (1.05 + i * 0.12); p.limb(f.cx - 5, f.foot - 16 - f.bob, f.cx - 5 + Math.cos(a) * 19, f.foot - 14 - f.bob + Math.sin(a) * 19 + f.wave, 2.6, 1, ramp(i % 2 ? '#ffc83a' : '#ff9a4a', 0.7)); } },
+    chest(p, f) { for (const [x, y] of [[-6, 14], [0, 17], [6, 14], [-3, 20], [4, 21]]) star(p, f.cx + x, f.top + y, GOLD[4], 1); if (!f.back) { p.ball(f.cx + 1, f.top + 7, 2.6, 2.6, ramp('#5ad0a0')); p.ball(f.cx + 1, f.top + 7, 1, 1, GOLD); } },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      // One tall horn and a mane of small flames.
+      for (let i = 0; i < 7; i++) p.ball(cx - 12 + i * 3.8, cy - 8 - Math.sin((i / 6) * Math.PI) * 5, 3, 2.6, ramp(i % 2 ? '#ffc83a' : '#ff9a4a'));
+      p.limb(cx, cy - 13, cx + 3, cy - 22, 2.8, 0.9, GOLD, (_, y) => (y % 3 === 0 ? -0.3 : 0));
+      star(p, cx + 3, cy - 23, GOLD[5], 1);
+      pair(f, (side, x) => p.limb(x + side * 9, cy - 7, x + side * 16, cy - 11, 2.6, 1.1, ramp('#9af0c8')));
+      p.rect(cx - 11, cy - 7, 23, 1, ramp('#5ad0a0')[3]);
+    },
+  },
+  hawker: {
+    coat: ramp('#3a6ad0'), sleeve: ramp('#ffffff', 0.5), trim: ramp('#ffb04a'), shoe: ramp('#5ac8f0'), legs: ramp('#8a7a5a'), scarf: ramp('#ffffff', 0.5), skirt: 5, flare: 0,
+    behind(p, f) { for (const [x, y, c] of [[-15, 8, '#e8483a'], [-18, 16, '#3a8ae8'], [-12, 20, '#ffd24a']] as const) { p.limb(f.cx - 6, f.top + 6, f.cx + x, f.top + y + f.wave * 0.4, 1, 1, ramp('#d8b070')); p.ball(f.cx + x, f.top + y + 4 + f.wave * 0.4, 4.4, 4.8, ramp(c)); } },
+    chest(p, f) {
+      // An apron with grease on it, and the money bag in front.
+      if (f.back) { p.line(f.cx - 7, f.top + 12, f.cx + 8, f.top + 12, WHITE); return; }
+      p.poly([[f.cx - 5, f.top + 3], [f.cx + 6, f.top + 3], [f.cx + 8, f.foot - 11 - f.bob], [f.cx - 7, f.foot - 11 - f.bob]], ramp('#fff4d8', 0.6));
+      for (const [x, y] of [[-3, 9], [4, 14], [0, 18]]) p.ball(f.cx + x, f.top + y, 1.6, 1.1, ramp('#d8a050'));
+      p.rect(f.cx - 5, f.foot - 16 - f.bob, 11, 4, ramp('#8a4a2a')[3]);
+      p.rect(f.cx, f.foot - 16 - f.bob, 1, 4, GOLD[4]);
+    },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      // A wide straw hat with a towel under it.
+      p.ball(cx - 1, cy - 6, 18, 4.4, ramp('#e8c878'), { bump: (x, y) => ((x + y) % 4 === 0 ? -0.2 : 0) });
+      p.ball(cx - 1, cy - 11, 10, 6.4, ramp('#e8c878'), { bump: (x, y) => ((x - y + 90) % 4 === 0 ? -0.2 : 0) });
+      p.rect(cx - 10, cy - 9, 19, 2, RED[3]);
+      pair(f, (side, x) => p.limb(x + side * 11, cy - 3, x + side * 12, cy + 7, 2.2, 1.7, ramp('#ffffff', 0.5)));
+      p.limb(cx + 8, cy - 9, cx + 15, cy - 20, 0.9, 0.9, ramp('#d8a870'));
+      for (const [x, y] of [[10, -12], [12, -16], [14, -19]]) p.ball(cx + x, cy + y, 2.3, 2.3, ramp('#ffb83a'));
+    },
+  },
+  weather: {
+    coat: ramp('#3a8ad8'), sleeve: ramp('#8ad0ff'), trim: ramp('#fff0a0'), shoe: ramp('#ffd24a'), legs: ramp('#fff0a0'), scarf: ramp('#ffffff', 0.5), skirt: 8, flare: 3, hem: ramp('#ffffff', 0.5),
+    chest(p, f) { for (let i = 0; i < 6; i++) p.line(f.cx - 7 + i * 3, f.top + 13 + (i % 2) * 3, f.cx - 8 + i * 3, f.top + 16 + (i % 2) * 3, ramp('#d8f4ff')[4]); if (!f.back) { p.ball(f.cx + 1, f.top + 7, 3.2, 3.2, ramp('#ffd24a')); p.ball(f.cx + 3, f.top + 9, 3, 2, ramp('#ffffff', 0.4)); } },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      // A cloud sits there. Sometimes it rains, sometimes the sun looks over it.
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + f.phase * 0.2; p.line(cx + 7 + Math.cos(a) * 6, cy - 17 + Math.sin(a) * 6, cx + 7 + Math.cos(a) * 8, cy - 17 + Math.sin(a) * 8, GOLD[4]); }
+      p.ball(cx + 7, cy - 17, 5.2, 5.2, ramp('#ffd24a'));
+      for (const [x, y, r] of [[-9, -11, 5], [-3, -15, 6.4], [5, -14, 6], [10, -10, 4.4], [0, -10, 7]]) p.ball(cx + x, cy + y, r, r * 0.86, ramp('#ffffff', 0.5));
+      for (const x of [-12, 13]) for (const d of [0, 5]) p.line(cx + x, cy - 5 + d, cx + x - 1, cy - 3 + d, ramp('#6ac0ff')[4]);
+      p.poly([[cx - 8, cy - 7], [cx - 4, cy - 7], [cx - 7, cy - 2], [cx - 4, cy - 2], [cx - 10, cy + 4], [cx - 8, cy - 1], [cx - 11, cy - 1]], ramp('#ffe04a', 0.5));
+    },
+  },
+  arcade: {
+    coat: ramp('#5a3aa8'), sleeve: ramp('#6affc0', 0.7), trim: ramp('#ffe04a', 0.5), shoe: ramp('#ff5a8a'), legs: ramp('#2a2048'), scarf: ramp('#ff5a8a'), skirt: 5, flare: 0, hem: ramp('#6affc0', 0.6),
+    chest(p, f) {
+      if (f.back) { p.stamp(['..x..', '.xxx.', 'xxxxx', 'x.x.x'], { x: ramp('#6affc0', 0.5)[4] }, f.cx - 2, f.top + 7); return; }
+      // A screen with something small to shoot at.
+      p.rect(f.cx - 6, f.top + 5, 13, 10, INK);
+      p.stamp(['x.x', 'xxx', 'x.x'], { x: ramp('#6affc0', 0.4)[4] }, f.cx - 4, f.top + 7);
+      p.stamp(['x.x', 'xxx', 'x.x'], { x: ramp('#ff8ad0', 0.4)[4] }, f.cx + 2, f.top + 6);
+      p.rect(f.cx, f.top + 13, 2, 1, WHITE);
+    },
+    hat(p, f) {
+      const { cx, head: cy } = f;
+      // A cap worn backwards, with a joystick and two buttons on top.
+      p.ball(cx - 1, cy - 8, 12.4, 7, ramp('#5a3aa8'), { keep: (_, y) => y < cy - 4 });
+      p.limb(cx - 10, cy - 5, cx - 18, cy - 4, 2.2, 1.6, ramp('#ff5a8a'));
+      p.rect(cx - 13, cy - 6, 25, 2, ramp('#6affc0', 0.5)[4]);
+      p.limb(cx - 2, cy - 14, cx - 1 + f.wave * 0.5, cy - 18, 1.3, 1.3, ramp('#c8ccd8'));
+      p.ball(cx - 1 + f.wave * 0.5, cy - 20, 3.2, 3.2, RED);
+      p.ball(cx + 6, cy - 14, 2, 1.6, ramp('#ffe04a', 0.5));
+      p.ball(cx - 8, cy - 13, 2, 1.6, ramp('#5ad0ff', 0.5));
+    },
+  },
 };

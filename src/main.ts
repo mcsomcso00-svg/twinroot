@@ -13,6 +13,7 @@ import { WAITS } from './data/jokes';
 import { LANDS } from './data/land';
 import { cameHome, OpenWorld, type Save } from './sim/openworld';
 import { carryOut, type Give } from './sim/orders';
+import { roverAt } from './sim/tales';
 import { World } from './sim/world';
 import { choose, chosen, loadGame, storeGame, wipeGame } from './save';
 import { Book } from './ui/book';
@@ -21,16 +22,24 @@ import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Minimap } from './ui/minimap';
 import { clampZoom, keepSettings, settings } from './ui/settings';
-import { NET, TEXT, TOUCH } from './ui/strings';
+import { setSize } from './ui/size';
+import { NET, TEXT, TOUCH, TRY_LINE } from './ui/strings';
 import { Touch } from './ui/touch';
+import { Voice } from './audio/voice';
 import './ui/style.css';
 
 const arena = new URLSearchParams(location.search).get('mode') === 'arena';
 const open = arena ? null : new OpenWorld(Date.now(), loadGame());
 const world = open ?? new World(Date.now());
 const sound = new Sound();
+setSize(settings.size);
 sound.volume = settings.volume;
 sound.music.volume = settings.music;
+const voice = new Voice();
+voice.volume = settings.voice;
+voice.sting = (kind, v) => sound.sting(kind, v);
+voice.babble = (p, tone, v) => sound.babble(p, tone, v);
+voice.hush = (on) => sound.music.duck(on);
 const scene = new GameScene();
 const surface = document.getElementById('game')!;
 const hudRoot = document.getElementById('hud')!;
@@ -100,7 +109,7 @@ const hud = new Hud(hudRoot, {
   online: () => menu.show('online'),
   backup: () => menu.show('backup'),
   pick,
-  start: () => { wide(); input.touch(); input.confirm(); },
+  start: () => { wide(); input.sit(isTouch()); input.confirm(); },
   duel: (id, no) => {
     give(id, 'duel', [no]);
     // At one keyboard nobody has to be asked: they sit next to each other.
@@ -177,7 +186,8 @@ const menu = new Menu(hudRoot, world, input, KEYS, {
     wipeGame();
     location.reload();
   },
-  volume: () => { sound.volume = settings.volume; sound.music.volume = settings.music; },
+  volume: () => { sound.volume = settings.volume; sound.music.volume = settings.music; voice.volume = settings.voice; },
+  speak: () => { sound.unlock(); voice.try(TRY_LINE, world.players[0].hero.skin); return voice.real; },
   keysChanged: () => hud.refresh(),
   visit: (land, site) => give(me(), 'visit', [land, site], (ok) => { if (ok) resume(); }),
 });
@@ -236,14 +246,31 @@ let battle = 0;
 function mood(): Mood {
   if (world.phase === 'lobby') return 'title';
   if (open?.party) return open.party.t < PARTY.dance ? 'dance' : 'victory';
-  if (open?.duel && open.duel.state !== 'ask') return open.duel.state === 'over' ? 'victory' : 'boss';
+  if (open?.duel && open.duel.state !== 'ask') return open.duel.state === 'over' ? 'victory' : 'duel';
   const [lord] = world.lords;
-  if (lord) return lord.stage > 0 ? 'rage' : 'boss';
+  const deep = open ? (open.landIndex > 6 ? 2 : open.landIndex > 2 ? 1 : 0) : 0;
+  if (lord) {
+    if (lord.boss === 'rover') return 'rover';
+    if (open?.lair) return lord.stage > 1 ? 'myth' : 'beast';
+    // The first body has the song of its part of the world, the last one always the fastest.
+    return lord.stage > 1 || (lord.stage > 0 && !deep) ? 'rage' : (['boss', 'crown', 'nightmare'] as const)[deep];
+  }
+  const trial = world.phase === 'fight' || world.phase === 'rest';
+  if (trial) { battle = performance.now() + 2500; return 'captain'; }
   const calm = open ? TUNE_OF[open.plan.element] ?? 'grass' : 'grass';
   // Fights begin at once, but the music stays a while so that it does not jump back and forth.
   const near = world.enemies.filter((e) => e.awake && !e.hidden && world.players.some((p) => p.active && Math.hypot(e.x - p.x, e.y - p.y) < 420)).length;
-  if (world.phase === 'fight' || near >= 2) battle = performance.now() + 6000;
-  return performance.now() < battle ? 'fight' : calm;
+  if (near >= 2) battle = performance.now() + 6000;
+  const chapter = open?.tale;
+  if (chapter) return chapter.kind === 'riddle' ? 'quiz' : chapter.kind === 'guard' || chapter.kind === 'lever' ? 'guard' : chapter.kind === 'feed' ? calm : 'tale';
+  if (performance.now() < battle) return (['fight', 'skirmish', 'brawl'] as const)[deep];
+  if (open) {
+    const by = (o: { x: number; y: number } | null, r: number) => !!o && world.players.some((p) => p.active && Math.hypot(o.x - p.x, o.y - p.y) < r);
+    if (open.around.race || open.quest.hold.some((t, i) => t > 0 && !open.tasks[i])) return 'guard';
+    if (by(open.shop, 150) || by(roverAt(open), 220) || open.lively.spots.some((o) => o.kind === 'stall' && by(o, 110))) return 'market';
+    if (open.land.shrines.some((o, i) => open.shrines[i] && by(o, 130)) || open.land.features.some((f) => f.kind === 'folk' && by(f, 130))) return 'camp';
+  }
+  return calm;
 }
 
 function leaveRoom() {
@@ -277,7 +304,7 @@ function resume() {
 }
 
 /** Things nobody wants to do twice. */
-const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch', 'mount', 'title', 'skin', 'secret', 'trade']);
+const WORTH_KEEPING = new Set(['shrine', 'chest', 'cleanse', 'level', 'travel', 'altar', 'task', 'feature', 'rematch', 'mount', 'title', 'skin', 'secret', 'trade', 'tale']);
 
 function keep() {
   if (!open || !saving) return;
@@ -285,12 +312,11 @@ function keep() {
   else if (own && open.players[1].visitor) storeGame(own = cameHome(own, open.character(1)));
 }
 
-addEventListener('keydown', () => sound.unlock());
-addEventListener('mousedown', () => sound.unlock());
-addEventListener('touchend', () => sound.unlock());
+const wake = () => { sound.unlock(); voice.unlock(); };
+for (const type of ['keydown', 'mousedown', 'touchend']) addEventListener(type, wake);
 addEventListener('blur', () => { if (!room?.step && !book.open && !menu.open && !minimap?.big && (world.phase === 'fight' || world.phase === 'explore')) menu.show(); });
 addEventListener('pagehide', keep);
-document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); voice.stop(); } });
 
 /** One frame while the other player is at another device. Nothing pauses: looking into the bag leaves this hero standing still. */
 function online(delta: number, line: NonNullable<Room['step']>) {
@@ -360,6 +386,7 @@ game.scene.add('game', scene, true, {
     },
     event: (e: World['events'][number]) => {
       sound.play(e);
+      voice.hear(e, world);
       hud.event(e, world);
       if (e.type === 'atlas') minimap?.show();
       if (WORTH_KEEPING.has(e.type)) keep();

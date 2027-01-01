@@ -35,6 +35,12 @@ export const BOSS_SEALS: Record<BossId, (SealKind | null)[]> = {
   neon: [null, 'lights', 'memory', null, 'evade'],
   // These three have a rule of their own.
   red: [null, null, null], green: [null, null, null], white: [null, null, null],
+  azure: [null, 'ring', null, 'lights'],
+  tiger: [null, 'order', null, 'plates'],
+  scarlet: [null, 'memory', 'pillars', null],
+  deep: [null, 'plates', null, 'carry'],
+  qilin: [null, 'together', 'order', null, 'evade'],
+  rover: [null, 'lure', null, 'freeze'],
   triad: [null, null, 'memory', 'carry', null, 'pillars', 'together'],
 };
 export const SEAL = {
@@ -70,7 +76,9 @@ export const BOSS_GIFTS: Record<BossId, GiftId[]> = {
   mire: ['mend'], bloom: ['mend', 'thorns'], stump: ['front', 'fury'], crown: ['leech', 'fury'], worm: ['front', 'mend'],
   sun: ['burn', 'fury'], moon: ['thief', 'far'], forge: ['burn', 'near'], spider: ['thorns', 'thief'], kraken: ['cold', 'mend'],
   hare: ['leech', 'far'], nameless: ['thorns', 'mend', 'fury'],
-  tick: ['front', 'fury'], neon: ['thief', 'leech'], red: ['burn'], green: ['far'], white: ['thorns'], triad: ['leech', 'far', 'fury'],
+  tick: ['front', 'fury'], neon: ['thief', 'leech'], red: ['burn'], green: ['far'], white: ['thorns'],
+  azure: ['far', 'mend'], tiger: ['fury', 'leech'], scarlet: ['burn', 'mend'], deep: ['front', 'cold'], qilin: ['thorns', 'fury'], rover: ['thief', 'fury'],
+  triad: ['leech', 'far', 'fury'],
 };
 export const GIFT = {
   mend: { wait: 4, share: 0.006 }, leech: 0.012, thorns: { every: 11, dur: 2.6, share: 0.04, again: 0.45 },
@@ -100,6 +108,12 @@ export const HARSH: Record<BossId, Harsh> = {
   red: { kind: 'core', from: 2, name: '火盆', colour: 0xff5a3a },
   green: { kind: 'isles', from: 2, name: '欠債', colour: 0x5ad07a },
   white: { kind: 'check', from: 2, name: '空格', colour: 0x8ab8ff },
+  azure: { kind: 'lanes', from: 1, name: '熱蒸氣', colour: 0x8ae8d8 },
+  tiger: { kind: 'check', from: 1, name: '鐵板', colour: 0xa8c0e8 },
+  scarlet: { kind: 'sector', from: 1, name: '炭火', colour: 0xff6a3a },
+  deep: { kind: 'core', from: 1, name: '井口', colour: 0x3a8ac0 },
+  qilin: { kind: 'isles', from: 1, name: '星海', colour: 0xffd86a },
+  rover: { kind: 'edge', from: 2, name: '雙黃線', colour: 0xffd23a },
   triad: { kind: 'edge', from: 2, name: '桌邊', colour: 0xffc04a },
 };
 export const GROUND = {

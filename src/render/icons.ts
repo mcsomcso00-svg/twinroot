@@ -1,4 +1,9 @@
 // Pictures for the skill tree, drawn the same way as everything else.
+import type { ArtId } from '../data/arts';
+import { NODE_OF } from '../data/skills';
+import { isArt } from '../sim/ways';
+import type { CoreSkill, SkillId } from '../sim/types';
+import { artIcon } from './arts';
 import { bloom, heart } from './nature';
 import { weapon } from './people';
 import { firefly, meteor as rockFall, snare as trap, treant } from './places';
@@ -217,14 +222,34 @@ function draw(id: string): Pix {
     case 'u-snowball': p.ball(20, 18, 14, 14, ramp('#dff2ff')); curve(20, 18, 9, 0.4, 2.6, 2, cold[3]); flake(20, 16, 7); for (const [x, y] of [[3, 30], [6, 24], [2, 20]]) p.ball(x, y, 2, 2, ramp('#dff2ff')); break;
     case 'u-cage': for (const x of [5, 14, 23, 32]) { p.limb(x, 6, x, 32, 1.6, 1.6, stone); p.ball(x, 5, 3, 3, ramp('#ffe860')); } for (const y of [13, 22, 29]) for (let x = 5; x < 31; x += 4) p.line(x, y + (x % 8 ? 2 : -2), x + 4, y + (x % 8 ? -2 : 2), spark[5]); break;
     case 'u-dolls': for (const [x, y] of [[9, 9], [26, 8], [18, 22]]) { p.ball(x, y - 4, 3.4, 3.4, ramp('#fff2dc')); p.rect(x - 2, y - 1, 5, 7, ramp('#fff2dc')[4]); p.rect(x - 6, y, 13, 2, ramp('#fff2dc')[4]); p.rect(x - 4, y + 6, 3, 5, ramp('#fff2dc')[4]); p.rect(x + 2, y + 6, 3, 5, ramp('#fff2dc')[4]); p.rect(x - 1, y + 1, 3, 3, hot[3]); } break;
+    case 'b16': shieldAt(16, 19, 0.95, gold, hot); p.limb(6, 31, 31, 6, 2.4, 1.4, steel); rays(29, 8, 3, 7, 7, WHITE); break;
+    case 'b17': p.limb(14, 34, 22, 8, 1.6, 1.6, wood); curve(20, 17, 15, -2.3, 0.6, 7, steel[4]); curve(20, 17, 15, -2.3, 0.6, 2, WHITE); break;
+    case 's16': p.limb(18, 22, 8, 34, 1.8, 1.8, wood); p.limb(18, 22, 28, 34, 1.8, 1.8, wood); p.limb(6, 20, 28, 12, 3, 2.4, wood); curve(18, 17, 13, -1.9, 1, 3, gold[4]); arrowAt(14, 17, -0.35, 14); break;
+    case 's17': for (const r of [15, 11, 7, 3]) p.ball(20, 18, r, r, r % 4 === 3 ? (r === 15 || r === 7 ? red : bone) : bone); arrowAt(1, 31, -0.62, 15, gold); break;
+    case 'm16': p.ball(18, 18, 15, 15, gold); p.ball(18, 18, 12, 12, bone); p.line(18, 18, 18, 9, INK); p.line(18, 18, 25, 21, INK); for (const a of [0, 1.57, 3.14, 4.71]) p.rect(17.5 + Math.cos(a) * 10, 17.5 + Math.sin(a) * 10, 2, 2, INK); break;
+    case 'm17': for (const r of [15, 10, 5]) curve(18, 20, r, 3.3, 6.1, 3, r === 10 ? WHITE : water[4]); dropAt(18, 24, 0.8, water); break;
+    case 'g14': p.ball(18, 19, 12, 12, red); p.poly([[9, 13], [16, 17], [10, 19]], [INK, INK]); p.poly([[27, 13], [20, 17], [26, 19]], [INK, INK]); p.rect(12, 24, 12, 3, INK); for (let x = 13; x < 24; x += 3) p.rect(x, 24, 1, 3, WHITE); for (const s of [-1, 1]) curve(18, 18, 17, s > 0 ? -0.7 : 2.4, s > 0 ? 0.7 : 3.8, 2, gold[4]); break;
+    case 'g15': p.poly([[4, 32], [8, 14], [18, 6], [29, 13], [33, 32]], stone); p.line(18, 9, 14, 20, stone[1]); p.line(14, 20, 20, 30, stone[1]); p.rect(7, 31, 24, 3, leaf[3]); break;
+    case 't14': curve(18, 18, 15, -1.2, 3.6, 4, mystic[4]); p.poly([[19, 0], [19, 11], [10, 5]], mystic); p.ball(18, 15, 4, 4, bone); p.limb(18, 19, 18, 26, 3, 2.4, leaf); break;
+    case 't15': for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.78; heartAt(18 + Math.cos(a) * 7, 16 + Math.sin(a) * 7, 0.55, leaf); } p.limb(18, 20, 22, 33, 1.4, 1, leaf); starAt(18, 16, 4, gold); break;
+    case 'u-flood': for (const [y, k] of [[9, 0.6], [20, 1]]) { p.poly([[2, y + 14 * k], [5, y], [14, y - 7 * k], [26, y - 5 * k], [32, y + 2], [24, y], [20, y + 6 * k], [34, y + 14 * k]], water); curve(20, y + 4, 10 * k, -2.8, 0, 2, WHITE); } break;
+    case 'u-maelstrom': for (const [r, a] of [[16, 0], [12, 1.4], [8, 2.9]]) { curve(18, 18, r, a, a + 4.2, 3.4, water[4]); curve(18, 18, r, a + 0.3, a + 2, 1.4, WHITE); } p.ball(18, 18, 4, 4, [INK, INK]); break;
+    case 'u-dragonrain': for (let i = 0; i < 20; i++) { const t = i / 19; p.ball(4 + t * 23, 12 + Math.sin(t * 7.5) * 6, 1.6 + t * 3, 1.6 + t * 2.6, water); } p.ball(28, 12, 5, 4.4, water); p.rect(28, 9, 2, 3, INK); p.limb(31, 8, 35, 3, 1.2, 0.5, gold); for (const [x, y] of [[7, 24], [15, 28], [23, 24], [30, 29]]) dropAt(x, y + 3, 0.34, water); break;
+    case 'u-tornadoes': for (const [cx, k] of [[9, 0.7], [27, 0.7], [18, 1]]) for (let i = 0; i < 7; i++) p.ball(cx + Math.sin(i * 1.2) * 1.5, 34 - i * 4.4 * k, (2 + i * 1.5) * k, 1.8 * k + 0.4, i % 2 ? leaf : cold); break;
+    case 'u-sickles': for (const [x, y, a] of [[11, 11, 0.4], [25, 13, 2.5], [18, 25, 4.6]]) { curve(x, y, 10, a, a + 2.6, 4, cold[4]); curve(x, y, 10, a + 0.3, a + 2.3, 1.2, WHITE); } break;
+    case 'u-eye': curve(18, 18, 17, 0, 6.28, 4, cold[2]); curve(18, 18, 15, 0.5, 3, 3, WHITE); curve(18, 18, 15, 3.7, 6.1, 3, WHITE); p.poly([[5, 18], [18, 10], [31, 18], [18, 26]], bone); p.ball(18, 18, 5.4, 5.4, leaf); p.ball(18, 18, 2.4, 2.4, [INK, INK]); break;
     default: p.copy(weapon('sword', 0), 0, 8);
   }
   return p.outline();
 }
 
+/** What `skillIcon` and the tips call something that is on a key. */
+export const keyName = (id: SkillId): string => (isArt(id) ? `a-${id}` : NODE_OF[id as CoreSkill].id);
+
+/** A skill of the tree by the name of its node, `u-` and an ultimate, or `a-` and an art. */
 export function skillIcon(id: string): string {
   let url = cache.get(id);
-  if (!url) cache.set(id, (url = draw(id).canvas().toDataURL()));
+  if (!url) cache.set(id, (url = (id.startsWith('a-') ? artIcon(id.slice(2) as ArtId) : draw(id)).canvas().toDataURL()));
   return url;
 }
 

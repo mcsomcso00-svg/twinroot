@@ -1,4 +1,5 @@
 // Draws the world. It reads the simulation and its events but never changes the rules.
+import { SUITS } from '../data/suits';
 import Phaser from 'phaser';
 import { bodyOf, BOSSES, TRIO } from '../data/bosses';
 import { DAY, RING } from '../data/land';
@@ -7,24 +8,33 @@ import { FLOWER, WHIRL } from '../data/skills';
 import { KICK, WEAPONS, type Move } from '../data/weapons';
 import { INFUSIONS } from '../data/ults';
 import { infusions } from '../sim/ults';
+import { isArt } from '../sim/ways';
 import { ATTACKS, ENEMIES, LEASH, PLAYER, SPAWN_TIME, STEP } from '../data/tuning';
 import { BIOMES, type Biome, type Decor } from '../sim/map';
 import { hash } from '../sim/noise';
 import { OpenWorld } from '../sim/openworld';
-import type { BlockKind, Command, Enemy, EnemyKind, GameEvent, Player, SkillId } from '../sim/types';
+import type { BlockKind, Command, CoreSkill, Enemy, EnemyKind, GameEvent, Player, } from '../sim/types';
 import type { Style } from '../sim/shape';
 import type { World } from '../sim/world';
 import { MOUNTS, PARTY, SKINS, TITLES, type MountId } from '../data/joy';
 import { bossArt, bridgeArt, createArt, FINE, foeArt, foeJobs, helperArt, heroArt, itemArt, landArt, legArt, mountArt, weaponArt } from './art';
 import { bossFoot } from './bosses';
 import { FOE_FOOT, type Pose } from './foes';
+import { WILD_DUST } from './wilds';
+import { isWild } from '../data/wilds';
+import { odd, unreal } from '../sim/wilds';
+import { aspectsOf } from '../sim/teams';
 import { Fx } from './fx';
 import { blend, ink } from './layer';
 import { CHUNK, DENSITY, OVERVIEW, paintOverview, SOIL } from './ground';
 import { GRIP, HERO_SIZE, lookOf, WALK } from './people';
-import { RIDE_SIZE, SEAT, STRIDE } from './rides';
+import { rankOf, RIDE_SIZE, SEAT, STRIDE } from './rides';
+import { FOODS, SADDLE } from '../data/stable';
+import { GEMS, KEEPSAKES } from '../data/spoils';
+import { mountLevel, moveCool } from '../sim/mounts';
 import { Stage } from './stage';
 import { Calls, Sights } from './sights';
+import { LivelyView } from './lively';
 import { settings } from '../ui/settings';
 
 export const PLAYER_COLOURS = [0xffb04a, 0x4fd6c4] as const;
@@ -42,14 +52,15 @@ const POCKET = { w: 610, h: 290 };
 /** Swing colours by rarity. */
 const RARITY = RARITY_COLOURS.map((c) => parseInt(c.slice(1), 16));
 const WEAPON_GLOW = [0xffe6b0, 0x8fd4ff, 0xc99aff, 0xffc14a, 0xff7a62];
-const SKILL_GLOW: Record<SkillId, number> = {
+const SKILL_GLOW: Record<CoreSkill, number> = {
+  stance: 0xffe0a0, turret: 0xb0e07a, slow: 0xb0a0ff, taunt: 0xff8a6a, recall: 0xc8a0ff,
   whirl: 0xff8a5c, leap: 0xffa07a, cry: 0xff6a5a, volley: 0x9be07a, snare: 0x8fdc6c, rain: 0x7fc8ff, fireball: 0xff8a30, nova: 0x9adcf4, chain: 0xffe86a, blink: 0xb08af0,
   meteor: 0xff7a30, shield: 0x8ad0ff, stone: 0xb8b0a8, quake: 0xcbb79a, flower: 0x9be07a, wind: 0xc8f4ff, treant: 0x86cc5a,
 };
 /** The light at the tip of each staff, and what trails behind its shots. */
-const CAST = { arrow: 0xf6ead2, orb: 0xff9a40, ice: 0xa8e8ff, spark: 0xffe86a, spirit: 0xa8f0c0, seed: 0xa6e06a, star: 0xc8a8ff, wave: 0xfff2c4 } as const;
-const SPLASH = { heart: 0xff8a9a, mana: 0x7ab8ff, essence: 0xd8a0ff };
-const FLOATS = new Set<EnemyKind>(['wisp', 'prism', 'moth', 'gaze', 'bat', 'sign', 'ray']);
+const CAST = { arrow: 0xf6ead2, orb: 0xff9a40, ice: 0xa8e8ff, spark: 0xffe86a, spirit: 0xa8f0c0, seed: 0xa6e06a, star: 0xc8a8ff, wave: 0xfff2c4, drop: 0x7ad0ff, gust: 0xb8f4dc } as const;
+const SPLASH = { heart: 0xff8a9a, mana: 0x7ab8ff, essence: 0xd8a0ff, food: 0xffd07a };
+const FLOATS = new Set<EnemyKind>(['wisp', 'prism', 'moth', 'gaze', 'bat', 'sign', 'ray', 'puffer', 'glass', 'hole', 'saucer']);
 
 export interface SceneHooks {
   /** Called once per frame before the simulation runs. */
@@ -76,6 +87,7 @@ const LIGHT: [number, number, number, number][] = [
   [0, 1, 0.86, 0.82], [0.08, 1, 1, 1], [0.52, 1, 1, 0.98], [0.62, 1, 0.76, 0.62], [0.7, 0.5, 0.5, 0.78], [0.9, 0.46, 0.52, 0.8], [1, 1, 0.86, 0.82],
 ];
 const FOE_DUST: Record<EnemyKind, number> = {
+  ...WILD_DUST,
   moss: 0x9ccc66, thorn: 0xe0688f, stump: 0xc79a6a, horn: 0x7ac0a0, wisp: 0xb8ffe0, sentry: 0xb8a890, shade: 0x8a5a78, mimic: 0xc8905a,
   crab: 0xff8a6a, prism: 0xffe08a, moth: 0xdfe4ff, imp: 0xff8a30, gaze: 0xd07ae8, cog: 0xffd078, sign: 0xff7ad0, ray: 0xa8b8ff, boss: 0xffe08a,
   mite: 0xb8c890, puff: 0xffb0c0, bat: 0x9a90c0, thief: 0xe6e4f4, nest: 0xc0a078, furnace: 0xff8a30, egg: 0xe8dcc8, totem: 0xb89a7a, arm: 0xc8a0d8,
@@ -141,6 +153,7 @@ export class GameScene extends Phaser.Scene {
   /** Buildings that turn see-through when somebody is behind them. */
   tall: Phaser.GameObjects.Image[] = [];
   private sights: Sights | null = null;
+  private lively: LivelyView | null = null;
   private calls!: Calls;
   private beat = 0;
   private props: Phaser.GameObjects.Image[] = [];
@@ -249,6 +262,7 @@ export class GameScene extends Phaser.Scene {
     this.fixed = [];
     this.shrines = []; this.shrineLamps = []; this.chests = []; this.roots = []; this.fires = []; this.props = []; this.traps = []; this.springs = [];
     this.plates = []; this.bars = []; this.gates = []; this.altars = []; this.tall = []; this.merchant = []; this.fireLamp = null; this.sights = null;
+    this.lively?.leave(); this.lively = null;
     for (const key of this.textures.getTextureKeys()) if (key.startsWith('land') || key === 'overview') this.textures.remove(key);
 
     const { map } = this.world;
@@ -296,6 +310,7 @@ export class GameScene extends Phaser.Scene {
     const { plan, land } = w;
     const lit = this.lit.bind(this);
     this.sights = new Sights(this, w);
+    this.lively = new LivelyView(this, w);
     land.shrines.forEach((s) => {
       this.shrines.push(this.stand(s.x, s.y, 'shrine0', 1.1));
       this.shrineLamps.push(lit(2.2, s.x, s.y - 12));
@@ -486,6 +501,8 @@ export class GameScene extends Phaser.Scene {
     this.drawHearts(now);
     this.drawBlooms(now);
     this.drawLoot(now);
+    const eye2 = this.view;
+    this.lively?.move(now, eye2.x, eye2.y);
     this.fx.draw(this.world, delta, now);
     this.stage.draw(this.world, delta, now);
     this.fx.end();
@@ -520,7 +537,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Centre of the camera, kept inside the land. */
-  private look() {
+  look() {
     const cam = this.cameras.main;
     const { map } = this.world;
     const halfW = cam.width / this.view.zoom / 2;
@@ -688,11 +705,18 @@ export class GameScene extends Phaser.Scene {
   // ---- characters ----
 
   private drawPlayer(p: Player, v: PlayerView, delta: number, blend: number, now: number) {
-    const shown = p.active;
+    // Swallowed: only the one who did it can be seen, and a bar that shows how far somebody has come.
+    const inside = !!p.held && p.held.by >= 0;
+    if (p.active && p.held) {
+      const need = Math.min(1, p.held.need / 10);
+      this.over.fillStyle(0x1a1028, 0.9).fillRect(p.x - 21, p.y - 74, 42, 7).fillStyle(Math.floor(now * 9) % 2 ? 0xffe07a : 0xffffff, 1).fillRect(p.x - 20, p.y - 73, 40 * (1 - need), 5);
+      if (Math.floor(now * 3) !== Math.floor((now - delta) * 3)) this.number(p.x, p.y - 82, '狂按攻擊！', '#ffe07a', 1.1);
+    }
+    const shown = p.active && !inside;
     v.body.setVisible(shown);
     v.shadow.setVisible(shown);
     const joy = this.open?.party ?? null;
-    const armed = shown && !p.downed && p.dodge === 0 && !p.riding && !(joy && joy.t < PARTY.dance);
+    const armed = shown && !p.downed && p.dodge === 0 && !(joy && joy.t < PARTY.dance);
     v.mount.setVisible(false);
     v.title.setVisible(false);
     v.weapon.setVisible(armed);
@@ -737,12 +761,21 @@ export class GameScene extends Phaser.Scene {
     else v.body.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
     if (p.stone > 0 && v.flash === 0) v.body.setTint(0xa8a4b4);
     if ((p.gale > 0 || p.wind > 0) && Math.random() < 0.3) this.puff(x, y - 8, 1, 0xc8f4ff, 20, 0.3);
+    if (p.coat > 0 && Math.random() < 0.5) this.puff(x + (Math.random() - 0.5) * 20, y - Math.random() * 20, 1, (p.coatKind === 'blade' ? 0x9ac8ff : INFUSIONS[p.coatKind].colour), 26, 0.5);
+    if (p.charged > 0 && Math.random() < 0.5) this.puff(x + (Math.random() - 0.5) * 18, y - Math.random() * 22, 1, 0xfff07a, 60, 0.25);
+    if (p.stance > 0) this.fx.floor.oval(x, y, 20 + Math.sin(this.time.now / 60) * 2, 10, ink(0xffe0a0), 2);
     if (p.fury > 0 && Math.random() < 0.35) this.puff(x + (Math.random() - 0.5) * 14, y - 4, 1, 0xff6a4a, 34, 0.5);
 
+    this.drawWeapon(p, v, x, y - 9 - lift, now);
+    this.drawAuras(p, x, y, lift, now);
+  }
+
+  /** What is around somebody, on foot or in the saddle. */
+  private drawAuras(p: Player, x: number, y: number, lift: number, now: number) {
+    const colour = PLAYER_COLOURS[p.id];
     const aim = p.lock >= 0 ? this.world.enemies.find((e) => e.id === p.lock && !e.hidden) : null;
     if (aim) this.fx.lock(aim.x, aim.y, this.world.radius(aim) + (p.id ? 4 : 0), colour, now);
     if (p.rage >= 100 && Math.random() < 0.35) this.puff(x + (Math.random() - 0.5) * 18, y - 2, 1, Math.random() < 0.5 ? 0xffffff : this.glowOf(p), 46, 0.6);
-    this.drawWeapon(p, v, x, y - 9 - lift, now);
     if (p.reviving) this.puff(x, y - 10, 1, colour, 16, 0.4);
     if (p.shield > 0) {
       const strong = Math.min(1, p.shield / (this.world.maxHp(p) * 0.2));
@@ -766,7 +799,15 @@ export class GameScene extends Phaser.Scene {
   private drawRider(p: Player, id: MountId, v: PlayerView, x: number, y: number, now: number) {
     const left = Math.cos(p.facing) < 0;
     const frame = p.moving ? Math.floor(now * 13 * Math.sqrt(MOUNTS[id].speed / 1.7)) % STRIDE : -1;
+    const level = mountLevel(p.hero);
     const jump = p.air > 0 ? Math.sin((1 - p.air / p.airTime) * Math.PI) * (p.thrown ? 52 : id === 'hare' ? 44 : 27) : 0;
+    // Leaning into a ram, rearing up for its special move, stretched and squeezed by every landing and blow.
+    const since = moveCool(p.hero) - p.trick;
+    const rear = p.trick > 0 && since < 0.45 ? Math.sin((since / 0.45) * Math.PI) : 0;
+    const ram = p.rush > 0 ? 1 : 0;
+    const strike = p.swing > 0 ? Math.sin((1 - p.swing / p.swingDur) * Math.PI) : p.shot > 0 ? -Math.max(0, p.shot / p.shotDur - 0.5) : 0;
+    const tilt = (left ? 1 : -1) * (rear * 22 - ram * 9 - strike * 5 - (p.air > 0 ? Math.cos((1 - p.air / p.airTime) * Math.PI) * -9 : 0));
+    const flat = ram * 0.14 - rear * 0.06 + v.squash * 0.1;
     const swim = p.afloat ? Math.sin(now * 5) * 1.5 - 4 : 0;
     const up = jump + swim;
     const { up: seat, back } = SEAT[id];
@@ -774,13 +815,18 @@ export class GameScene extends Phaser.Scene {
     this.fx.floor.oval(x, y + 1, 19, 7, ink(PLAYER_COLOURS[p.id], 1));
     if (p.afloat) for (const k of [0, 1]) { const r = ((now * 0.8 + k * 0.5) % 1); this.fx.floor.oval(x, y + 2, 16 + r * 18, 7 + r * 9, ink(0xe8fbff, 1 - r)); }
     v.shadow.setPosition(x, y + 1).setScale(1.7 - jump * 0.012);
-    v.mount.setVisible(true).setTexture(mountArt(this, id, frame)).setOrigin(0.5, RIDE_SIZE.foot / RIDE_SIZE.h).setFlipX(left).setScale(FINE).setPosition(x, y + 1 - up).setDepth(y + 0.5);
-    v.body.setTexture(heroArt(this, p.id, lookOf(p.hero), false, -1)).setOrigin(27 / HERO_SIZE.w, HERO_SIZE.foot / HERO_SIZE.h).setFlipX(left).setScale(FINE).setAngle(0).setAlpha(1)
-      .setPosition(x + (left ? back : -back), y + 1 - up - seat - bounce).setDepth(y);
+    v.mount.setVisible(true).setTexture(mountArt(this, id, ram ? Math.floor(now * 26) % STRIDE : frame, rankOf(level))).setOrigin(0.5, RIDE_SIZE.foot / RIDE_SIZE.h).setFlipX(left).setScale(FINE * (1 + flat), FINE * (1 - flat)).setAngle(tilt).setPosition(x + Math.cos(p.facing) * strike * 4, y + 1 - up).setDepth(y + 0.5);
+    v.body.setTexture(heroArt(this, p.id, lookOf(p.hero), false, -1)).setOrigin(27 / HERO_SIZE.w, HERO_SIZE.foot / HERO_SIZE.h).setFlipX(left).setScale(FINE).setAngle(tilt * 0.7 + (left ? -1 : 1) * strike * 7).setAlpha(p.invuln > 0 && !ram && !p.trick && Math.sin(now * 45) < 0 ? 0.45 : 1)
+      .setPosition(x + (left ? back : -back) + Math.cos(p.facing) * strike * 4, y + 1 - up - seat - bounce - rear * 5).setDepth(y);
     if (v.flash > 0) v.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     else v.body.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
     if (p.moving && p.air === 0 && Math.random() < 0.4) this.puff(x - Math.cos(p.facing) * 16, y, 1, id === 'dragon' ? 0xff8a30 : p.afloat ? 0xd8f8ff : 0xcbb79a, 40, 0.4);
     if (id === 'fox' && Math.random() < 0.3) this.puff(x + (left ? 17 : -17), y - 27 - up, 1, 0xffe07a, 22, 0.6);
+    if (ram) { this.puff(x - Math.cos(p.rushDir) * 20, y - 6, 3, 0xffffff, 60, 0.35); for (const k of [-10, 0, 10]) this.fx.over.line(x - Math.cos(p.rushDir) * 26, y - 14 + k, x - Math.cos(p.rushDir) * 62, y - 14 + k - Math.sin(p.rushDir) * 36, ink(0xffffff, 0.8), 1); }
+    // Ready to hit with everything it has.
+    if (p.run >= SADDLE.run && Math.random() < 0.5) this.puff(x + Math.cos(p.facing) * 22, y - 12, 1, 0xffe08a, 40, 0.3);
+    this.drawWeapon(p, v, x + (left ? back : -back) + Math.cos(p.facing) * 4, y - 9 - up - seat - bounce, now);
+    this.drawAuras(p, x, y, up + seat * 0.6, now);
     if (id === 'snail' && Math.random() < 0.12) this.puff(x, y - 14, 1, 0x8ff0a0, 26, 0.8);
   }
 
@@ -1012,7 +1058,7 @@ export class GameScene extends Phaser.Scene {
     const target = this.world.players[e.target];
     const beat = Math.floor(now * (e.kind === 'horn' && e.state === 'leap' ? 18 : 7) + e.id);
     if (e.boss) { this.drawBoss(e, v, x, y, delta, now); return; }
-    const pose: Pose = e.state === 'wind' ? 'wind' : e.state === 'leap' || (e.state === 'recover' && e.t > ENEMIES[e.kind].recover * 0.55) ? 'act' : 'move';
+    const pose: Pose = isWild(e.kind) && odd(e) ? 'odd' : e.state === 'wind' ? 'wind' : e.state === 'leap' || (e.state === 'recover' && e.t > ENEMIES[e.kind].recover * 0.55) ? 'act' : 'move';
     // An unwoken mimic is a crate like any other.
     if (e.kind === 'mimic' && !e.awake) v.body.setTexture('prop-crate0').setOrigin(0.5, 0.94);
     else if (e.kind === 'egg' || e.kind === 'totem' || e.kind === 'arm') {
@@ -1024,6 +1070,17 @@ export class GameScene extends Phaser.Scene {
     }
     else v.body.setTexture(foeArt(this, e.kind, v.biome, pose, beat)).setOrigin(0.5, FOE_FOOT[e.kind]);
     const tall = (e.kind === 'arm' ? 104 : v.body.height) * FINE * e.size * FOE_FOOT[e.kind];
+    // Under the ground there is only a heap that moves, and high in the air only a shadow.
+    if (isWild(e.kind)) {
+      v.body.setVisible(!e.hidden);
+      v.shadow.setVisible(!unreal(e) && (!e.hidden || e.kind === 'bunny'));
+      if (e.hidden) {
+        if (e.kind === 'mole') this.heap(x, y, e.size, now);
+        v.shadow.setPosition(x, y + 1).setScale((size / 10) * 1.3);
+        this.hideTag(v);
+        return;
+      }
+    }
     if (e.awake && !v.awake) this.number(x, y - tall - 4, '!', '#ffe08a', 1.5);
     v.awake = e.awake;
     const floats = FLOATS.has(e.kind);
@@ -1035,10 +1092,10 @@ export class GameScene extends Phaser.Scene {
       const hop = Math.abs(Math.sin(now * (e.kind === 'stump' ? 5 : 8) + e.id));
       if (e.kind === 'moss') lift = hop * 5;
       else if (e.kind === 'puff') lift = hop * 3;
-      else if (e.kind === 'nest' || e.kind === 'furnace') lift = 0;
+      else if (e.kind === 'nest' || e.kind === 'furnace' || e.kind === 'stalker' || e.kind === 'bunny' || e.kind === 'claw') lift = 0;
       else if (!floats && e.kind !== 'egg' && e.kind !== 'totem' && e.kind !== 'arm' && (e.kind !== 'mimic' || e.awake)) lift = hop * 1.2;
     } else if (e.state === 'wind') {
-      const t = 1 - e.t / ENEMIES[e.kind].wind;
+      const t = Math.max(0, 1 - e.t / ENEMIES[e.kind].wind);
       jitter = Math.sin(now * 60) * t * 1.1;
       sx = 1 + t * 0.08;
       sy = 1 - t * 0.08;
@@ -1050,6 +1107,7 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === 'moss') lift = Math.sin((1 - e.t / ATTACKS.moss.leap) * Math.PI) * 26;
       else if (e.kind === 'mimic' || e.kind === 'mite') lift = Math.sin((1 - e.t / 0.24) * Math.PI) * (e.kind === 'mite' ? 9 : 18);
       else if (e.kind === 'thief') { if (Math.random() < 0.4) this.puff(x, y, 1, 0xcbb79a, 34, 0.35); }
+      else if (isWild(e.kind)) { if (Math.random() < 0.35) this.puff(x, y - 6, 1, WILD_DUST[e.kind], 24, 0.35); }
       else if (e.kind !== 'arm') this.puff(x, y - 8, 1, FOE_DUST[e.kind], 20, 0.35);
     } else if (e.state === 'spawn') {
       const t = Math.min(1, 1 - e.t / SPAWN_TIME);
@@ -1058,10 +1116,11 @@ export class GameScene extends Phaser.Scene {
       this.floor.fillStyle(0x2a1a34, 0.5).fillEllipse(x, y, size * 2.4, size * 1.1);
       if (Math.random() < 0.3) this.puff(x, y, 1, 0x8a6550, 18, 0.4);
     }
+    lift += e.z;
     v.flash = Math.max(0, v.flash - delta);
     if (e.burn > 0 && Math.random() < 0.5) this.puff(x + (Math.random() - 0.5) * size * 1.6, y - tall * Math.random() * 0.7, 1, Math.random() < 0.5 ? 0xff8a30 : 0xffd76a, 24, 0.4);
     v.shadow.setPosition(x, y + 1).setScale((size / 10) * (1 - lift / 60));
-    v.body.setPosition(x + jitter, y + 2 - lift).setScale(sx * e.size * FINE, sy * e.size * FINE).setDepth(y).setAlpha(e.kind === 'wisp' ? 0.92 : 1);
+    v.body.setPosition(x + jitter, y + 2 - lift).setScale(sx * e.size * FINE, sy * e.size * FINE).setDepth(y).setAlpha(e.kind === 'wisp' ? 0.92 : unreal(e) ? 0.86 : 1);
     v.body.setFlipX(e.kind !== 'arm' && e.kind !== 'totem' && e.awake && !(e.kind === 'horn' && e.state !== 'move') ? target.x < x : Math.cos(e.dir) < 0);
     if (e.size > 1) this.floor.lineStyle(1.5, 0xd07ae8, 0.8).strokeEllipse(x, y + 1, size * 2.8, size * 1.3);
     if (v.flash > 0) v.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
@@ -1073,6 +1132,17 @@ export class GameScene extends Phaser.Scene {
     if (e.shell > 0) this.fx.shell(x, y - tall * 0.45 - lift, Math.max(size, tall * 0.5) + 5, e.shell / e.shellMax, 0x9ad0ff, now);
     if (e.furious && Math.random() < 0.4) this.puff(x + (Math.random() - 0.5) * size, y - tall * 0.6, 1, 0xff5a4a, 40, 0.4);
     this.drawTag(e, v, x, y - tall - lift * 0.5 - 5, Math.max(20, size * 2.4));
+  }
+
+  /** Earth that is pushed up from below and runs after somebody. */
+  private heap(x: number, y: number, size: number, now: number) {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const r = 9 * size + Math.sin(now * 17 + i * 2) * 1.6;
+      this.floor.fillStyle(i % 2 ? 0x6a4630 : 0x8a6244, 1).fillEllipse(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.55, 9 * size, 6.5 * size);
+    }
+    this.floor.fillStyle(0xa87c56, 1).fillEllipse(x, y - 3, 17 * size, 11 * size).fillStyle(0xc89a6e, 1).fillEllipse(x - 2, y - 5, 9 * size, 5 * size);
+    this.puff(x + (Math.random() - 0.5) * 14, y, 1, 0xa87850, 42, 0.45);
   }
 
   /** Labels already placed in this frame, so the next one can move out of the way. */
@@ -1124,6 +1194,12 @@ export class GameScene extends Phaser.Scene {
     t.lv.setVisible(true).setPosition(left, row + 0.8).setScale(scale).setTint(ahead >= 4 ? 0xff7a6a : ahead >= 2 ? 0xffc46a : ahead <= -5 ? 0xb8b4c8 : 0xffffff);
     t.icons.forEach((img, i) => img.setVisible(true).setPosition(left + lvWide + 1 + (i + 0.5) * (icon + 0.5), row - 2.4).setDisplaySize(icon, icon));
     t.hp.setVisible(full && settings.numbers);
+    // A spark in the colour of what it cannot stand.
+    const weak = e.awake ? aspectsOf(e) : null;
+    if (weak) {
+      const [wx, wy] = [left - 4, row - 2.6];
+      this.over.fillStyle(0x1b1626, 0.95).fillPoints(diamond(wx, wy, 4.4), true).fillStyle(INFUSIONS[weak[0]].colour, 1).fillPoints(diamond(wx, wy, 3), true);
+    }
     if (!full) return;
     this.over.fillStyle(0x1b1626, 0.92).fillRect(x - w / 2 - 1, y - 3, w + 2, 5);
     this.over.fillStyle(0x5a2438, 1).fillRect(x - w / 2, y - 2, w, 3);
@@ -1150,6 +1226,7 @@ export class GameScene extends Phaser.Scene {
       if (v.flash <= 0 && e.chill <= 0 && e.state !== 'wind') v.body.setTint(0xc0f0a0).setTintMode(Phaser.TintModes.MULTIPLY);
       if (Math.random() < 0.25) this.puff(x + (Math.random() - 0.5) * size * 1.6, y - tall * Math.random() * 0.8, 1, 0x9be07a, 20, 0.6);
     }
+    if (e.wet > 0 && Math.random() < 0.22) this.puff(x + (Math.random() - 0.5) * size * 2, y - Math.random() * tall * 0.7, 1, 0x5ab8ff, 8, 0.6);
     if (e.chill > 0 && Math.random() < 0.2) this.puff(x + (Math.random() - 0.5) * size * 2, y - Math.random() * tall, 1, 0xd8f4ff, 12, 0.7);
     if (e.marked > 0) {
       const top = y - tall - 13 + Math.sin(now * 5) * 1.5;
@@ -1284,7 +1361,7 @@ export class GameScene extends Phaser.Scene {
     for (const h of this.world.pickups) {
       seen.add(h.id);
       let img = this.hearts.get(h.id);
-      if (!img) this.hearts.set(h.id, (img = this.add.image(0, 0, h.kind).setScale(FINE)));
+      if (!img) this.hearts.set(h.id, (img = this.add.image(0, 0, h.food ? `food-${h.food}` : h.kind).setScale(FINE)));
       img.setPosition(h.x, h.y - 5 + Math.sin(now * 4 + h.id) * 1.5).setDepth(h.y).setVisible(h.life > 3 || Math.sin(now * 20) > 0);
       this.floor.fillStyle(SPLASH[h.kind], 0.22 + Math.sin(now * 5 + h.id) * 0.06).fillEllipse(h.x, h.y + 2, 15, 7);
     }
@@ -1349,7 +1426,8 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         if (v) v.flash = 0.07;
-        this.number(e.x, e.y - 26, `${e.damage}${e.crit ? '!' : ''}`, e.crit ? '#ff9a4a' : e.heavy ? '#ffe08a' : '#ffffff', e.crit ? 1.55 : e.heavy ? 1.35 : 1);
+        this.number(e.x, e.y - 26, `${e.damage}${e.crit ? '!' : ''}${e.match === 1 ? '▲' : e.match === -1 ? '▼' : ''}`, e.match === -1 ? '#9aa0b8' : e.match === 1 ? '#8affb0' : e.crit ? '#ff9a4a' : e.heavy ? '#ffe08a' : '#ffffff', (e.crit ? 1.55 : e.heavy ? 1.35 : 1) * (e.match === -1 ? 0.8 : e.match === 1 ? 1.15 : 1));
+        if (e.match === 1) this.puff(e.x, e.y - 12, 5, 0x8affb0, 90, 0.35);
         this.puff(e.x, e.y - 8, e.heavy ? 12 : 6, 0xfff2c4, e.heavy ? 120 : 80, 0.3);
         if (e.heavy) { this.freeze = 0.045; this.shake = Math.max(this.shake, 3); }
         break;
@@ -1442,6 +1520,13 @@ export class GameScene extends Phaser.Scene {
         this.shake = Math.max(this.shake, 6);
         break;
       }
+      case 'lively': this.stirred(e); break;
+      case 'warp': for (const [x, y] of [[e.x, e.y], [e.x2, e.y2]]) { this.fx.burst(x, y, 44, 0xb89aff); this.puff(x, y - 10, 24, 0xe0d0ff, 120, 0.6); } this.freeze = 0.05; break;
+      case 'sky': this.shake = Math.max(this.shake, e.what === 'erupt' ? 12 : e.what === 'storm' ? 6 : 0); break;
+      case 'game':
+        if (e.state === 'start') { this.fx.burst(e.x, e.y + 20, 60, 0xff9ad8); break; }
+        for (let i = 0; i < (e.state === 'won' ? 5 : 1); i++) this.puff(e.x, e.y - 20, 14, [0xff9ad8, 0xffe27a, 0x8ae0ff, 0x9dff9a, 0xffffff][i], 130, 0.9);
+        break;
       case 'swarm': this.shake = Math.max(this.shake, 5); break;
       case 'race': this.puff(e.x, e.y - 10, e.state === 'lost' ? 10 : 30, e.state === 'lost' ? 0x8a84a0 : 0xffe27a, 130, 0.7); break;
       case 'revive':
@@ -1498,7 +1583,18 @@ export class GameScene extends Phaser.Scene {
       case 'skill': {
         const p = this.world.players[e.player];
         this.heroes[e.player].squash = 1;
-        this.puff(p.x, p.y - 10, 20, SKILL_GLOW[e.skill], 130, 0.5);
+        this.puff(p.x, p.y - 10, 20, isArt(e.skill) ? INFUSIONS[infusions(p)[0]].colour : SKILL_GLOW[e.skill], 130, 0.5);
+        break;
+      }
+      case 'mix':
+        this.fx.burst(e.x, e.y, Math.max(26, e.r), e.colour);
+        this.puff(e.x, e.y - 8, 12, e.colour, 90, 0.45);
+        this.say(e.x, e.y - 36, e.name, `#${e.colour.toString(16).padStart(6, '0')}`, 1);
+        break;
+      case 'mastery': {
+        const p = this.world.players[e.player];
+        this.fx.burst(p.x, p.y - 4, 50, 0xffe08a);
+        this.puff(p.x, p.y - 12, 30, 0xfff0c0, 120, 0.8);
         break;
       }
       case 'saved':
@@ -1523,6 +1619,13 @@ export class GameScene extends Phaser.Scene {
         this.puff(p.x, p.y - 14, 60, 0xffe08a, 200, 1.2);
         break;
       }
+      case 'spoil': { const p = this.world.players[e.player]; const c = BOSSES[e.boss].colour; this.number(p.x, p.y - 50, KEEPSAKES[e.boss].move, `#${c.toString(16).padStart(6, '0')}`, 1.05); this.fx.burst(p.x, p.y - 10, 26, c); break; }
+      case 'suit': { const p = this.world.players[e.player]; const s = SUITS[e.skin]; this.number(p.x, p.y - 50, s.move, `#${s.colour.toString(16).padStart(6, '0')}`, 1); this.fx.burst(p.x, p.y - 10, 20, s.colour); break; }
+      case 'gem': { const p = this.world.players[e.player]; this.puff(p.x, p.y - 20, 8, parseInt(GEMS[e.gem].colour.slice(1), 16), 70, 0.6); break; }
+      case 'food': this.number(e.x, e.y - 40, `+1 ${FOODS[e.food].name}`, FOODS[e.food].colour, 0.95); this.puff(e.x, e.y - 8, 5, 0xffd07a, 50, 0.5); break;
+      case 'slip': this.fx.burst(e.x, e.y, e.r, 0xfff0a0); break;
+      case 'trick': { const p = this.world.players[e.player]; this.say(p.x, p.y - 62, e.name, MOUNTS[e.mount].colour, 1.15); this.puff(p.x, p.y - 8, 18, parseInt(MOUNTS[e.mount].colour.slice(1), 16), 120, 0.5); break; }
+      case 'grown': { const p = this.world.players[e.player]; this.fx.burst(p.x, p.y - 4, 46, 0xffe08a); this.puff(p.x, p.y - 12, 26, parseInt(MOUNTS[e.mount].colour.slice(1), 16), 110, 0.8); break; }
       case 'ride': { const p = this.world.players[e.player]; this.heroes[e.player].squash = 1; this.puff(p.x, p.y - 6, 16, 0xffffff, 80, 0.45); break; }
       case 'title': case 'skin': {
         const p = this.world.players[e.player];
@@ -1545,6 +1648,8 @@ export class GameScene extends Phaser.Scene {
         if (good || e.state === 'late') { this.shake = Math.max(this.shake, 12); this.freeze = 0.12; for (let i = 0; i < 3; i++) this.fx.burst(e.x, e.y - 14, 60 + i * 44, i % 2 ? 0xffffff : 0xffe08a, i * 0.12); this.puff(e.x, e.y - 14, 70, 0xffe08a, 240, 0.9); }
         break;
       }
+      case 'patron': this.stage.legend.come(e.boss, e.x, e.y); this.shake = Math.max(this.shake, 6); this.fx.burst(e.x, e.y, 120, BOSSES[e.boss].colour); break;
+      case 'tale': if (e.state === 'step' || e.state === 'over') { this.fx.burst(e.x, e.y, 110, BOSSES[e.boss].colour); this.puff(e.x, e.y - 10, 70, BOSSES[e.boss].colour, 170, 1.2); this.shake = Math.max(this.shake, 5); } else if (e.state === 'start') this.fx.burst(e.x, e.y, 60, BOSSES[e.boss].colour); break;
       case 'secret': this.fx.burst(e.x, e.y, 90, 0xf0b0ff); this.puff(e.x, e.y - 10, 60, 0xf0b0ff, 170, 1.2); this.shake = Math.max(this.shake, 5); break;
       case 'party': this.shake = Math.max(this.shake, 8); break;
       case 'duel': if (e.state === 'go') this.shake = Math.max(this.shake, 7); break;
@@ -1572,6 +1677,35 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A word that floats up, such as the name of an attack. */
+  /** What the land has just done. */
+  private stirred(e: { what: string; x: number; y: number; n: number }) {
+    const { x, y } = e;
+    const word = (text: string, colour = '#ffe27a') => this.say(x, y - 30, text, colour, 1.15);
+    switch (e.what) {
+      case 'prize': this.fx.burst(x, y - 8, 30 + e.n * 14, 0xffe27a); this.puff(x, y - 10, 12 * e.n, 0xffe27a, 120, 0.8); break;
+      case 'ignite': this.puff(x, y - 8, 20, 0xff9a3a, 90, 0.6); break;
+      case 'burnt': this.puff(x, y - 4, 16, 0x5a5060, 50, 1); break;
+      case 'steam': this.puff(x, y - 8, 26, 0xf0f8ff, 60, 1.1); word('滋——', '#d8f0ff'); break;
+      case 'bonk': this.shake = Math.max(this.shake, 5); this.puff(x, y - 6, 14, 0xffe0a0, 120, 0.4); word('咚！'); break;
+      case 'thud': this.puff(x, y, 10, 0xa88a72, 70, 0.5); break;
+      case 'kicked': this.puff(x, y, 14, 0xffe0a0, 110, 0.4); word('走你！'); break;
+      case 'freeze': this.fx.burst(x, y, Math.min(70, 20 + e.n), 0xc8f0ff); this.puff(x, y, 12, 0xe0f8ff, 60, 0.6); break;
+      case 'stone': this.fx.burst(x, y, 30, 0xc8f0ff); this.puff(x, y - 4, 14, 0xe8f4ff, 50, 0.9); break;
+      case 'crack': this.puff(x, y - 4, 20, 0xffb060, 130, 0.5); this.shake = Math.max(this.shake, 3); break;
+      case 'melt': if (Math.abs(x - this.view.x) < 400) this.puff(x, y, 3, 0xe0f8ff, 30, 0.5); break;
+      case 'clam': this.puff(x, y - 8, 14, 0xffc8d8, 70, 0.6); break;
+      case 'scrape': this.puff(x, y, 5, 0xe0b070, 60, 0.4); break;
+      case 'trouble': this.shake = Math.max(this.shake, 6); word('有伏！', '#ff9a8a'); break;
+      case 'bit': this.fx.burst(x, y - 20, 22, 0xfff2b0); break;
+      case 'lit': this.fx.burst(x, y - 14, 60, 0xfff2c0); this.puff(x, y - 20, 16, 0xfff2c0, 120, 0.5); break;
+      case 'spit': word('呸！', '#d8b0ff'); break;
+      case 'chew': this.puff(x, y, 10, 0xb89aff, 90, 0.5); word('咔嚓', '#d8b0ff'); break;
+      case 'pop': this.puff(x, y - 8, 12, 0xffffff, 110, 0.4); this.fx.burst(x, y - 8, 20, 0xff9ad8); break;
+      case 'miss': word('空的！', '#c8c0d8'); break;
+      default: break;
+    }
+  }
+
   private say(x: number, y: number, label: string, colour: string, scale: number) {
     const text = this.add.text(x, y, label, {
       fontFamily: '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif', fontSize: '9px', fontStyle: 'bold', color: colour, stroke: '#1b1626', strokeThickness: 3, resolution: 5,

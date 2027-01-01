@@ -3,6 +3,7 @@ import { LOOT, UPGRADE } from '../src/data/gear';
 import { BRANCHES, FLOWER, pointsAt, SKILLS } from '../src/data/skills';
 import { WEAPON_KINDS, WEAPONS } from '../src/data/weapons';
 import { buildOf, canLearn, itemName, newHero, readHero, perksOf, plainWeapon, rollItem, weaponPower } from '../src/sim/gear';
+import { match, matchShare } from '../src/sim/teams';
 import { arenaMap } from '../src/sim/map';
 import { rng } from '../src/sim/noise';
 import { idleCommand, type Command, type WeaponKind } from '../src/sim/types';
@@ -55,7 +56,10 @@ describe('weapons', () => {
         p.x = 400; p.y = 240;
         w.step([cmd({ aim: 0, attack: true }), cmd()]);
       }
-      return [kind, Math.round((5000 - e.hp) / 10)];
+      // What it is made of may suit this one more or less.
+      const gun = WEAPONS[kind];
+      const even = gun.type === 'shoot' ? matchShare(match(e, gun.element)) : 1;
+      return [kind, Math.round((5000 - e.hp) / 10 / even)];
     }));
     console.table(total);
     // Ranged weapons trade damage for safety.

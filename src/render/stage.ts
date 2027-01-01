@@ -12,6 +12,7 @@ import { lamp, type Seal } from '../sim/seals';
 import { actOf, isNight, nookOf } from '../sim/secrets';
 import type { World } from '../sim/world';
 import { blend, ink } from './layer';
+import { LegendView } from './legend';
 import type { GameScene } from './scene';
 
 const TAU = Math.PI * 2;
@@ -30,7 +31,9 @@ export class Stage {
   private cells: { key: string; list: [number, number][] } = { key: '', list: [] };
   private nextRocket = 0;
 
-  constructor(private s: GameScene) {}
+  legend: LegendView;
+
+  constructor(private s: GameScene) { this.legend = new LegendView(s, this); }
 
   draw(w: World, delta: number, now: number) {
     for (const o of this.words.values()) o.used = false;
@@ -51,6 +54,7 @@ export class Stage {
     if (w.seal) this.seal(w, w.seal, now);
     if (w instanceof OpenWorld) {
       this.nook(w, now);
+      this.legend.draw(w, delta, now);
       this.duel(w, now);
       this.party(w, now);
     }

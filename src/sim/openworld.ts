@@ -1,4 +1,7 @@
 // Free exploration on top of the combat rules: several lands with packs, shrines, chests, vaults, traps and bosses.
+import { MASTERY } from '../data/arts';
+import { FOOD_AT, RAISE, SADDLE } from '../data/stable';
+import { feed, mountLevel } from './mounts';
 import { atan2, cos, hypot, sin } from './exact';
 import {
   SHORT_CYCLE, BIOME, BOMB, FLOW, CHEST_REWARDS, CLEANSE, CYCLE_LEVELS, DAY, ELITE, EVENT, FOG, HARD, KEEN, LANDS, PLATE, REWARD, RING, ROAM, SITE_REST, SPARKS, SPRING, SWARM, TRAP,
@@ -6,7 +9,11 @@ import {
 } from '../data/land';
 import { ANCIENT, GROWTH, LAGGING, LOOT, XP } from '../data/gear';
 import { DROPS, ENEMIES, LEASH, SMALL, STEP } from '../data/tuning';
-import { marksOf, REMATCH, type MarkId } from '../data/bosses';
+import { BEAST_IDS, BOSSES, marksOf, REMATCH, type BeastId, type MarkId } from '../data/bosses';
+import { ROVER, TALE, TALES } from '../data/tales';
+import { freshRover, greet, isOut, roverAt, roverBeaten, startTale, stepTales, taleThing, type Rover, type TaleRun } from './tales';
+import { CAPTAINS, passivesOf, styleOf, type PassiveId, type StyleId } from '../data/ordeals';
+import { newOrdeal } from './ordeal';
 import { TRAIT } from '../data/traits';
 import { bestow, traitChance } from './traits';
 import { crowd, featureThing, freshFeatures, stepFeatures, useFeature, type FeatureState } from './features';
@@ -14,14 +21,17 @@ import { freshQuest, questDone, questGoal, questKilled, questThing, questUse, st
 import { CHEST, DUEL, MOUNT_IDS, MOUNTS, PARTY, RIDE, SKIN_IDS, SKINS, STALL, TITLE_IDS, TITLES, type FeatId, type MountId, type SkinId, type TitleId } from '../data/joy';
 import { ACT } from '../data/secrets';
 import { WEAPONS } from '../data/weapons';
+import { QUIPS } from '../data/quips';
 import { BARKS, DOWNS, FALLS, HAWKER, LAST_WORDS, OPENS, OWN_BARKS } from '../data/jokes';
 import { hash } from './noise';
 import { Near } from './near';
 import { actOf, freshSecret, keepSecret, nookOf, offer, secretKilled, stepSecret, type SecretState } from './secrets';
 import { addSpell } from './spells';
-import { ancientItem, earned, itemScore, readHero, rollItem, slotOf } from './gear';
+import { affect, footing, freshLively, lightness, melt, poke, sightOf, stepLively, unseen, type Lively } from './lively';
+import { GEM_IDS, KEEPSAKES, SPOIL } from '../data/spoils';
+import { ancientItem, earned, itemScore, keepsakeItem, keptBy, readHero, rollItem, slotOf } from './gear';
 import { openLand, type Biome, type Land, type Obstacle, type Point, type Trap } from './map';
-import type { BossId, Character, Enemy, EnemyKind, Hero, Item, Player, SkillId, Stats } from './types';
+import type { BossId, Character, Element, Enemy, EnemyKind, Hero, Item, Player, SkillId, Stats } from './types';
 import { World, type Hit } from './world';
 
 const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
@@ -80,6 +90,10 @@ export interface Save {
   stats: [Stats, Stats];
   /** What the merchant has sold at the present place. */
   stall?: { round: number; sold: [number, number] };
+  /** How far the old stories have come, which one is followed, and what the one with the cart remembers. */
+  tales?: Partial<Record<BeastId, number>>;
+  track?: BeastId | null;
+  rover?: Rover;
 }
 
 /** In version 6 the lands were ten times as large, and there were seven of them. */
@@ -179,9 +193,14 @@ function closeBy(land: Land) {
 const emptyStats = (): Stats => ({ kills: 0, damage: 0, revives: 0, downs: 0 });
 
 /** Something the interact key works on. */
-export interface Thing extends Point { kind: 'gate' | 'altar' | 'merchant' | 'board' | 'shrine' | 'stone' | 'feature' | 'task' | 'root' | 'nook'; index: number }
+export interface Thing extends Point { kind: 'gate' | 'altar' | 'merchant' | 'board' | 'shrine' | 'stone' | 'feature' | 'task' | 'root' | 'nook' | 'tale' | 'rover'; index: number; beast?: BeastId }
 
 /** How much more a monster teaches with every level. */
+/** How often a line of a title follows something, and how many seconds there are between two of them. */
+const CHATTY: Partial<Record<FeatId, number>> = { kill: 0.07, chest: 0.3, dig: 0.4, ult: 0.3, mount: 1, buy: 0.5, craft: 0.3, help: 0.5 };
+const QUIET = 11;
+/** What each of them brings along when it has been won over. */
+const GIFT: Record<BeastId, MountId> = { azure: 'loong', tiger: 'tabby', scarlet: 'robin', deep: 'mill', qilin: 'unicorn' };
 const XP_GROWTH = 0.25;
 /** Extra potions stop here; later ones turn into health. */
 const MOST_POTIONS = 3;
@@ -206,10 +225,22 @@ export class OpenWorld extends World {
   /** Features that are used up. */
   found = new Set<number>();
   around: FeatureState = freshFeatures();
+  /** Grass, logs, tides, storms and whatever else this land does. */
+  lively!: Lively;
   get sparks() { return this.players[0].sparks; }
   set sparks(v) { for (const p of this.players) if (!p.visitor) p.sparks = v; }
   wins: Record<string, number> = {};
   known = 0;
+  /** Chapters done of each old story: nothing while nobody has heard of it, and 3 once its beast has been won over. */
+  tales: Partial<Record<BeastId, number>> = {};
+  /** The one that is shown on the map, and the chapter that is going on. */
+  track: BeastId | null = null;
+  tale: TaleRun | null = null;
+  /** No news before this time. */
+  gossip = 0;
+  rover: Rover = freshRover();
+  /** A fight away from the roots: with a sacred beast, or with the one with the cart. */
+  lair: (Point & { id: BeastId | 'rover' }) | null = null;
   /** Food by the fire: what it was and how long it lasts. */
   feast: { id: string; left: number } | null = null;
   private swarmT = SWARM.first;
@@ -274,7 +305,7 @@ export class OpenWorld extends World {
     const second = this.resting ?? this.players[1];
     const places = LANDS.map((_, i) => (i === this.landIndex ? this.note() : this.places[i] ?? null));
     return {
-      version: 7, stall: { round: this.stall.round, sold: [...this.stall.sold] }, sparks: this.sparks, wins: { ...this.wins }, known: this.known, land: this.landIndex, unlocked: this.unlocked, cycle: this.cycle, lift: this.lift, finished: this.finished, hard: this.hard, places,
+      version: 7, stall: { round: this.stall.round, sold: [...this.stall.sold] }, sparks: this.sparks, wins: { ...this.wins }, tales: { ...this.tales }, track: this.track, rover: { ...this.rover }, known: this.known, land: this.landIndex, unlocked: this.unlocked, cycle: this.cycle, lift: this.lift, finished: this.finished, hard: this.hard, places,
       bonus: { ...this.bonus }, time: this.time, level: this.level, xp: this.xp,
       heroes: [this.players[0].hero, second.hero], stats: [this.players[0].stats, second.stats],
     };
@@ -293,6 +324,9 @@ export class OpenWorld extends World {
     this.sparks = s.sparks;
     this.wins = { ...s.wins };
     this.known = s.known;
+    for (const id of BEAST_IDS) { const n = s.tales?.[id]; if (typeof n === 'number' && n >= 0) this.tales[id] = Math.min(3, Math.floor(n)); }
+    this.track = BEAST_IDS.find((id) => id === s.track && this.tales[id] !== undefined) ?? null;
+    this.rover = { ...freshRover(), ...s.rover };
     if (s.stall) this.stall = { at: 0, round: s.stall.round, sold: [s.stall.sold[0] ?? 0, s.stall.sold[1] ?? 0] };
     this.xp = s.xp;
     this.players.forEach((p, i) => { p.hero = readHero(s.heroes?.[i]); });
@@ -424,6 +458,8 @@ export class OpenWorld extends World {
     this.finished = false;
     this.places = [];
     this.time = DAY * 0.12;
+    this.gossip = 0;
+    this.rover = { ...freshRover(), last: this.rover.last };
     const joined = this.players.map((p) => p.active);
     this.enter(0);
     this.reset();
@@ -490,6 +526,7 @@ export class OpenWorld extends World {
       return { ...s, waves: fights.map((v, i) => ({ bosses: v.bosses, elites: i ? undefined : elites ?? (v.bosses ? undefined : v.elites) })), r: RING.site };
     }
     if (this.altar >= 0) return { ...this.plan.altars[this.altar], r: RING.altar };
+    if (this.lair) { const { id, x, y } = this.lair; return { x, y, name: id === 'rover' ? '走鬼檔口' : TALES[id].chapters[2].name, level: this.regionLevel(this.lair), waves: [{ bosses: [id] }], r: TALE.ring }; }
     return null;
   }
 
@@ -535,6 +572,8 @@ export class OpenWorld extends World {
 
   private clearLand() {
     this.site = this.altar = -1;
+    this.lair = null;
+    this.dropTale();
     this.rematch = false;
     this.marks.clear();
     this.acts = [];
@@ -545,6 +584,10 @@ export class OpenWorld extends World {
     this.pickups = [];
     this.spells = [];
     this.around = { ...freshFeatures(), ready: this.around.ready };
+    const told = this.lively?.told;
+    this.lively = freshLively(this.land);
+    if (told) this.lively.told = told;
+    this.iced.clear();
     this.quest = freshQuest(this.land.tasks);
     this.quiet();
     this.duel = null;
@@ -586,6 +629,7 @@ export class OpenWorld extends World {
     this.stepFuses();
     this.stepFeast();
     if (this.phase === 'explore') this.explore();
+    else melt(this);
     return false;
   }
 
@@ -606,11 +650,13 @@ export class OpenWorld extends World {
     }
     this.stepPlates(here);
     stepFeatures(this, here);
+    stepLively(this, here);
     stepQuest(this, here);
     this.stepSwarm(here);
     this.stepRounds(here);
     this.stepRides(here);
     stepSecret(this, here);
+    stepTales(this, here);
     const region = this.land.biomeAt(here[0]);
     if (region !== this.region && Math.round(this.phaseT * 60) % 30 === 0) {
       this.region = region;
@@ -622,7 +668,7 @@ export class OpenWorld extends World {
   /** Every few minutes a crowd of small ones finds the players. */
   private stepSwarm(here: Player[]) {
     const p = here.find((q) => !q.downed);
-    if (!p || this.around.frenzy || this.around.race || this.quest.hold.some((t, i) => t > 0 && !this.tasks[i]) || this.land.shrines.some((s) => dist(p, s) < 420)) return;
+    if (!p || this.around.frenzy || this.around.race || this.tale || this.quest.hold.some((t, i) => t > 0 && !this.tasks[i]) || this.land.shrines.some((s) => dist(p, s) < 420)) return;
     this.swarmT -= STEP;
     if (this.swarmT > 0) return;
     this.swarmT = SWARM.every * (0.8 + this.random() * 0.5);
@@ -653,7 +699,7 @@ export class OpenWorld extends World {
     this.land.shrines.forEach((s, i) => {
       if (dist(p, s) > 44 || this.danger(p, 220)) return;
       const found = !this.shrines[i];
-      const hurt = this.players.some((q) => q.active && (q.downed || q.hp < this.maxHp(q) || q.potions < this.maxPotions || q.mana < this.maxMana(q) * 0.5));
+      const hurt = this.players.some((q) => q.active && (q.downed || q.hp < this.maxHp(q) || q.potions < this.flasks(q) || q.mana < this.maxMana(q) * 0.5));
       this.shrines[i] = true;
       this.respawn = i;
       if (!found && !hurt) return;
@@ -674,7 +720,7 @@ export class OpenWorld extends World {
       this.dropForAll(c.x, c.y + 14, this.regionLevel(c) + (vault ? 2 : 0), vault ? 2 : reward ? 1 : 0);
       if (!reward) this.shower(c.x, c.y, 1, 1, 3);
       this.events.push({ type: 'chest', x: c.x, y: c.y, reward });
-      for (const q of this.players) if (q.active) { this.feat(q, 'chest'); this.findMount(q, vault, c); }
+      for (const q of this.players) if (q.active) { if (vault || this.random() < SPOIL.gem.chest) this.gem(q); this.feat(q, 'chest'); this.findMount(q, vault, c); }
       if (this.random() < 0.3) this.say(c.x, c.y - 24, OPENS);
     });
   }
@@ -696,12 +742,12 @@ export class OpenWorld extends World {
       p.hp = this.maxHp(p);
       p.stamina = this.maxStamina(p);
       p.mana = this.maxMana(p);
-      p.potions = this.maxPotions;
+      p.potions = this.flasks(p);
     }
   }
 
   /** Like a threat, but one stuck behind a wall does not keep shrines and gates shut. */
-  private danger(p: Point, range: number) {
+  danger(p: Point, range: number) {
     return this.enemies.some((e) => e.awake && !e.hidden && dist(p, e) < range && (e.boss || dist(p, e) < 60 || this.sees(p, e)));
   }
 
@@ -747,8 +793,13 @@ export class OpenWorld extends World {
   private inMire(p: Player) { return p.air === 0 && this.close.flows.at(p).some((f) => f.kind === 'quicksand' && dist(p, f) < f.r); }
 
   protected override pace(p: Player): number {
-    if (this.riding(p)) return MOUNTS[p.hero.mount!].speed * (this.inMire(p) ? 0.75 : 1) * (this.quest.carry?.by === p.id ? 0.8 : 1);
+    if (this.riding(p)) {
+      const speed = MOUNTS[p.hero.mount!].speed + RAISE.speed * (mountLevel(p.hero) - 1);
+      return (p.busy > 0 || this.lords.length ? 1 + (speed - 1) * SADDLE.calm : speed) * (this.inMire(p) ? 0.75 : 1) * (this.quest.carry?.by === p.id ? 0.8 : 1);
+    }
     if (this.inMire(p)) return FLOW.mire;
+    const slip = footing(this, p);
+    if (slip !== 1) return slip;
     // Whoever walks next to the bus keeps up with it.
     if (this.players.some((q) => q !== p && this.riding(q, 'bus') && dist(p, q) < RIDE.along.r)) return RIDE.along.pace;
     if (this.quest.carry?.by === p.id) return 0.88;
@@ -801,6 +852,15 @@ export class OpenWorld extends World {
     const worth = (e.role || e.kin >= 0 ? 0.25 : 1) * special * XP[e.kind] * (1 + XP_GROWTH * (e.level - 1)) * (e.size > 1 ? 6 : 1) * Math.max(LAGGING.least, 1 - behind * LAGGING.each);
     // Two players meet more enemies, so each one is worth a little less.
     this.gainXp(worth / (this.coop ? 1.5 : 1));
+    if (e.kin < 0) for (const p of this.players) if (p.active) {
+      this.practise(p, e.boss ? MASTERY.boss : e.name ? MASTERY.named : MASTERY.kill);
+      const { mount, stable } = p.hero;
+      if (!this.riding(p) || !mount || mountLevel(p.hero) >= RAISE.max) continue;
+      const before = mountLevel(p.hero);
+      stable[mount] = (stable[mount] ?? 0) + RAISE.kill * (e.boss ? 20 : e.name ? 6 : 1);
+      this.grew(p, mount, before);
+    }
+    if (e.kin < 0 && (e.boss || e.name) && !e.role) for (let i = 0; i < (e.boss ? RAISE.boss : RAISE.named); i++) this.addPickup('food', e.x, e.y, FOOD_AT[this.landIndex]);
     if (e.role) return;
     if (e.boss) {
       // Whoever helped it falls with it, unless another boss is still standing.
@@ -826,6 +886,8 @@ export class OpenWorld extends World {
     if (e.kin >= 0) return;
     const small = SMALL.includes(e.kind) ? 1 : 0;
     if (this.random() < DROPS.essence[small]) this.addPickup('essence', e.x, e.y);
+    if (e.name) for (const p of this.players) if (p.active) { this.feat(p, 'named'); if (this.random() < SPOIL.gem.named) this.gem(p); }
+    if (this.random() < RAISE.drop[small]) this.addPickup('food', e.x, e.y, FOOD_AT[this.landIndex]);
     for (const p of this.players) {
       if (p.active && this.random() < LOOT.chance[small] * special * (1 + p.build.luck / 100)) this.drop(p.id, e.x, e.y, this.roll(p, e.level));
     }
@@ -837,6 +899,11 @@ export class OpenWorld extends World {
     for (let i = 0; i < mana; i++) this.addPickup('mana', x, y);
     for (let i = 0; i < essence; i++) this.addPickup('essence', x, y);
   }
+
+  /** Something for the mount to eat. */
+  snack(at: Point) { this.addPickup('food', at.x, at.y, FOOD_AT[this.landIndex]); }
+  /** How much more monsters take and give out here. */
+  toughness(at: Point) { return foeScale(this.regionLevel(at)); }
 
   /** One item for one player. */
   give(p: Player, x: number, y: number, level: number, minRarity: number) {
@@ -865,6 +932,32 @@ export class OpenWorld extends World {
       this.drop(p.id, spot.x, spot.y, ancientItem(this.random, from, Math.max(1, level + this.apart(p)), [hero.gear.main.kind!, hero.gear.off.kind!], p.build.luck));
       this.events.push({ type: 'legend', x: spot.x, y: spot.y - 26, name: '遠古寶藏！', colour: 0xff6a5a });
     }
+  }
+
+  /** What only these bosses have. Broken parts make it likelier, and nobody gets the same one twice. */
+  private keepsake(bosses: BossId[], at: Point, level: number, wins: number, sure = false) {
+    for (const p of this.players) {
+      if (!p.active || !bosses.length) continue;
+      const { hero } = p;
+      const own = new Set([...Object.values(hero.gear), ...hero.bag].map((i) => i && keptBy(i)));
+      const left = bosses.filter((b) => !own.has(b));
+      for (let i = 0; i < SPOIL.gem.boss + Math.min(3, this.shattered); i++) this.gem(p);
+      if (!left.length) continue;
+      if (!sure && hero.missed < SPOIL.sure && this.random() >= SPOIL.chance + SPOIL.part * this.shattered + SPOIL.again * wins) { hero.missed++; continue; }
+      hero.missed = 0;
+      this.feat(p, 'keep');
+      const from = left[Math.floor(this.random() * left.length)];
+      const spot = { x: at.x + (p.id ? 52 : -52), y: at.y - 8 };
+      this.drop(p.id, spot.x, spot.y, keepsakeItem(this.random, from, Math.max(1, level + this.apart(p))));
+      this.events.push({ type: 'legend', x: spot.x, y: spot.y - 26, name: KEEPSAKES[from].name, colour: 0xffc14a });
+    }
+  }
+  /** One gem of any kind. */
+  gem(p: Player) {
+    const id = GEM_IDS[Math.floor(this.random() * GEM_IDS.length)];
+    p.hero.gems[id] = Math.min(9999, (p.hero.gems[id] ?? 0) + 1);
+    this.events.push({ type: 'gem', player: p.id, gem: id });
+    this.feat(p, 'gem');
   }
 
   dropItem(owner: 0 | 1, x: number, y: number, item: Item) { this.drop(owner, x, y, item); }
@@ -1036,7 +1129,7 @@ export class OpenWorld extends World {
     if (!e.awake) {
       e.bored = Math.max(0, e.bored - STEP);
       // Crates with teeth wait until somebody comes close.
-      if ((e.bored === 0 || dist(e, target) < 70) && dist(e, target) < ROAM.wakes * (e.kind === 'mimic' ? 0.35 : 1) * (this.riding(target, 'goat') ? RIDE.sneak : 1)) this.wake(e);
+      if ((e.bored === 0 || dist(e, target) < 70) && dist(e, target) < ROAM.wakes * (e.kind === 'mimic' ? 0.35 : 1) * (this.riding(target, 'goat') ? RIDE.sneak : 1) * (unseen(this, target) ? sightOf(this) : 1)) this.wake(e);
       return e.awake ? target : null;
     }
     e.bored = dist(e, target) < 130 ? 0 : e.bored + STEP;
@@ -1087,8 +1180,12 @@ export class OpenWorld extends World {
     }
   }
 
-  override smash(x: number, y: number, r: number, by: 0 | 1 = 0) {
-    super.smash(x, y, r, by);
+  override soil(x: number, y: number, r: number, el: Element, by: 0 | 1) { affect(this, x, y, r, el, by); }
+  protected override graze(x: number, y: number, by: 0 | 1) { if (this.phase === 'explore') poke(this, x, y, 7, by); }
+  override smash(x: number, y: number, r: number, who?: 0 | 1) {
+    super.smash(x, y, r, who);
+    const by = who ?? 0;
+    if (who !== undefined && this.phase === 'explore') poke(this, x, y, r, by);
     for (const o of this.map.near(x, y)) {
       if (o.kind !== 'prop' || this.gone.has(o) || hypot(o.x - x, o.y - y) > r + o.r) continue;
       this.crack(o.index!, by);
@@ -1161,9 +1258,16 @@ export class OpenWorld extends World {
   winsAt(land: number, site: number) { return this.wins[bossKey(land, site)] ?? 0; }
 
   /** What the next fight against a beaten boss would be like. */
-  rival(land: number, site: number): { wins: number; level: number; marks: MarkId[] } {
+  rival(land: number, site: number): { wins: number; level: number; marks: MarkId[]; style: StyleId | null; passives: PassiveId[] } {
     const wins = this.winsAt(land, site);
-    return { wins, level: Math.max(this.threatLevel(LANDS[land].sites[site].level), this.level - REMATCH.below) + REMATCH.levels * wins, marks: marksOf(bossKey(land, site), wins) };
+    return { style: styleOf(bossKey(land, site), wins), passives: this.passivesAt(land, site), wins, level: Math.max(this.threatLevel(LANDS[land].sites[site].level), this.level - REMATCH.below) + REMATCH.levels * wins, marks: marksOf(bossKey(land, site), wins) };
+  }
+
+  /** What a boss can do the whole time depends on the difficulty. The very first ones have nothing yet. */
+  private passivesAt(land: number, site: number): PassiveId[] {
+    const wins = this.winsAt(land, site);
+    const early = land === 0 && site < 2 && !wins && !this.cycle;
+    return passivesOf(`${bossKey(land, site)}/${wins}`, this.hard - (early ? 1 : 0), this.coop && !early);
   }
 
   /** Whether the players can go to another land right now. */
@@ -1184,6 +1288,81 @@ export class OpenWorld extends World {
     this.place(this.spawnPoint());
     this.events.push({ type: 'travel', to: this.landIndex });
     return true;
+  }
+
+  // ---- sacred beasts, and the one with the cart ----
+
+  /** Leaves a chapter. What has been given away comes back. */
+  dropTale() {
+    const s = this.tale;
+    this.tale = null;
+    const food = s?.kind === 'feed' && TALES[s.id].chapters[s.n].food;
+    if (food) { const { hero } = this.players[0]; hero.food[food] = (hero.food[food] ?? 0) + s.count; }
+  }
+  /** Chooses which story is shown. */
+  follow(id: BeastId | null) { if (id !== null && (!TALES[id] || !isOut(this, id))) return false; this.track = id; return true; }
+  /** Somebody who has won a beast over can take it along. */
+  pickPatron(id: 0 | 1, beast: BeastId | null) {
+    const p = this.players[id];
+    if (beast !== null && !(BEAST_IDS.includes(beast) && (p.hero.feats[beast] ?? 0) > 0)) return false;
+    p.hero.patron = beast;
+    this.refresh(p);
+    return true;
+  }
+  /** What the next fight with one of them would be like. */
+  quarry(id: BeastId | 'rover', at: Point | null = null): { wins: number; level: number; marks: MarkId[]; style: StyleId | null; passives: PassiveId[] } {
+    const key = id === 'rover' ? 'road/rover' : `beast/${id}`;
+    const wins = this.wins[key] ?? 0;
+    const base = at ? this.regionLevel(at) : this.level;
+    // He is around from the second land on, so the first meetings are easier.
+    const level = Math.max(1, base + (id === 'rover' ? 1 : TALE.levels) + Math.min(12, REMATCH.levels * wins));
+    return { wins, level, marks: marksOf(key, wins).filter((m) => m !== 'guard'), style: styleOf(key, wins), passives: passivesOf(`${key}/${wins}`, this.hard - (id === 'rover' && !wins ? 1 : 0), this.coop) };
+  }
+  meetBeast(id: BeastId | 'rover', at: Point) {
+    if (!this.together(at, 190)) return;
+    const spot = { x: at.x, y: at.y };
+    this.clearLand();
+    this.place({ x: spot.x, y: spot.y + 95 });
+    this.restoreAll();
+    this.lair = { id, ...spot };
+    this.bearMarks(this.quarry(id, spot).marks);
+    this.startTrial();
+  }
+  private wonLair(id: BeastId | 'rover', at: Point) {
+    const key = id === 'rover' ? 'road/rover' : `beast/${id}`;
+    const { wins, level } = this.quarry(id, at);
+    const spot = { x: at.x, y: at.y + 40 };
+    this.wins[key] = wins + 1;
+    this.gainXp(60 + level * 17);
+    this.restoreAll();
+    this.dropForAll(spot.x, spot.y, level, this.random() < 0.15 * wins ? 4 : 3);
+    this.treasure([id], spot, level, wins, false);
+    this.keepsake([id], spot, level, wins, id !== 'rover');
+    this.shower(at.x, at.y, 3, 3, 16);
+    for (const p of this.players) {
+      if (!p.active) continue;
+      const before = p.hero.feats[id] ?? 0;
+      this.feat(p, id);
+      if (id === 'rover') { if (before === 2) this.tame(p, 'cart', at); continue; }
+      if (before) continue;
+      this.feat(p, 'beast');
+      this.tame(p, GIFT[id], at);
+      p.hero.patron ??= id;
+      this.refresh(p);
+    }
+    if (id === 'rover') roverBeaten(this);
+    else {
+      const first = (this.tales[id] ?? 0) < 3;
+      this.tales[id] = 3;
+      if (first) {
+        for (const p of this.players) if (p.active) this.feat(p, 'tale');
+        // On to the next story, if there is one that has been heard of.
+        if (this.track === id) this.track = BEAST_IDS.find((o) => this.tales[o] !== undefined && this.tales[o]! < 3) ?? null;
+        this.events.push({ type: 'tale', state: 'over', boss: id, x: at.x, y: at.y, name: TALES[id].name, text: TALES[id].chapters[2].done });
+      }
+    }
+    this.setPhase('explore');
+    this.celebrate({ ...at, name: BOSSES[id].name }, -1, 'explore');
   }
 
   private startRematch(site: number) {
@@ -1214,6 +1393,10 @@ export class OpenWorld extends World {
     };
     const nook = nookOf(this);
     if (nook && actOf(this) === 'offer' && dist(p, nook) < ACT.r) return { kind: 'nook', index: this.secret.stage, x: nook.x, y: nook.y };
+    const story = taleThing(this, p);
+    if (story) return { kind: 'tale', index: story.n, beast: story.id, x: story.x, y: story.y };
+    const cart = this.tale ? null : roverAt(this);
+    if (cart && dist(p, cart) < ROVER.reach) return { kind: 'rover', index: 0, ...cart };
     const altar = at('altar', altars, 46);
     const task = questThing(this, p);
     if (task >= 0) return { kind: 'task', index: task, ...this.land.tasks[task] };
@@ -1251,7 +1434,13 @@ export class OpenWorld extends World {
     if (thing.kind === 'nook') { offer(this, p); return; }
     if (thing.kind === 'task') { questUse(this, p, thing.index); return; }
     if (thing.kind === 'feature') { useFeature(this, p, thing.index); return; }
+    if (thing.kind === 'tale') {
+      const story = taleThing(this, p);
+      if (story && (this.tale || !this.danger(p, 200))) startTale(this, p, story);
+      return;
+    }
     if (this.danger(p, 260) || !this.together(thing)) return;
+    if (thing.kind === 'rover') { this.meetBeast('rover', thing); return; }
     if (thing.kind === 'gate') {
       if (this.gateOpen(thing.index)) this.depart(this.plan.gates[thing.index].to);
     } else if (thing.kind === 'root') {
@@ -1319,10 +1508,10 @@ export class OpenWorld extends World {
   /** Whether this player sits on a mount, or on this one. */
   riding(p: Player, id?: MountId) { return p.riding && !!p.hero.mount && (!id || p.hero.mount === id); }
 
-  override canRide(p: Player) { return this.phase === 'explore' && !!p.hero.mount && !this.party && !this.duel; }
-  override floats(p: Player) { return this.riding(p, 'duck'); }
-  protected override leap(p: Player) { return this.riding(p, 'hare') ? RIDE.jump : this.riding(p, 'goose') ? RIDE.glide : 1; }
-  protected override steady(p: Player) { return this.riding(p, 'turtle') ? RIDE.shell : 0; }
+  override canRide(p: Player) { return (this.phase === 'explore' || this.phase === 'fight' || this.phase === 'rest') && !!p.hero.mount && !this.party && !this.duel; }
+  override floats(p: Player) { return this.riding(p, 'duck') || this.riding(p, 'mill'); }
+  protected override leap(p: Player) { return this.riding(p, 'hare') ? RIDE.jump : this.riding(p, 'goose') || this.riding(p, 'loong') ? RIDE.glide : lightness(this, p); }
+  protected override steady(p: Player) { return this.riding(p, 'turtle') || this.riding(p, 'mill') ? RIDE.shell : 0; }
 
   private findMount(p: Player, vault: boolean, at: Point) {
     const { hero } = p;
@@ -1347,16 +1536,54 @@ export class OpenWorld extends World {
     this.events.push({ type: 'mount', player: p.id, mount: id }, { type: 'legend', x: at.x, y: at.y - 10, name: MOUNTS[id].name, colour: parseInt(MOUNTS[id].colour.slice(1), 16) });
   }
 
+  /** Gives a mount something to eat, until it is grown by a level or the bag is empty. */
+  feedMount(id: 0 | 1, mount: MountId): number {
+    const p = this.players[id];
+    const before = mountLevel(p.hero, mount);
+    const bites = feed(p.hero, mount);
+    if (bites) { this.feat(p, 'feed', bites); this.grew(p, mount, before); }
+    return bites;
+  }
+  private grew(p: Player, mount: MountId, before: number) {
+    const level = mountLevel(p.hero, mount);
+    if (level === before) return;
+    this.refresh(p);
+    this.events.push({ type: 'grown', player: p.id, mount, level });
+  }
+
   /** What each mount does by itself. */
   private stepRides(here: Player[]) {
+    this.stepTalk(here);
     for (const p of here) {
       if (!this.riding(p)) continue;
       this.feat(p, 'ride', STEP);
       p.gait += STEP;
       const beat = (every: number) => Math.floor(p.gait / every) !== Math.floor((p.gait - STEP) / every);
+      const strong = 1 + RAISE.power * (mountLevel(p.hero) - 1);
       switch (p.hero.mount) {
         case 'snail': p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * RIDE.heal * STEP); break;
         case 'panda': if (!p.moving && p.air === 0) { p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * RIDE.feast * STEP); p.mana = Math.min(this.maxMana(p), p.mana + this.maxMana(p) * RIDE.feast * STEP); } break;
+        case 'loong': case 'tabby': {
+          const storm = p.hero.mount === 'loong';
+          if ((storm && !p.moving) || !beat(storm ? RIDE.thunder.every : RIDE.gate.every)) break;
+          const how = storm ? RIDE.thunder : RIDE.gate;
+          const e = this.enemies.filter((o) => !this.untouchable(o) && dist(p, o) < how.reach).sort((a, b) => dist(p, a) - dist(p, b))[0];
+          if (!e) break;
+          const at = { x: e.x, y: e.y };
+          this.events.push(storm ? { type: 'fall-in', x: at.x, y: at.y, r: how.r, dur: 0.01, sky: 'bolt' } : { type: 'slam', x: at.x, y: at.y, r: how.r });
+          for (const o of [...this.enemies]) {
+            if (this.untouchable(o) || dist(at, o) > how.r + this.radius(o)) continue;
+            this.strike(o, p, this.scaled(p, how.damage * strong), { school: 'none', heavy: !storm, dir: atan2(o.y - p.y, o.x - p.x), element: storm ? 'storm' : undefined });
+            if (!storm) this.daze(o, 0.9);
+          }
+          break;
+        }
+        case 'robin': for (const q of here) if (!q.downed && dist(p, q) < RIDE.glow) q.hp = Math.min(this.maxHp(q), q.hp + this.maxHp(q) * RIDE.heal * STEP); break;
+        case 'cart': {
+          if (p.moving && beat(RIDE.coin)) this.addPickup('essence', p.x, p.y);
+          if (p.moving && beat(RIDE.broth.every)) for (const s of [-0.35, 0, 0.35]) this.addShot(p.id, p.x, p.y - 6, p.facing + Math.PI + s, 210, this.scaled(p, RIDE.broth.damage * strong), 1, { kind: 'orb', life: 0.8, r: 6, school: 'none', skill: true });
+          break;
+        }
         case 'bus': for (const id of Object.keys(p.cools) as (keyof typeof p.cools)[]) p.cools[id] = Math.max(0, (p.cools[id] ?? 0) - STEP); break;
         case 'cat': if (p.moving && beat(RIDE.coin)) this.addPickup('essence', p.x, p.y); break;
         case 'crab': case 'lion': {
@@ -1364,13 +1591,14 @@ export class OpenWorld extends World {
           if (!beat(how.every)) break;
           const near = this.enemies.filter((e) => !this.untouchable(e) && dist(p, e) < how.r + this.radius(e));
           if (p.hero.mount === 'lion') this.events.push({ type: 'slam', x: p.x, y: p.y, r: how.r });
-          for (const e of p.hero.mount === 'lion' ? near : near.slice(0, 2)) this.strike(e, p, this.scaled(p, how.damage), { school: 'none', heavy: p.hero.mount === 'lion', dir: atan2(e.y - p.y, e.x - p.x) });
+          for (const e of p.hero.mount === 'lion' ? near : near.slice(0, 2)) this.strike(e, p, this.scaled(p, how.damage * strong), { school: 'none', heavy: p.hero.mount === 'lion', dir: atan2(e.y - p.y, e.x - p.x) });
           break;
         }
-        case 'deer': {
+        case 'deer': case 'unicorn': {
+          if (p.hero.mount === 'unicorn') for (const id of Object.keys(p.cools) as (keyof typeof p.cools)[]) p.cools[id] = Math.max(0, (p.cools[id] ?? 0) - STEP);
           if (!beat(RIDE.star.every)) break;
           const e = this.enemies.filter((o) => !this.untouchable(o) && dist(p, o) < RIDE.star.r).sort((a, b) => dist(p, a) - dist(p, b))[0];
-          if (e) this.addShot(p.id, p.x, p.y - 8, atan2(e.y - p.y, e.x - p.x), 260, this.scaled(p, RIDE.star.damage), 0, { kind: 'spirit', life: 1.2, home: 7, school: 'none', skill: true });
+          if (e) this.addShot(p.id, p.x, p.y - 8, atan2(e.y - p.y, e.x - p.x), 260, this.scaled(p, RIDE.star.damage * strong), 0, { kind: 'spirit', life: 1.2, home: 7, school: 'none', skill: true });
           break;
         }
         case 'fox': p.mana = Math.min(this.maxMana(p), p.mana + 6 * (RIDE.mana - 1) * STEP); break;
@@ -1379,7 +1607,7 @@ export class OpenWorld extends World {
           if (!p.moving || !beat(RIDE.trample.every)) break;
           for (const e of [...this.enemies]) {
             if (this.untouchable(e) || dist(p, e) > RIDE.trample.r + this.radius(e)) continue;
-            this.strike(e, p, this.scaled(p, RIDE.trample.damage), { school: 'none', heavy: true, dir: atan2(e.y - p.y, e.x - p.x) });
+            this.strike(e, p, this.scaled(p, RIDE.trample.damage * strong), { school: 'none', heavy: true, dir: atan2(e.y - p.y, e.x - p.x) });
           }
           this.smash(p.x, p.y, RIDE.trample.r, p.id);
           break;
@@ -1405,24 +1633,40 @@ export class OpenWorld extends World {
       if (!hero.title) { hero.title = t; this.refresh(p); }
     }
     for (const s of skins) if (had(SKINS[s].need)) this.events.push({ type: 'skin', player: p.id, skin: s });
+    const chance = CHATTY[id];
+    if (chance && hero.title && p.hush === 0 && this.random() < chance) this.quip(p);
   }
+
+  /** Whoever wears a title has lines of their own, never the same one twice in a row. */
+  quip(p: Player): boolean {
+    const { title } = p.hero;
+    if (!title || p.downed) return false;
+    const lines = QUIPS[title];
+    p.line = (p.line + 1 + Math.floor(this.random() * (lines.length - 1))) % lines.length;
+    p.hush = QUIET;
+    this.events.push({ type: 'say', x: p.x, y: p.y - 40, text: lines[p.line], who: -10 - p.id });
+    return true;
+  }
+  /** Now and then somebody talks for no reason at all. */
+  private stepTalk(here: Player[]) { for (const p of here) if (p.hush === 0 && p.hero.title && this.random() < STEP / 24) this.quip(p); }
 
   /** Something that is counted by a value, not by how often it happens. */
   private reach(p: Player, id: FeatId, value: number) { const more = value - (p.hero.feats[id] ?? 0); if (more > 0) this.feat(p, id, more); }
 
-  wearSkin(id: 0 | 1, skin: SkinId) { const { hero } = this.players[id]; if (!SKINS[skin] || !earned(hero, SKINS[skin].need)) return false; hero.skin = skin; return true; }
+  wearSkin(id: 0 | 1, skin: SkinId) { const { hero } = this.players[id]; if (!SKINS[skin] || !earned(hero, SKINS[skin].need)) return false; hero.skin = skin; this.players[id].suit = { n: 0, wait: 0 }; this.refresh(this.players[id]); return true; }
   wearTitle(id: 0 | 1, title: TitleId | null) {
     const p = this.players[id];
     if (title && (!TITLES[title] || !earned(p.hero, TITLES[title].need))) return false;
     p.hero.title = title;
     this.refresh(p);
+    if (title) this.quip(p);
     return true;
   }
   pickMount(id: 0 | 1, mount: MountId) { const { hero } = this.players[id]; if (!hero.mounts.includes(mount)) return false; hero.mount = mount; this.refresh(this.players[id]); return true; }
 
   /** Somebody tells one of these. */
   say(x: number, y: number, lines: readonly string[], who = -1) { this.events.push({ type: 'say', x, y, text: lines[Math.floor(this.random() * lines.length)], who }); }
-  protected override fell(p: Player) { this.feat(p, 'fall'); if (this.random() < 0.5) this.say(p.x, p.y - 30, FALLS, -10 - p.id); }
+  protected override fell(p: Player) { this.feat(p, 'fall'); if (this.random() < 0.3 && this.quip(p)) return; if (this.random() < 0.5) this.say(p.x, p.y - 30, FALLS, -10 - p.id); }
   protected override dropped(p: Player) { this.feat(p, 'down'); if (this.random() < 0.6) this.say(p.x, p.y - 24, DOWNS, -10 - p.id); }
 
   // ---- two against each other ----
@@ -1586,8 +1830,7 @@ export class OpenWorld extends World {
     return true;
   }
 
-  private celebrate(site: number, after: 'explore' | 'won') {
-    const s = this.plan.sites[site];
+  private celebrate(s: Point & { name: string }, site: number, after: 'explore' | 'won') {
     const here = this.players.filter((p) => p.active);
     here.forEach((p, i) => {
       p.x = p.px = s.x + (here.length > 1 ? (i ? 34 : -34) : 0);
@@ -1602,6 +1845,7 @@ export class OpenWorld extends World {
       this.feat(p, 'boss');
       if (!this.bruised[p.id]) this.feat(p, 'clean');
     });
+    for (const p of here) this.quip(p);
     this.party = { t: 0, site, name: s.name, x: s.x, y: s.y + 74, after };
     this.events.push({ type: 'party', site, name: s.name });
   }
@@ -1630,6 +1874,10 @@ export class OpenWorld extends World {
     const { waves } = this.trial!;
     this.waveTotal = waves.length;
     this.bruised = [false, false];
+    this.shattered = 0;
+    const fight = this.site >= 0 && waves.some((v) => v.bosses);
+    const { style, passives } = this.lair ? this.quarry(this.lair.id, this.lair) : fight ? this.rival(this.landIndex, this.site) : { style: null, passives: [] };
+    this.ordeal = newOrdeal(passives, this.lair || this.rematch || this.marks.size ? style : null);
     // Whoever has beaten the first bosses of a long fight does not have to start all over.
     const from = this.altar < 0 && !this.rematch && this.half === `${this.landIndex}:${this.site}` ? waves.length : 1;
     if (from > 1) this.events.push({ type: 'twist', x: this.trial!.x, y: this.trial!.y, name: '從合體開始', text: '前面三隻已經打倒過了' });
@@ -1644,8 +1892,14 @@ export class OpenWorld extends World {
       this.events.push({ type: 'twist', x: this.trial!.x, y: this.trial!.y, name: '合體！', text: '三張牌疊在一起，變成了別的東西' });
     } else if ((wave.bosses?.length ?? 0) > 2) this.events.push({ type: 'twist', x: this.trial!.x, y: this.trial!.y, name: '三缺一', text: '三隻要差不多同時打倒，不然會互相扶起來' });
     this.wave = n;
-    this.fillQueue(Object.fromEntries(Object.entries(wave.foes ?? {}).map(([kind, n]) => [kind, Math.ceil(n * EVENT.foes)])));
+    this.fillQueue(Object.fromEntries(Object.entries(wave.foes ?? {}).map(([kind, n]) => [kind, Math.ceil(n * (this.site >= 0 ? EVENT.before : EVENT.foes))])));
     for (const e of wave.elites ?? []) this.queue.push({ kind: e.kind, elite: e.name });
+    // The wave before a boss has somebody in charge, and in the later lands two of them.
+    if (this.site >= 0 && !this.rematch && wave.foes) {
+      const kinds = Object.keys(wave.foes) as EnemyKind[];
+      const count = (this.landIndex > 4 ? 2 : 1) + (this.coop && this.landIndex > 0 ? 1 : 0);
+      for (let i = 0; i < count; i++) this.queue.splice(Math.floor(this.queue.length * (0.4 + 0.3 * i)), 0, { kind: kinds[(i + this.site) % kinds.length], elite: CAPTAINS[(this.landIndex * 3 + this.site * 2 + i) % CAPTAINS.length] });
+    }
     for (const boss of wave.bosses ?? []) this.queue.push({ kind: 'boss', boss });
     this.setPhase('fight');
   }
@@ -1656,15 +1910,17 @@ export class OpenWorld extends World {
       this.setPhase('rest');
       return;
     }
-    const { site, altar, rematch } = this;
+    const { site, altar, rematch, lair } = this;
     const trial = this.trial!;
     this.site = this.altar = -1;
+    this.lair = null;
     this.rematch = false;
     this.marks.clear();
     this.quiet();
     this.shots = [];
     const level = this.keenLevel(trial.level) + (altar >= 0 ? EVENT.levels : 0);
     const beaten = trial.waves.flatMap((v) => v.bosses ?? []);
+    if (lair) { this.wonLair(lair.id, lair); return; }
     if (altar >= 0) {
       this.altars[altar] = true;
       this.gainXp(30 + level * 12);
@@ -1684,10 +1940,11 @@ export class OpenWorld extends World {
       this.dropForAll(trial.x, trial.y + 40, tough, this.random() < 0.12 * wins ? 4 : 3);
       if (wins > 2) this.dropForAll(trial.x, trial.y + 62, tough, 2);
       this.treasure(beaten, { x: trial.x, y: trial.y + 40 }, tough, wins, beaten.includes('triad'));
+      this.keepsake(beaten, { x: trial.x, y: trial.y + 40 }, tough, wins);
       this.shower(trial.x, trial.y, 1, 2, 12 + wins * 3);
       this.events.push({ type: 'rematch', site, wins: wins + 1 });
       this.setPhase('explore');
-      this.celebrate(site, 'explore');
+      this.celebrate(trial, site, 'explore');
       return;
     }
     this.wins[key] = (this.wins[key] ?? 0) + 1;
@@ -1700,6 +1957,7 @@ export class OpenWorld extends World {
     const last = site === this.sites.length - 1;
     this.dropForAll(trial.x, trial.y + 40, level + 1, 3);
     this.treasure(beaten, { x: trial.x, y: trial.y + 40 }, level, 0, beaten.includes('triad'));
+    this.keepsake(beaten, { x: trial.x, y: trial.y + 40 }, level, 0);
     this.shower(trial.x, trial.y, 3, 3, 14);
     this.events.push({ type: 'cleanse', index: site });
     const end = last && this.landIndex === LANDS.length - 1;
@@ -1709,7 +1967,7 @@ export class OpenWorld extends World {
       for (const p of this.players) if (p.active) this.tame(p, 'deer', { x: trial.x, y: trial.y });
     }
     this.setPhase('explore');
-    this.celebrate(site, end ? 'won' : 'explore');
+    this.celebrate(trial, site, end ? 'won' : 'explore');
   }
 
   protected override randomSpot(): Point {
@@ -1721,6 +1979,13 @@ export class OpenWorld extends World {
 
   protected override spawn(kind: EnemyKind, elite?: string, boss?: BossId): Enemy {
     const s = this.trial!;
+    if (this.lair && boss) {
+      const { wins, level } = this.quarry(this.lair.id, this.lair);
+      const e = this.addBoss(boss, level, s.x, s.y - 60);
+      e.hp = e.maxHp = e.baseHp = Math.round(e.maxHp * (1 + REMATCH.hp * Math.min(8, wins)) * (boss === 'rover' ? 0.8 : 1));
+      if (boss === 'rover') greet(this, e);
+      return e;
+    }
     // Altars are a challenge nobody has to take, so what guards them is stronger than the land around.
     const level = this.rematch ? this.rival(this.landIndex, this.site).level : this.keenLevel(s.level) + (this.altar >= 0 ? EVENT.levels : 0);
     if (boss) {
@@ -1736,7 +2001,7 @@ export class OpenWorld extends World {
     }
     const e = super.spawn(kind);
     this.setLevel(e, level);
-    if (elite) this.promote(e, elite);
+    if (elite) { this.promote(e, elite); if (CAPTAINS.includes(elite)) { e.size = 1.45; e.hp = e.maxHp = Math.round(e.maxHp * (this.landIndex ? 0.7 : 0.5)); } }
     else if (this.random() < traitChance(level, false)) bestow(this, e, 1);
     return e;
   }

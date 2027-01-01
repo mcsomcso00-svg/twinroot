@@ -1,19 +1,34 @@
 // Health bars, the current task and messages. Plain HTML over the canvas, so text stays sharp at any zoom.
 import { bodyOf, BOSSES, MARKS, type MarkId } from '../data/bosses';
 import { gains, GROWTH, RARITY_COLOURS } from '../data/gear';
-import { CLOCK, EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, STARFALL, TOTEM, WISH, smithPrice } from '../data/land';
-import { ACTIVES, NODE_OF, pointsAt } from '../data/skills';
+import { CLOCK, EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, STARFALL, TOTEM, WISH } from '../data/land';
+import { PERKS, RAISE } from '../data/gear';
+import { ARTS_OF, LORE, LORE_AT } from '../data/arts';
+import { WEAPONS } from '../data/weapons';
+import { MOVES, pointsAt } from '../data/skills';
+import { keysOf } from '../sim/ways';
 import { REST_TIME } from '../data/tuning';
 import { INFUSIONS, ULT } from '../data/ults';
 import type { Device } from '../input/input';
 import { glyphUrl, type Glyph } from '../render/glyphs';
-import { skillIcon } from '../render/icons';
+import { keyName, skillIcon } from '../render/icons';
 import { hero, itemIcon, lookKey, lookOf } from '../render/people';
-import { mountIcon } from '../render/rides';
+import { mountIcon, rankOf } from '../render/rides';
+import { GEMS } from '../data/spoils';
+import { gemIcon } from '../render/spoils';
+import { RAISE as GROW, STABLE } from '../data/stable';
+import { mountLevel, moveCool, moveName } from '../sim/mounts';
 import { groundOf } from '../render/stage';
 import { MOUNTS, PARTY, SKINS, STALL, TITLES } from '../data/joy';
+import { CHAPTER_HOW, TALES } from '../data/tales';
+import { taleMeter, trail } from '../sim/tales';
 import { ACT } from '../data/secrets';
+import { GAME_NAMES, SKY_TEXT, SPOT_HINTS } from '../data/lively';
 import { BOSS_GIFTS, GIFTS, HARSH, SEALS } from '../data/trials';
+import { PASSIVES, STYLES } from '../data/ordeals';
+import { partsOf, warded } from '../sim/ordeal';
+import { ASPECT_SIGN } from '../data/elements';
+import { aspectsOf } from '../sim/teams';
 import { harshOf } from '../sim/harsh';
 import { lamp } from '../sim/seals';
 import { itemName } from '../sim/gear';
@@ -26,7 +41,7 @@ import { button, el, picture, put, source } from './dom';
 import { tipOf } from './tip';
 import { ending } from './ending';
 import { lobby } from './lobby';
-import { keyLabels, NET, REGIONS, REWARDS, TEXT, TIPS, WAYS } from './strings';
+import { keyLabels, NET, REGIONS, REWARDS, TALE_TEXT, TEXT, TIPS, WAYS } from './strings';
 
 export type Slots = [Device | null, Device | null];
 
@@ -34,7 +49,7 @@ interface SkillBox { root: HTMLElement; icon: HTMLImageElement; veil: HTMLElemen
 interface Panel {
   root: HTMLElement; face: HTMLImageElement; look: string;
   hp: HTMLElement; lag: HTMLElement; shield: HTMLElement; hpText: HTMLElement; mana: HTMLElement; manaText: HTMLElement; stamina: HTMLElement; xp: HTMLElement;
-  weapons: HTMLImageElement[]; swap: HTMLElement; mount: HTMLElement; mountIcon: HTMLImageElement; mountKey: HTMLElement; skills: SkillBox[]; potions: HTMLElement; potionKey: HTMLElement;
+  weapons: HTMLImageElement[]; swap: HTMLElement; mount: HTMLElement; mountIcon: HTMLImageElement; mountVeil: HTMLElement; guts: HTMLElement; mountKey: HTMLElement; skills: SkillBox[]; potions: HTMLElement; potionKey: HTMLElement;
   ult: HTMLElement; ultIcon: HTMLImageElement; ultFill: HTMLElement; ultKey: HTMLElement; ultText: HTMLElement; full: boolean;
   buffs: HTMLElement; buffKey: string; news: HTMLElement; badge: HTMLElement; level: HTMLElement; note: HTMLElement; tired: number; dry: number; trail: number;
 }
@@ -51,6 +66,8 @@ export class Hud {
   waits = false;
   private panels: Panel[] = [];
   private quest = el('div', 'quest');
+  /** The old story that is being followed, in one line below. */
+  private story = el('p', 'story');
   private arrow = el('div', 'arrow');
   private title = el('b');
   private sub = el('small');
@@ -101,7 +118,7 @@ export class Hud {
     const track = el('div', 'track');
     track.append(this.sealFill);
     this.seal.append(this.sealName, this.sealText, track);
-    top.append(this.quest, this.meter, this.bosses, this.marks, this.duel);
+    top.append(this.quest, this.story, this.meter, this.bosses, this.marks, this.duel);
     root.append(this.party, top, this.seal, this.toasts, this.hint, this.asks, this.banner, this.centre);
   }
 
@@ -151,7 +168,8 @@ export class Hud {
     kit.append(drink);
     const mount = el('span', 'slot mount');
     const [mountIcon, mountKey] = [picture('', ''), el('kbd', 'under')];
-    mount.append(mountIcon, mountKey);
+    const [mountVeil, guts] = [el('i'), el('em', 'guts')];
+    mount.append(mountIcon, mountVeil, guts, mountKey);
     kit.append(mount);
 
     const ult = el('div', 'ult');
@@ -166,7 +184,7 @@ export class Hud {
     below.append(buffs, badge, news);
     root.append(head, kit, ult, note, below);
     this.root.append(root);
-    return { root, face, look: '', hp, lag, shield, hpText, mana, manaText, stamina, xp, weapons, swap, mount, mountIcon, mountKey, skills, potions, potionKey, ult, ultIcon, ultFill, ultKey, ultText, full: false, buffs, buffKey: '', news, badge, level, note, tired: 0, dry: 0, trail: 1 };
+    return { root, face, look: '', hp, lag, shield, hpText, mana, manaText, stamina, xp, weapons, swap, mount, mountIcon, mountVeil, guts, mountKey, skills, potions, potionKey, ult, ultIcon, ultFill, ultKey, ultText, full: false, buffs, buffKey: '', news, badge, level, note, tired: 0, dry: 0, trail: 1 };
   }
 
   // ---- things that just happened ----
@@ -204,6 +222,13 @@ export class Hud {
       case 'title': this.news(e.player, TEXT.newTitle(TITLES[e.title].name), TITLES[e.title].colour, glyphUrl('star')); if (this.only === null || this.only === e.player) this.toast(`${TEXT.newTitle(TITLES[e.title].name)}，${TEXT.titleSub}`, 'star', 5); break;
       case 'skin': this.news(e.player, TEXT.newSkin(SKINS[e.skin].name), SKINS[e.skin].colours[0], glyphUrl('star')); if (this.only === null || this.only === e.player) this.toast(`${TEXT.newSkin(SKINS[e.skin].name)}，${TEXT.skinSub}`, 'star', 5); break;
       case 'secret': this.announce(e.name, e.text, 6); break;
+      case 'tale':
+        if (e.state === 'heard') this.announce(e.boss === 'rover' ? e.name : TALE_TEXT.heard(e.name), e.text, 6);
+        else if (e.state === 'start') this.announce(e.name, CHAPTER_HOW[w.tale?.kind ?? 'duel'], 3.6);
+        else if (e.state === 'step') { this.announce(TALE_TEXT.step, e.name, 5.5); this.toast(`${TALE_TEXT.next2}：${e.text}`, 'beast', 10); }
+        else if (e.state === 'over') this.toast(e.text, 'beast', 9);
+        else this.toast(e.name ? `${e.name}。${e.text}` : e.text, 'beast', 4);
+        break;
       case 'seal': if (e.state === 'done' || e.state === 'late') this.announce(e.name, e.text, 2.2); break;
       case 'duel':
         if (e.state === 'start') this.announce(TEXT.duel.start, TEXT.duel.startSub, 2.6);
@@ -212,6 +237,21 @@ export class Hud {
         break;
       case 'roar': { const b = bodyOf(e.boss, e.stage); if (!e.stage || e.changed) this.announce(b.name, b.title, e.changed ? 3.4 : 2.4); break; }
       case 'shrine': this.announce(e.found ? `${TEXT.shrineFound}：${shrines[e.index].name}` : shrines[e.index].name, TEXT.shrineHeal); break;
+      case 'gem': this.news(e.player, GEMS[e.gem].name, GEMS[e.gem].colour, gemIcon(e.gem)); break;
+      case 'grown': {
+        const { name, colour } = MOUNTS[e.mount];
+        this.news(e.player, TEXT.grown(name, e.level), colour, mountIcon(e.mount, rankOf(e.level)));
+        const what = e.level === GROW.perk ? PERKS[STABLE[e.mount].perk].name : e.level === GROW.move ? moveName(w.players[e.player].hero, e.mount) : e.level === GROW.grand ? STABLE[e.mount].grand : '';
+        if (what && (this.only === null || this.only === e.player)) this.toast(e.level === GROW.move ? TEXT.learnedMove(name, what) : TEXT.learned(name, what), 'star', 7);
+        break;
+      }
+      case 'mastery': {
+        const name = WEAPONS[e.weapon].name;
+        this.news(e.player, TEXT.mastery(name, e.step), '#ffe08a', glyphUrl('star'));
+        const won = [...ARTS_OF[e.weapon].filter((a) => a.from === e.step).map((a) => a.name), ...LORE[e.weapon].filter((_, n) => LORE_AT[n] === e.step).map((l) => l.name)];
+        if (won.length && (this.only === null || this.only === e.player)) this.toast(TEXT.masteryWon(name, won.join('、')), 'star', 6);
+        break;
+      }
       case 'chest': this.toast(e.reward ? `${TEXT.chest}：${REWARDS[e.reward]}` : TEXT.chest, 'chest'); break;
       case 'site': {
         const { wins, level } = w.rival(w.landIndex, e.index);
@@ -220,6 +260,9 @@ export class Hud {
       }
       case 'rematch': this.announce(TEXT.rematchWon(plan.sites[e.site].name, e.wins), TEXT.rematchWonSub(w.rival(w.landIndex, e.site).level), 4.5); break;
       case 'task': this.announce(e.done ? TEXT.taskAll : TEXT.taskDone(plan.quest.item, w.tasks.filter(Boolean).length, w.tasks.length), e.done ? TEXT.lastRoot(plan.sites[plan.sites.length - 1].name) : TEXT.taskSub, 4); break;
+      case 'hint': this.toast(SPOT_HINTS[e.kind], 'spot', 8); break;
+      case 'sky': { const [name, text] = SKY_TEXT[e.what]; if (e.what === 'storm' || e.what === 'erupt') this.announce(name, text, 2.6); else this.toast(`${name}：${text}`, e.what === 'tideUp' || e.what === 'tideDown' ? 'drop' : 'spot', 5); break; }
+      case 'game': { const { name, how } = GAME_NAMES[e.game]; if (e.state === 'start') this.announce(name, how, 2.6); else this.toast(e.state === 'won' ? TEXT.gameWon(name, e.game === 'cups' ? 0 : e.score) : TEXT.gameLost(name), 'star', 4); break; }
       case 'swarm': this.announce(TEXT.swarm, TEXT.swarmSub(e.level), 2.6); break;
       case 'race': if (e.state === 'won') this.toast(TEXT.raceWon, 'star'); else if (e.state === 'lost') this.toast(TEXT.raceLost, 'star'); break;
       case 'feature': if (e.text) this.toast(e.text, e.kind === 'fire' ? 'flame' : e.kind === 'folk' ? 'folk' : e.kind === 'smith' ? 'smith' : e.kind === 'spark' ? 'star' : e.kind === 'well' ? 'drop' : 'spot', e.kind === 'folk' ? 7 : 4); break;
@@ -333,7 +376,7 @@ export class Hud {
     const look = lookKey(lookOf(p.hero));
     if (look !== v.look) { v.look = look; source(v.face, hero(p.id, lookOf(p.hero), false, -1).canvas().toDataURL()); }
     v.mount.hidden = !p.hero.mount;
-    if (p.hero.mount) { source(v.mountIcon, mountIcon(p.hero.mount)); put(v.mountKey, keys.ride); v.mount.classList.toggle('on', p.riding); v.mount.classList.toggle('none', !w.canRide(p) || p.shaken > 0); }
+    if (p.hero.mount) { const grown = mountLevel(p.hero); source(v.mountIcon, mountIcon(p.hero.mount, rankOf(grown))); v.mountVeil.style.height = `${grown >= GROW.move ? Math.min(1, p.trick / moveCool(p.hero)) * 100 : 0}%`; put(v.guts, p.riding ? '♥'.repeat(Math.max(0, p.guts)) : ''); put(v.mountKey, keys.ride); v.mount.classList.toggle('on', p.riding); v.mount.classList.toggle('none', !w.canRide(p) || p.shaken > 0); }
     // The pale bar behind shows how much was just lost.
     v.trail = share > v.trail ? share : Math.max(share, v.trail - 0.006);
     v.hp.style.width = `${share * 100}%`;
@@ -354,24 +397,24 @@ export class Hud {
     });
     put(v.swap, keys.swap);
     v.skills.forEach((box, n) => {
-      const id = p.hero.actives[n];
+      const id = keysOf(p)[n];
       if (id !== box.shown) {
         box.shown = id;
         box.root.classList.toggle('none', !id);
-        if (id) source(box.icon, skillIcon(NODE_OF[id].id));
-        tipOf(box.root, id ? NODE_OF[id].id : '');
+        if (id) source(box.icon, skillIcon(keyName(id)));
+        tipOf(box.root, id ? keyName(id) : '');
         box.icon.hidden = !id;
       }
       put(box.key, [keys.skill1, keys.skill2, keys.skill3][n]);
       const wait = id ? p.cools[id] ?? 0 : 0;
-      const full = id ? ACTIVES[id].cool * (1 - p.build.cool / 100) : 1;
+      const full = id ? MOVES[id].cool * (1 - p.build.cool / 100) : 1;
       box.veil.style.height = `${Math.min(1, wait / full) * 100}%`;
       put(box.left, wait > 0 ? (wait < 1 ? wait.toFixed(1) : String(Math.ceil(wait))) : '');
       const ready = !!id && wait <= 0;
       if (ready && !box.ready) { box.root.classList.remove('flash'); void box.root.offsetWidth; box.root.classList.add('flash'); }
       box.ready = ready;
       box.root.classList.toggle('ready', ready);
-      box.root.classList.toggle('poor', !!id && p.mana < ACTIVES[id].mana);
+      box.root.classList.toggle('poor', !!id && p.mana < MOVES[id].mana);
     });
     const full = p.rage >= ULT.full;
     v.ultFill.style.width = `${(p.rage / ULT.full) * 100}%`;
@@ -392,11 +435,17 @@ export class Hud {
 
   private showBuffs(w: World, p: Player, v: Panel) {
     const on: [string, string, number][] = [];
-    const skill = (id: SkillId, t: number) => { if (t > 0) on.push([skillIcon(NODE_OF[id].id), ACTIVES[id].name, t]); };
+    const skill = (id: SkillId, t: number) => { if (t > 0) on.push([skillIcon(keyName(id)), MOVES[id].name, t]); };
     skill('cry', p.fury);
     skill('stone', p.stone);
     skill('wind', p.wind);
     skill('shield', p.shield > 0 ? p.shieldT : 0);
+    skill('stance', p.stance);
+    skill(({ fire: 'magma', ice: 'icecoat', blade: 'bladering' } as const)[p.coatKind], p.coat);
+    skill('overload', p.charged);
+    if (p.anchor) skill('recall', p.anchor.t);
+    if (p.free > 0) on.push([skillIcon('m15'), TEXT.freeCasts, p.free]);
+    if (p.spare >= ULT.full) on.push([skillIcon(`u-${ultOf(p.hero, p.weapon).id}`), '×2', 0]);
     if (w instanceof OpenWorld) {
       if (w.feast) on.push([glyphUrl('bowl'), FEAST.find((f) => f.id === w.feast!.id)!.about, w.feast.left]);
       if (w.guest > 0) on.push([glyphUrl('spot'), TEXT.guest, w.guest]);
@@ -415,10 +464,22 @@ export class Hud {
 
   // ---- the task ----
 
+  private showStory(w: World, hidden: boolean) {
+    const way = !hidden && w instanceof OpenWorld && w.phase === 'explore' && !w.tale ? trail(w) : null;
+    const from = w.players.find((p) => p.active && (this.only === null || p.id === this.only));
+    this.story.hidden = !way || !from;
+    if (!way || !from) return;
+    const { at, chapter, land } = way;
+    if (!at) { put(this.story, TALE_TEXT.line(chapter.name, TALE_TEXT.away(LANDS[land].name))); return; }
+    const turn = Math.atan2(at.y - from.y, at.x - from.x);
+    put(this.story, TALE_TEXT.line(chapter.name, TEXT.steps(WAYS[Math.round((turn / (Math.PI * 2)) * 8 + 8) % 8], Math.round(Math.hypot(at.x - from.x, at.y - from.y) / 100) * 10)));
+  }
+
   private showQuest(w: World) {
     const playing = w.phase !== 'lobby' && w.phase !== 'won' && w.phase !== 'lost';
     // While a boss is up its bar says enough.
     this.quest.hidden = !playing || w.lords.length > 0;
+    this.showStory(w, this.quest.hidden);
     if (this.quest.hidden) return;
     this.arrow.hidden = true;
     let [done, all] = [0, 0];
@@ -470,7 +531,14 @@ export class Hud {
         const at = w.land.tasks[lit];
         const near = w.players.some((p) => p.active && !p.downed && Math.hypot(p.x - at.x, p.y - at.y) < HOLD.r);
         [label, share, warn] = [near ? TEXT.holding : TEXT.holdLost, w.quest.hold[lit] / HOLD.time, !near];
-      } else if (race) [label, share, warn] = [TEXT.racing(race.next, RACE.lights), race.t / (RACE.first + 3), race.t < 2];
+      } else if (w.tale) {
+        [label, share, warn] = taleMeter(w.tale);
+        // What moves may have left the screen.
+        const p = w.players.find((o) => o.active && (this.only === null || o.id === this.only));
+        const { at, kind } = w.tale;
+        if (p && (kind === 'push' || kind === 'catch' || kind === 'shade') && Math.hypot(at.x - p.x, at.y - p.y) > 130) label += `（在${WAYS[Math.round((Math.atan2(at.y - p.y, at.x - p.x) / (Math.PI * 2)) * 8 + 8) % 8]}）`;
+      }
+      else if (race) [label, share, warn] = [TEXT.racing(race.next, RACE.lights), race.t / (RACE.first + 3), race.t < 2];
       else if (frenzy) [label, share] = [TEXT.frenzy, 1 - frenzy.t / TOTEM.time];
       else if (bells && !bells.every((t) => t > 0)) [label, share, warn] = [TEXT.bellsHint, Math.max(...bells) / (w.crew > 1 ? 1.6 : 5.5), true];
       else if (w.quest.carry) label = TEXT.carrying;
@@ -491,13 +559,28 @@ export class Hud {
       const row = el('div', 'boss');
       const bar = el('div', 'bar');
       bar.append(el('i', 'lag'), el('i', 'fill'), el('s'), el('b'), el('i', 'shell'));
-      row.append(el('span'), bar, el('em'));
+      const poise = el('div', 'poise');
+      poise.append(el('i'));
+      row.append(el('span'), bar, el('em'), poise, el('div', 'limbs'));
       this.bosses.append(row);
     }
     this.bosses.classList.toggle('many', w.lords.length > 2);
     named.forEach((e, i) => {
       const row = this.bosses.children[i] as HTMLElement;
-      const [title, bar, cast] = [...row.children] as HTMLElement[];
+      const [title, bar, cast, poise, limbs] = [...row.children] as HTMLElement[];
+      poise.hidden = limbs.hidden = !e.lord;
+      if (e.lord) {
+        poise.classList.toggle('down', e.open > 0);
+        (poise.firstElementChild as HTMLElement).style.width = `${(e.open > 0 ? Math.min(1, e.open / 4.5) : e.lord.poise) * 100}%`;
+        const parts = partsOf(e);
+        const kin = aspectsOf(e);
+        const key = `${parts.map((p) => Math.ceil(p.left * 8)).join()}${kin?.join()}`;
+        if (limbs.dataset.key !== key) {
+          limbs.dataset.key = key;
+          limbs.replaceChildren(...parts.map((p, k) => { const s = el('span', p.left ? '' : 'off', `${k ? '背' : '前'}・${p.name}`); s.style.setProperty('--left', `${p.left * 100}%`); return s; }),
+            ...(kin ? [el('span', `kin ${kin[0]}`, `怕${ASPECT_SIGN[kin[0]]}`), ...(kin[1] ? [el('span', 'kin no', `抗${ASPECT_SIGN[kin[1]]}`)] : [])] : []));
+        }
+      }
       const plan = e.boss && !e.role ? BOSSES[e.boss] : null;
       const name = e.boss ? bodyOf(e.boss, e.stage).name : e.name;
       put(title, plan ? TEXT.bossLine(e.level, name, e.stage + 1, plan.stages.length) : TEXT.hunterLine(e.level, name));
@@ -529,10 +612,14 @@ export class Hud {
     const lord = w.lords.find((e) => e.awake);
     const gifts = lord ? BOSS_GIFTS[lord.boss!] : [];
     const ground = harshOf(w) && lord ? HARSH[lord.boss!].name : '';
-    const key = [...marks, ...gifts, ground].join();
+    const passives = lord && !lord.role ? w.ordeal.passives : [];
+    const style = passives === w.ordeal.passives ? w.ordeal.style : null;
+    const ward = passives.includes('ward') ? { melee: '近戰', ranged: '遠攻', magic: '魔法', none: '' }[warded(w)] : '';
+    const key = [...marks, ...gifts, ground, ...passives, style, ward].join();
     if (key === this.marksKey) return;
     this.marksKey = key;
-    this.marks.replaceChildren(...gifts.map((g) => { const s = el('span', 'gift', GIFTS[g].name); s.append(el('small', '', GIFTS[g].text)); return s; }), ...(ground ? [el('span', 'ground', ground)] : []), ...marks.map((m) => el('span', '', MARKS[m].name)));
+    const chip = (cls: string, name: string, text: string) => { const s = el('span', cls, name); s.append(el('small', '', text)); return s; };
+    this.marks.replaceChildren(...(style ? [chip('style', `打法：${STYLES[style].name}`, STYLES[style].text)] : []), ...passives.map((m) => chip('passive', m === 'ward' ? `${PASSIVES[m].name}：擋${ward}` : PASSIVES[m].name, PASSIVES[m].text)), ...gifts.map((g) => { const s = el('span', 'gift', GIFTS[g].name); s.append(el('small', '', GIFTS[g].text)); return s; }), ...(ground ? [el('span', 'ground', ground)] : []), ...marks.map((m) => el('span', '', MARKS[m].name)));
   }
 
   private showSeal(w: World) {
@@ -605,6 +692,15 @@ export class Hud {
         return say.board(away < 260 ? '你旁邊' : TEXT.steps(WAYS[Math.round((turn / (Math.PI * 2)) * 8 + 8) % 8], Math.round(away / 100) * 10), Math.ceil(w.stays / 60), Math.ceil(w.refill / 60));
       }
       case 'nook': return say.nook(key, ACT.offer);
+      case 'tale': {
+        const chapter = TALES[thing.beast!].chapters[thing.index];
+        if (!w.together(thing, 190)) return TALE_TEXT.wait;
+        if (!w.tale && w.danger(p, 200)) return TALE_TEXT.busy;
+        const verb = chapter.kind === 'duel' ? TALE_TEXT.wake : chapter.kind === 'feed' ? TALE_TEXT.feed(w.players.reduce((n, q) => n + (q.active ? q.hero.food[chapter.food!] ?? 0 : 0), 0)) : TALE_TEXT.begin;
+        const level = chapter.kind === 'duel' ? `（等級 ${w.quarry(thing.beast!, thing).level}）` : '';
+        return say.use(key, `${verb}「${chapter.name}」${level}`, CHAPTER_HOW[chapter.kind]);
+      }
+      case 'rover': { if (!w.together(thing, 190)) return TALE_TEXT.wait; if (w.danger(p, 260)) return TALE_TEXT.busy; const q = w.quarry('rover', thing); return say.use(key, `${TALE_TEXT.roverAsk}（等級 ${q.level}）`, q.marks.map((m) => MARKS[m].name).join('、')); }
       case 'task':
         if (plan.quest.kind === 'dial') return say.use(key, '觸碰石柱', `上面有${'一二三四'[notches(w)[thing.index] - 1]}道刻痕，已經碰對 ${w.quest.turned} 根`);
         if (plan.quest.kind === 'beacons') return say.use(key, '點燃潮燈', TEXT.holdHint);
@@ -616,7 +712,10 @@ export class Hud {
         const f = w.land.features[thing.index];
         const { name, about } = FEATURES[f.kind];
         if (f.kind === 'folk') return say.use(key, `和${f.name}說話`, '');
-        if (f.kind === 'smith') return say.use(key, `找${name}重鑄`, `手上的武器升到等級 ${p.level}，要 ${smithPrice(p.level)} 精華（現有 ${p.hero.essence}）`);
+        if (f.kind === 'smith') {
+          const { items, cost } = w.behind(p, RAISE.smith);
+          return say.use(key, `找${name}重鑄`, items.length ? `身上 ${items.length} 件升到等級 ${p.level}，要 ${cost} 精華（現有 ${p.hero.essence}）` : '身上的裝備都跟得上你');
+        }
         if (f.kind === 'well') return say.use(key, '許願', `${WISH} 精華（現有 ${p.hero.essence}）`);
         return say.use(key, { fire: '煮東西', cage: '打開籠子', totem: '敲響圖騰', race: '碰追光石', bells: '敲鈴', dig: '挖開', tower: '爬上瞭望塔' }[f.kind as 'fire'] ?? name, about);
       }

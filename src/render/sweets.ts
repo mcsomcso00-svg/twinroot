@@ -8,9 +8,11 @@ const TAU = Math.PI * 2;
 const MID = 14;
 
 /** Two or three colours of candy for each element, richer with every rarity. */
-const CANDY: Record<'staff' | 'frost' | 'storm' | 'spirit', string[][]> = {
+const CANDY: Record<'staff' | 'tide' | 'frost' | 'storm' | 'gale' | 'spirit', string[][]> = {
   staff: [['#ff5a3a', '#ffe0b0'], ['#ff5a3a', '#ffd24a'], ['#ff3a6a', '#ffb03a', '#fff0c0'], ['#ff4a2a', '#ffd23a', '#fff6d0'], ['#e02a2a', '#ff9a2a', '#ffe86a']],
   frost: [['#6ac8f4', '#f4fbff'], ['#4ab0f0', '#d8f6ff'], ['#7a8cff', '#c8f0ff', '#ffffff'], ['#4ac8ff', '#ffffff', '#ffe9a0'], ['#5a7af0', '#b8f0ff', '#ffc8e8']],
+  tide: [['#3a9ae8', '#c8f4ff'], ['#2a8ae0', '#8ae4ff'], ['#2a70e0', '#6ad8ff', '#ffffff'], ['#1a8ae0', '#a8f8f0', '#ffe9a0'], ['#1a5ad0', '#4ae0e8', '#ffffff']],
+  gale: [['#7ad8b0', '#f4fff0'], ['#5ac8a0', '#d8ffe0'], ['#5ad8c0', '#fff6c8', '#ffffff'], ['#3ac8a8', '#f0ffb0', '#ffffff'], ['#2ab8a0', '#b8ffd8', '#ffd8f0']],
   storm: [['#ffd83a', '#8a5ad0'], ['#ffe04a', '#6a4ad8'], ['#ffe86a', '#a04af0', '#ffffff'], ['#ffd22a', '#7a3ae0', '#fff6b0'], ['#ffe03a', '#ff5ab0', '#5a3ae0']],
   spirit: [['#ff9ac8', '#c8f4b8'], ['#ff8ac0', '#a8f0d0'], ['#ff7ac8', '#c0a8ff', '#e8ffe0'], ['#ff8ab8', '#ffe07a', '#c8ffd8'], ['#ff5a9a', '#ffc0e0', '#9af0c8']],
 };
@@ -20,6 +22,9 @@ const SHAPE: Record<keyof typeof CANDY, (a: number) => number> = {
   staff: () => 1,
   // A snowflake with six soft points.
   frost: (a) => 0.86 + 0.2 * Math.cos(a * 6),
+  // A drop that points up the stick, and a pinwheel.
+  tide: (a) => 0.84 + 0.42 * Math.max(0, Math.cos(a)) ** 5,
+  gale: (a) => { const k = (((a / TAU) * 4 + 50) % 1); return 0.66 + 0.5 * k; },
   // A star.
   storm: (a) => { const k = Math.abs((((a + Math.PI / 2) / TAU) * 5 + 50) % 1 - 0.5) * 2; return 0.62 + 0.5 * k; },
   // A heart that points down the stick.

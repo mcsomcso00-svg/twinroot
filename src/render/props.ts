@@ -10,12 +10,12 @@ const TAU = Math.PI * 2;
 const css = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const rough = (seed: number, k = 0.3) => (x: number, y: number) => (hash(x >> 1, y >> 1, seed) - 0.5) * k;
 
-export const FALLING: SkyKind[] = ['slime', 'petal', 'rock', 'root', 'sand', 'fire', 'anvil', 'web', 'ice', 'mallet', 'star', 'blood', 'arrow', 'spear', 'water'];
+export const FALLING: SkyKind[] = ['slime', 'petal', 'rock', 'root', 'sand', 'fire', 'anvil', 'web', 'ice', 'mallet', 'star', 'blood', 'arrow', 'spear', 'water', 'sword', 'berg'];
 /** These stay stuck in the ground for a moment. */
-export const STUCK = new Set<SkyKind>(['rock', 'root', 'anvil', 'ice', 'mallet', 'arrow', 'spear', 'web']);
+export const STUCK = new Set<SkyKind>(['rock', 'root', 'anvil', 'ice', 'mallet', 'arrow', 'spear', 'web', 'sword', 'berg']);
 export const SKY_COLOUR: Record<SkyKind, number> = {
   slime: 0x6ad8c8, petal: 0xff8ab0, rock: 0xc8b8a8, root: 0xc0a068, sand: 0xf0c078, fire: 0xff9a40, light: 0xffe9a0, anvil: 0xff9a5a, web: 0xf4ecff,
-  ice: 0xb8f0ff, mallet: 0xe8ecff, star: 0xd8b0ff, bolt: 0xffe860, blood: 0xff5a7a, arrow: 0xf6ead2, spear: 0xd8e8ff, water: 0x7fd4ff,
+  ice: 0xb8f0ff, mallet: 0xe8ecff, star: 0xd8b0ff, bolt: 0xffe860, blood: 0xff5a7a, arrow: 0xf6ead2, spear: 0xd8e8ff, water: 0x7fd4ff, sword: 0xe8f0ff, berg: 0xb8f0ff,
 };
 
 /** 64 wide, 80 tall, with the tip at the bottom in the middle. */
@@ -94,6 +94,17 @@ export function falling(kind: SkyKind): Pix {
     p.poly([[cx, foot], [cx - (long ? 8 : 5), foot - (long ? 24 : 13)], [cx, foot - (long ? 18 : 10)], [cx + (long ? 8 : 5), foot - (long ? 24 : 13)]], ramp('#d6e2f0'));
     if (long) { p.limb(cx, foot - 22, cx + 14, foot - 34, 3, 1, ramp('#d84a5a')); p.ball(cx, foot - 23, 4, 3, ramp('#ffd24a')); }
     else for (const s of [-1, 1]) for (let i = 0; i < 4; i++) p.line(cx, 28 + i * 3, cx + s * 6, 22 + i * 3, i % 2 ? pack([246, 234, 210]) : pack([220, 130, 110]));
+  }
+  if (kind === 'sword') {
+    p.poly([[cx, foot], [cx - 7, foot - 12], [cx - 6, 24], [cx + 6, 24], [cx + 7, foot - 12]], ramp('#d6e2f8'), (x) => (x < cx ? 0.95 : 0.55));
+    p.line(cx, 26, cx, foot - 4, WHITE);
+    p.limb(cx - 12, 23, cx + 12, 23, 2.6, 2.6, ramp('#ffc14a'));
+    p.limb(cx, 21, cx, 9, 2.4, 2.4, ramp('#8a5a3c'));
+    p.ball(cx, 7, 3.4, 3.4, ramp('#ff6a5a'));
+  } else if (kind === 'berg') {
+    const c = ramp('#a8e0fa');
+    for (const [x, w, tall] of [[-17, 12, 42], [17, 12, 48], [0, 20, 74]]) p.poly([[cx + x * 0.9, foot], [cx + x - w, foot - tall * 0.5], [cx + x * 0.8 - 4, foot - tall], [cx + x + w * 0.5, foot - tall * 0.86], [cx + x + w, foot - tall * 0.4]], c, (px) => (px < cx + x ? 0.95 : 0.5));
+    for (const [x0, y0, x1, y1] of [[28, 12, 24, 52], [38, 20, 42, 60], [20, 40, 30, 66]]) p.line(x0, y0, x1, y1, WHITE);
   }
   return p.outline(0.8);
 }
@@ -208,6 +219,12 @@ export function bossShot(id: BossId, frame: number): Pix {
   else if (id === 'spider') { p.limb(2, cy, 38, cy, 1.2, 0.8, ramp('#fff3e0')); p.poly([[24, cy - 4], [39, cy], [24, cy + 4]], ramp('#d8e2f0')); for (let a = 0; a < 8; a++) p.set(6 + Math.cos(a * 0.8) * 4, cy + Math.sin(a * 0.8) * 4, WHITE); }
   else if (id === 'kraken') { p.ball(cx, cy, 11, 11, c); p.ball(cx, cy, 8, 8, [c[1], c[2]]); p.ball(cx - 4 + (frame % 2), cy - 4, 3, 3, [WHITE, WHITE]); for (const [x, y] of [[8, 8], [5, 18], [12, 21]]) p.ball(x + frame, y, 2, 2, c); }
   else if (id === 'hare') { tail(ramp('#aab6f0'), 4); p.ball(cx, cy, 10, 9, ramp('#f4f2ff')); for (const x of [-3, 3]) p.rect(cx + x, cy - 1, 2, 3, INK); p.ball(cx, cy + 5, 2, 1, ramp('#ff9ab8')); }
+  else if (id === 'azure') { tail(ramp('#f4fbff', 0.5), 7); p.ball(cx, cy, 10, 8, ramp('#f4fbff', 0.5)); p.ball(cx - 7, cy + 3, 6, 5, ramp('#d8f4f0', 0.5)); p.ball(cx + 6, cy + 3, 7, 5, ramp('#f4fbff', 0.5)); }
+  else if (id === 'tiger') { for (const d of [-7, 0, 7]) p.poly([[8 + Math.abs(d), cy + d - 2], [38 - Math.abs(d) * 0.6, cy + d * 0.7], [8 + Math.abs(d), cy + d + 2]], ramp('#dfe8ff')); }
+  else if (id === 'scarlet') { tail(ramp('#ffb04a', 0.6), 7); p.ball(cx, cy, 9, 10, ramp('#e8402e'), { bump: (x) => (x % 4 === 0 ? -0.24 : 0) }); p.ball(cx, cy, 4, 5, ramp('#fff3b0', 0.5)); p.rect(cx - 5, cy - 11, 10, 2, ramp('#ffd24a')[4]); p.rect(cx - 5, cy + 9, 10, 2, ramp('#ffd24a')[4]); }
+  else if (id === 'deep') { p.ball(cx, cy, 12, 11, ramp('#5ab8d8')); p.ball(cx, cy, 8, 7, [c[1], c[2]]); p.ball(cx - 3, cy - 4, 3, 2.4, [WHITE, WHITE]); for (const [x, y] of [[9, 9], [5, 17]]) p.ball(x + frame, y, 2.4, 2.4, ramp('#5ab8d8')); }
+  else if (id === 'qilin') { spun(5, 13, 5.4, ramp('#ffe98a', 0.6)); p.ball(cx, cy, 4, 4, [WHITE, WHITE]); for (const [x, y] of [[7, 8], [4, 19], [11, 22]]) p.rect(x + frame, y, 2, 2, ramp('#8af0e0')[4]); }
+  else if (id === 'rover') { p.ball(cx, cy, 11, 11, ramp('#ffc64a')); p.ball(cx - 3, cy - 4, 4, 3, [WHITE, ramp('#fff0b8')[5]]); p.limb(2, cy + 2, cx - 8, cy, 1, 1, ramp('#9a6238')); for (const [x, y] of [[5, 3], [4, -4]]) p.ball(cx + x, cy + y, 1.6, 1.6, ramp('#c86a2a')); }
   else if (id === 'tick') { spun(8, 12, 9, ramp('#e8b04a')); p.ball(cx, cy, 6, 6, ramp('#fff4dc')); p.limb(cx, cy, cx + 4, cy - 1, 1, 1, [INK, INK]); p.limb(cx, cy, cx, cy - 5, 0.8, 0.8, [INK, INK]); }
   else if (id === 'neon') { tail(ramp('#5af0ff', 0.5), 5); p.ball(cx, cy, 11, 11, ramp('#ff5ac0', 0.5)); p.ball(cx, cy, 7, 7, [pack([44, 28, 66]), pack([60, 40, 90])]); p.rect(cx - 3, cy - 4, 7, 1.6, WHITE); p.rect(cx - 3, cy + 3, 7, 1.6, WHITE); p.line(cx + 3, cy - 3, cx - 3, cy + 3, WHITE); }
   else if (id === 'red') { tail(ramp('#ff8a2a', 0.6), 8); p.ball(cx, cy, 9, 9, ramp('#e0382c')); p.rect(cx - 5, cy - 3, 11, 1.6, WHITE); p.rect(cx - 5, cy + 2, 11, 1.6, WHITE); p.rect(cx - 5, cy - 3, 1.6, 6, WHITE); p.rect(cx + 4, cy - 3, 1.6, 6, WHITE); p.rect(cx, cy - 7, 1.6, 14, WHITE); }

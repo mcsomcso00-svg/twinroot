@@ -4,9 +4,12 @@ import type { Act } from '../sim/ults';
 import type { Beam, Ring, SkyKind, Zone } from '../sim/types';
 import type { World } from '../sim/world';
 import { FINE } from './art';
-import { blend, CELL, fuzz, grain, ink, Layer, type Ink } from './layer';
+import { paintMark } from './arts';
+import { blend, CELL, fuzz, grain, ink, Layer, steps, type Ink } from './layer';
 import { BLOCK_SIZE, SKY_COLOUR, STUCK } from './props';
-import type { GameScene } from './scene';
+import { PLAYER_COLOURS, type GameScene } from './scene';
+import { PASSIVE } from '../data/ordeals';
+import { nooseOf } from '../sim/ordeal';
 
 const TAU = Math.PI * 2;
 const FLOOR = -10000;
@@ -23,7 +26,7 @@ const W = { crest: ink(0xffffff), pale: ink(0xd4f8ff), body: ink(JUMP, 0.92), de
 const G = { faint: ink(SAFE, 0.2), mid: ink(SAFE, 0.42), edge: ink(0xd8ffd0, 0.9) };
 
 /** Steps from the middle of a flash to its smoke. */
-const steps = (colour: number) => [ink(0xffffff), ink(blend(colour, 0xffffff, 0.6)), ink(colour), ink(blend(colour, 0x3a1a4a, 0.4), 0.92), ink(blend(colour, 0x2a1438, 0.72), 0.7)];
+
 
 interface Burst { x: number; y: number; r: number; t: number; colour: number; seed: number }
 interface Cut { x: number; y: number; x2: number; y2: number; colour: number; t: number; wide: number }
@@ -85,6 +88,7 @@ export class Fx {
   // ---- one frame ----
 
   draw(w: World, delta: number, now: number) {
+    this.ordeal(w, now);
     for (const z of w.zones) this.zone(w, z, now);
     this.dropsOf(w, now);
     for (const o of w.rings) this.ring(o, now);
@@ -101,6 +105,20 @@ export class Fx {
   private zone(w: World, z: Zone, now: number) {
     const t = Math.min(1, z.t / z.dur);
     const run = Math.floor(now * 14);
+    if (z.look === 'portal') { this.portal(z, t, now); return; }
+    if (z.look === 'gaze') { this.gaze(w, z, t, now); return; }
+    if (z.look === 'coin') {
+      if (z.r < 1) return;
+      const c = t > 0.7 && Math.floor(now * 10) % 2 ? 0xff8a5a : 0xffd84a;
+      this.floor.round(z.x, z.y, 0, z.r, (d, a) => (d > z.r - 2.4 ? ink(0x8a5a14, 1) : d > z.r * 0.55 ? ink(c, 1) : Math.abs(Math.cos(a)) * d < 2 || Math.abs(Math.sin(a)) * d < 2 ? ink(0x8a5a14, 1) : ink(0xffec9a, 1)));
+      this.floor.round(z.x, z.y, z.r + 3, z.r + 5, (_d, a) => (((a / (Math.PI * 2)) % 1 + 1) % 1 < 1 - t ? ink(0xffffff, 0.9) : 0));
+      return;
+    }
+    if (z.look === 'crown') {
+      const hot = Math.floor(now * (4 + t * 14)) % 2 ? 0xffd84a : 0xff7a3a;
+      for (let k = -1; k < 2; k++) for (let y = 0; y < 8 - Math.abs(k) * 2; y++) this.over.dot(z.x + k * 5, z.y - 32 - y, ink(hot, 1), 2);
+      for (let x = -7; x < 8; x++) this.over.dot(z.x + x, z.y - 31, ink(0xffb03a, 1), 2);
+    }
     if (z.shape === 'circle') {
       const spin = now * 1.6;
       this.floor.round(z.x, z.y, 0, z.r, (d, a, i, j) => {
@@ -138,6 +156,50 @@ export class Fx {
       return;
     }
     this.everything(w, z, t, now);
+  }
+
+  /** A way from here to somewhere else. */
+  private portal(z: Zone, t: number, now: number) {
+    const r = z.r * Math.min(1, t * 6, (1 - t) * 8);
+    this.floor.round(z.x, z.y, 0, r, (d, a) => {
+      const swirl = Math.sin(a * 3 + d * 0.55 - now * 11);
+      if (d > r - 2.4) return ink(0xc8fff4, 1);
+      return swirl > 0.35 ? ink(0x6affd8, 0.9) : swirl > -0.3 ? ink(0x2a8ad0, 0.85) : ink(0x14204a, 0.9);
+    });
+  }
+
+  /** An eye that opens wider and wider. Whoever looks at it is tied to it by a line. */
+  private gaze(w: World, z: Zone, t: number, now: number) {
+    const [x, y, wide] = [z.x, z.y - 62, 26 + t * 14];
+    const tall = wide * 0.55 * Math.min(1, t * 3) * (t > 0.94 ? 0.1 : 1);
+    for (let i = -wide; i <= wide; i++) {
+      const h = tall * Math.sqrt(1 - (i / wide) ** 2);
+      for (let j = -h; j <= h; j++) {
+        const d = Math.hypot(i, j);
+        this.over.dot(x + i, y + j, d < 4 ? ink(0x14060e, 1) : d < 10 + Math.sin(now * 20) ? ink(0xff3a5a, 1) : Math.abs(j) > h - 2 ? ink(0x3a0a1e, 1) : ink(0xfff4e0, 1), 1);
+      }
+    }
+    for (const p of w.players) {
+      if (!p.active || p.downed) continue;
+      const a = Math.atan2(z.y - p.y, z.x - p.x) - p.facing;
+      const looks = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 1.35;
+      if (looks) this.over.line(p.x, p.y - 12, x, y, ink(0xff3a5a, 0.5 + t * 0.5));
+      this.floor.oval(p.x, p.y, 15, 15, ink(looks ? 0xff3a5a : 0x6affa0, 1), 2);
+    }
+  }
+
+  /** Marks that want to be stepped on, and a ring that closes in. */
+  private ordeal(w: World, now: number) {
+    for (const d of w.ordeal.debts) {
+      const c = PLAYER_COLOURS[d.who];
+      const left = d.t / PASSIVE.debt.time;
+      const r = PASSIVE.debt.r;
+      this.floor.round(d.x, d.y, 0, r, (q, a) => (q > r - 2.4 ? ink(c, 1) : q > r - 5 ? (((a / (Math.PI * 2)) % 1 + 1) % 1 < left ? ink(0xffffff, 0.95) : 0) : ink(c, 0.25 + Math.sin(now * 9) * 0.12)));
+    }
+    const room = nooseOf(w);
+    if (room === null || room > w.field.r - 1) return;
+    const f = w.field;
+    this.floor.round(f.x, f.y, room, f.r, (d, a, i, j) => (d < room + 2.6 ? ink(0xffb0ff, 1) : ((i + j + Math.floor(now * 8)) & 7) < 2 ? ink(0xa04ae0, 0.5) : ink(0x5a1a8a, 0.34 + Math.sin(a * 9 + now * 3) * 0.08)));
   }
 
   /** The whole ring is about to be struck, apart from the green places. */
@@ -400,6 +462,7 @@ export class Fx {
     for (const m of a.marks) {
       const c = steps(m.colour);
       const { x, y, r } = m;
+      if (paintMark(m, this.floor, this.over, now)) continue;
       const shade = (wide: number) => this.floor.round(x, y + 3, 0, wide, (_d, _t, i, j) => (grain(i, j) < 0.6 ? ink(0x1a1028, 0.5) : 0), 0.45);
       switch (m.shape) {
         case 'pool':

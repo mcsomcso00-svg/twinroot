@@ -18,6 +18,8 @@ const DRAWN = {
   duel: ['kk........kk', 'kwk......kwk', 'khwk....kwhk', '.khwk..kwhk.', '..khwkkwhk..', '...khwwhk...', '....kwwk....', '.k.kwhhwk.k.', '.kkmhkkhmkk.', '..kmk..kmk..', '.kmkkkkkkmk.', '.kk......kk.'],
   lock: ['....kkkk....', '...kyyyyk...', '..kyk..kyk..', '..kyk..kyk..', '.kkkkkkkkkk.', '.kyyyyyyyok.', '.kyyykkyyok.', '.kyyykkyyok.', '.kyyyykyyok.', '.kyyyyyyyok.', '.kooooooook.', '.kkkkkkkkkk.'],
   merchant: ['....kkkk....', '...kuuuvk...', '..kuuuuvvk..', '..kuwkwkvk..', '...kppppk...', '..kkmmmmkk..', '.kmmkyykmmk.', '.kmmkyykmmk.', '.kommmmmmmk.', '.kommmmmmmk.', '..kkkkkkkk..', '............'],
+  beast: ['..kk....kk..', '.kgk....kgk.', '.kggkkkkggk.', '.kgggggggek.', 'kggkggggkgek', 'kggkwggkwgek', 'kgggggggggek', 'kpgggrrgggpk', '.kggyyyygek.', '..kgyrryek..', '...kkyykk...', '.....kk.....'],
+  cart: ['...kkkkkk...', '..krrwwrrk..', '.krrwwwwrrk.', '.kkkkkkkkkk.', '.....kk..k..', '.kkkkkkkkkkk', '.koooooooomk', '.kmyymyymmmk', '.kmmmmmmmmk.', '.kkkkkkkkkk.', '..khk..khk..', '...k....k...'],
   star: ['.....kk.....', '.....kyk....', '....kyyk....', 'kkkkkywykkkk', 'kyyyywwyyook', '.kyywwwyook.', '..kyywyyok..', '..kyyyyook..', '.kyyokkyook.', '.kyok..kook.', '.kkk....kkk.', '............'],
   folk: ['....kkkk....', '...kmmmmk...', '..kmppppmk..', '..kpkppkpk..', '..kppppppk..', '...kkkkkk...', '..kggggeek..', '.kgggggeeek.', '.kpggggeepk.', '..kggggeek..', '...kmkkmk...', '...kkkkkk...'],
   smith: ['............', '.kkkkkkkkk..', 'khhwhhhsssk.', 'kkkhhhhsskkk', '..khhhhssssk', '...kkhhsskk.', '....khsk....', '....khsk....', '..kkhhsskk..', '..khhhhsssk.', '..kkkkkkkkk.', '............'],
@@ -27,6 +29,7 @@ const DRAWN = {
   boot: ['...kkkkk....', '...kommk....', '...kommk....', '...kommk....', '...kommk....', '..kkommkk...', '..kooommmkk.', '.kooommmmmmk', '.koommmmmmmk', '.kkkkkkkkkkk', '.khhkkkkhhsk', '.kkk....kkkk'],
   flame: ['......k.....', '.....krk....', '....krrk....', '...krrrk.k..', '..krrorkkrk.', '..krooorrrk.', '.krrooyorrk.', '.krooyyoork.', '.krooywyork.', '..krooyork..', '...krrrrk...', '....kkkk....'],
   bolt: ['......kkkk..', '.....kyyyk..', '....kywyk...', '...kywyk....', '..kywykkkk..', '.kywwyyyok..', '.kkkkywyok..', '....kywok...', '...kywok....', '...kyok.....', '..kyok......', '..kkk.......'],
+  game: ['............', '...kkkkkk...', '..krrwwrrk..', '.krrwwwwrrk.', 'krrrwwwwrrrk', 'kwwwkkkkwwwk', '.kkkppppkkk.', '..kpkppkpk..', '..kppkkppk..', '..kkppppkk..', '...kkkkkk...', '............'],
   bowl: ['...w..w.....', '....w..w....', '...w..w.....', '............', 'kkkkkkkkkkkk', 'kooyoooyoook', 'kkkkkkkkkkkk', 'kmmmmmmmmmmk', '.kmmmmmmmmk.', '..kmmmmmmk..', '...kkkkkk...', '............'],
 } as const;
 export type Glyph = keyof typeof DRAWN;

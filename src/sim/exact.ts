@@ -69,3 +69,7 @@ export function exp(x: number): number {
   for (let i = 0; i < n; i++) sum *= sum;
   return sum;
 }
+
+interface Spot { x: number; y: number }
+export const dist = (a: Spot, b: Spot) => hypot(a.x - b.x, a.y - b.y);
+export const angleTo = (a: Spot, b: Spot) => atan2(b.y - a.y, b.x - a.x);

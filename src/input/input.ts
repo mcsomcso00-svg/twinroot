@@ -10,7 +10,7 @@ const EDGES: Edge[] = ['dodge', 'jump', 'swap', 'potion', 'confirm', 'skill', 's
 const EDGE_ACTS: [Exclude<Edge, 'confirm'>, Act][] = [['dodge', 'dodge'], ['jump', 'jump'], ['swap', 'swap'], ['potion', 'potion'], ['skill', 'skill1'], ['skill2', 'skill2'], ['skill3', 'skill3'], ['ult', 'ult'], ['lock', 'lock'], ['ride', 'ride']];
 
 /** One frame of menu input for a player. */
-export interface Nav { dx: number; dy: number; ok: boolean; tab: boolean; salvage: boolean; upgrade: boolean; close: boolean; /** 1 to 3 when one of the skill keys was pressed, otherwise 0. */ skill: number }
+export interface Nav { dx: number; dy: number; ok: boolean; tab: boolean; salvage: boolean; upgrade: boolean; raise: boolean; raiseAll: boolean; close: boolean; /** 1 to 3 when one of the skill keys was pressed, otherwise 0. */ skill: number }
 
 const PAD = { back: 8, start: 9 };
 const DEAD_ZONE = 0.22;
@@ -110,6 +110,9 @@ export class Input {
   /** Takes this device's slot for the touch screen. */
   touch() { if (!this.slots.includes('touch')) this.claim('touch'); }
 
+  /** Somebody begins with a click before anybody has joined: the keyboard and the mouse, or the fingers. */
+  sit(fingers: boolean) { if (fingers) this.touch(); else if (!this.slots.some(Boolean)) this.claim('kbm'); }
+
   /** Like pressing Enter, for a button on the screen. */
   confirm() { this.slots.forEach((d, i) => { if (d) this.latched[i].add('confirm'); }); }
 
@@ -194,7 +197,7 @@ export class Input {
   navigate(delta: number): [Nav, Nav] {
     const pads = [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p?.connected);
     const navs = ([0, 1] as const).map((slot): Nav => {
-      const n: Nav = { dx: 0, dy: 0, ok: false, tab: false, salvage: false, upgrade: false, close: false, skill: 0 };
+      const n: Nav = { dx: 0, dy: 0, ok: false, tab: false, salvage: false, upgrade: false, raise: false, raiseAll: false, close: false, skill: 0 };
       const device = this.slots[slot];
       if (!device || device === 'touch') return n;
       let [x, y] = [0, 0];
@@ -207,6 +210,8 @@ export class Input {
         n.tab = this.hit(device, 'swap');
         n.salvage = this.hit(device, 'potion');
         n.upgrade = this.hit(device, 'interact');
+        n.raise = this.hit(device, 'jump');
+        n.raiseAll = this.hit(device, 'ult');
         n.close = this.hit(device, 'dodge') || this.hit(device, 'menu');
         n.skill = skills.findIndex((a) => this.hit(device, a)) + 1;
       } else {
@@ -220,6 +225,8 @@ export class Input {
         n.close = this.padPressed(pad, 1) || this.padPressed(pad, PAD.start) || this.padHit(pad, 'menu');
         n.salvage = this.padPressed(pad, 2);
         n.upgrade = this.padPressed(pad, 3);
+        n.raise = this.padPressed(pad, 6);
+        n.raiseAll = this.padPressed(pad, 10);
         n.tab = this.padPressed(pad, 8);
         n.skill = [5, 4, 7].findIndex((b) => this.padPressed(pad, b)) + 1;
       }

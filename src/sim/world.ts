@@ -6,10 +6,19 @@ import {
 import { bodyOf, BOSSES, TRIO } from '../data/bosses';
 import type { FeatId } from '../data/joy';
 import { BOSS, bossHealth, foeScale, HARD, tempo } from '../data/land';
-import { GROWTH, grown, UPGRADE, VISIT, salvageValue, upgradeCost } from '../data/gear';
-import { ACTIVES, CRY, NODE_OF, pointsAt, SKILL, STONE, WHIRL, WIND } from '../data/skills';
+import { GROWTH, grown, UPGRADE, VISIT, raiseCost, salvageValue, upgradeCost } from '../data/gear';
+import { CRY, MOVES, pointsAt, RECALL, SKILL, STANCE, STONE, WHIRL, WIND } from '../data/skills';
+import { ART, MADE_OF, MASTERY, WAY } from '../data/arts';
+import { TALENTS } from '../data/talents';
+import { forkOf, isArt, keysOf, masteryOf, putOn, rush, wayShare, waySure } from './ways';
+import { mix } from './mix';
+import { stepCoats } from './arts';
+import { spur, stepSpoils } from './spoils';
+import { GEMS, rerollCost, type GemId, type Spur } from '../data/spoils';
+import { RAISE, SADDLE, type FoodId } from '../data/stable';
+import { gutsOf, mountLevel, mountMove, stepRush } from './mounts';
 import { BURN, CHILL, CRIT, KICK, POISON, WEAPONS, type Melee, type Shooter } from '../data/weapons';
-import { buildOf, canLearn, fit, improve, newHero, slotOf, spentPoints, weaponPower, type Span } from './gear';
+import { buildOf, canLearn, fit, GEAR_SLOTS, improve, newHero, raise, reroll, slotOf, socketsOf, spentPoints, weaponPower, type Span } from './gear';
 import { BossMind } from './boss';
 import { bitten, chilled, giftShare, prick, stepGifts } from './gifts';
 import { GIFT } from '../data/trials';
@@ -17,14 +26,21 @@ import { stepHarsh } from './harsh';
 import { stepSeal, type Seal } from './seals';
 import { legendGift } from './legends';
 import { SMALL_MINDS } from './small';
+import { bendShots, caught, front, outlives, parting } from './wilds';
+import { isWild } from '../data/wilds';
 import { addSpell, rankPower, reach, stepAllies, stepBlooms, stepSpells, useSkill } from './spells';
 import { arenaMap, hollow, type GameMap, type Obstacle, type Point } from './map';
 import { rng } from './noise';
 import { guardedBy, lastWords, stepTraits } from './traits';
-import { castUlt, gainRage, type Act } from './ults';
-import { ULT } from '../data/ults';
+import type { Element } from "./types";
+import { castUlt, gainRage, infusions, type Act } from './ults';
+import { comeAlong } from './patrons';
+import { ULT, type Infusion } from '../data/ults';
+import { capped, newLord, newOrdeal, ordealShare, remember, shakeUp, stepOrdeal, woe, type Ordeal } from './ordeal';
+import { POISE } from '../data/ordeals';
+import { cover, match, matchShare, stepTeams, type Toss } from './teams';
 import type {
-  Ally, Beam, Block, BlockKind, Bloom, BossId, Command, Enemy, EnemyKind, Field, FieldKind, GameEvent, GearSlot, Hero, Item, Loot, Mine, Phase, Pickup, Player, Ring, School, Shot, SkillId, Spell, Zone, WeaponKind,
+  Ally, Beam, Block, BlockKind, Bloom, BossId, Command, CoreSkill, Enemy, EnemyKind, Field, FieldKind, GameEvent, GearSlot, Hero, Item, Loot, Mine, Phase, Pickup, Player, Ring, School, Shot, SkillId, Spell, Zone, WeaponKind,
   Rope,
 } from './types';
 
@@ -38,7 +54,7 @@ const len = (c: Command) => hypot(c.mx, c.my);
 const tick = (v: number) => Math.max(0, v - STEP);
 
 /** What kind of hit something is. */
-export interface Hit { school: School; dir: number; heavy?: boolean; sure?: boolean; /** Comes from a skill, not from the weapon in hand. */ skill?: boolean }
+export interface Hit { school: School; dir: number; heavy?: boolean; sure?: boolean; /** Comes from a skill, not from the weapon in hand. */ skill?: boolean; /** What it is made of. Without it a blow is made of what the weapon is made of. */ element?: Infusion }
 
 /** Whether a direction from the middle of a wave leads through one of its openings. */
 export function inGap(o: Ring, angle: number, spare = 0) {
@@ -54,15 +70,23 @@ function newPlayer(id: 0 | 1, at: Point, hero: Hero, hand: 0 | 1 = 0): Player {
     facing: id === 0 ? 0 : Math.PI, moving: false, heading: 0,
     hp: PLAYER.hp, stamina: PLAYER.stamina, staminaWait: 0, mana: PLAYER.mana, potions: PLAYER.potions,
     rage: 0, lock: -1, hero, hand, level: 1, xp: 0, sparks: 0, visitor: false, build: buildOf(hero, hand), weapon: (hand ? hero.gear.off : hero.gear.main).kind!,
+    stance: 0, coat: 0, coatKind: 'fire', charged: 0, free: 0, flow: 0, flowT: 0, flowOn: -1, idle: 9, rooted: 0, casts: 0, spare: 0, swapped: 0, phoenix: 0, again: 0, anchor: null, parry: 0, rolls: 0, rolled: 0,
     cools: {}, fury: 0, stone: 0, wind: 0, shield: 0, shieldT: 0, ward: 0, spree: 0, spreeT: 0, stars: 0, count: 0, sure: 0, deadly: 0, eager: 0, pressing: false, slam: null,
     whirl: 0, gale: 0, ambush: 0, saver: 0, swing: 0, swingDur: 0, combo: 0, comboWait: 0, swingHits: [], kick: 0, kicked: false, shot: 0, shotDur: 1,
-    dodge: 0, dodgeDir: 0, invuln: 0, air: 0, airTime: 1, thrown: null, safeX: x, safeY: y, using: false, downed: false, riding: false, shaken: 0, afloat: false, pricked: 0, gait: 0, revive: 0, reviving: false,
+    dodge: 0, dodgeDir: 0, invuln: 0, air: 0, airTime: 1, thrown: null, safeX: x, safeY: y, using: false, downed: false, riding: false, shaken: 0, guts: 0, gutsT: 0, run: 0, lance: false, rush: 0, rushDir: 0, rammed: [], trick: 0, busy: 0, spoils: {}, suit: { n: 0, wait: 0 }, hush: 6, line: 0, afloat: false, held: null, pricked: 0, gait: 0, revive: 0, reviving: false,
     stats: { kills: 0, damage: 0, revives: 0, downs: 0 },
   };
 }
 
 /** The whole game state plus the rules that advance it by one fixed step. */
+/** Anything a player does on purpose. */
+/** Skills that leave the ground or the place. */
+const JUMPS = new Set<SkillId>(['leap', 'blink', 'vault', 'hopshot', 'updraft']);
+const meant = (hit: Hit) => hit.school !== 'none';
+
 export class World {
+  /** Who struck the last blow at whatever fell last. */
+  finisher: 0 | 1 = 0;
   phase: Phase = 'lobby';
   phaseT = 0;
   wave = 0;
@@ -97,8 +121,17 @@ export class World {
   turn = -1;
   /** Ultimates that are still going on. */
   acts: Act[] = [];
+  /** Skills that come a second time by themselves, and how strong what is being cast right now is. */
+  private echoes: { p: Player; id: SkillId; t: number; power: number; spot: Point }[] = [];
+  surge = 1;
   /** What makes a repeated boss fight harder. */
   marks = new Set<string>();
+  /** What is special about the present boss, seconds since its stage began, and parts broken off in this fight. */
+  ordeal: Ordeal = newOrdeal();
+  stageT = 0;
+  shattered = 0;
+  /** Which land this is, for whoever brings friends. */
+  landIndex = 0;
   /** What has to be solved before a boss can be hurt again. */
   seal: Seal | null = null;
   /** Seconds each player has been standing in the heat of a boss. */
@@ -117,6 +150,11 @@ export class World {
   hard = 1;
   /** Opened gates and broken things no longer stand in the way. */
   gone = new Set<Obstacle>();
+  /** Water and lava that is frozen over, and for how long. */
+  iced = new Map<Obstacle, number>();
+  /** Monsters that fly through the air because others have thrown them, and seconds until they do something together again. */
+  tosses: Toss[] = [];
+  teamwork = 2;
   private minds = new Map<number, BossMind>();
   protected queue: { kind: EnemyKind; elite?: string; boss?: BossId }[] = [];
   protected spawnWait = 0;
@@ -144,7 +182,7 @@ export class World {
   maxHp(p: Player) { return PLAYER.hp + this.bonus.hp + p.build.hp + GROWTH.hp * grown(this.might(p)); }
   maxStamina(p: Player) { return PLAYER.stamina + this.bonus.stamina + p.build.stamina; }
   maxMana(p: Player) { return PLAYER.mana + p.build.mana + GROWTH.mana * grown(this.might(p)); }
-  get maxPotions() { return PLAYER.potions + this.bonus.potions; }
+  flasks(p: Player) { return PLAYER.potions + this.bonus.potions + (p.build.perks.has('glutton') ? 2 : 0); }
 
   held(p: Player): Item { return p.hand ? p.hero.gear.off : p.hero.gear.main; }
   points(p: Player) { return pointsAt(p.level) - spentPoints(p.hero); }
@@ -206,7 +244,7 @@ export class World {
       p.hp = this.maxHp(p);
       p.stamina = this.maxStamina(p);
       p.mana = this.maxMana(p);
-      p.potions = this.maxPotions;
+      p.potions = this.flasks(p);
       p.active = active[i];
     });
     this.enemies = [];
@@ -237,9 +275,45 @@ export class World {
     this.mirror = 0;
     this.ropes = [];
     this.turn = -1;
+    this.tosses = [];
     this.seal = null;
     this.scorch = [0, 0];
     this.minds.clear();
+    for (const p of this.players) p.held = null;
+    this.ordeal.debts = [];
+  }
+
+  /** Catches a player. Hitting wildly gets out of it, and so does a friend. */
+  hold(p: Player, by: Enemy | null, need: number, t: number, damage: number) {
+    if (p.held || p.downed) return;
+    p.held = { by: by ? by.id : -1, need, t, damage };
+    p.swing = p.whirl = p.dodge = p.air = 0;
+    p.thrown = null;
+    p.slam = null;
+  }
+  letGo(e: Enemy) { for (const p of this.players) if (p.held?.by === e.id) p.held = null; }
+  private stepHeld(p: Player, tries: boolean) {
+    const h = p.held!;
+    const e = this.enemies.find((o) => o.id === h.by && o.hp > 0);
+    if (tries) { h.need--; this.events.push({ type: 'plate', x: p.x, y: p.y }); }
+    h.t -= STEP;
+    if (e) {
+      p.x = e.x;
+      p.y = e.y;
+      p.invuln = Math.max(p.invuln, 0.1);
+      if (Math.floor(h.t / 0.6) !== Math.floor((h.t + STEP) / 0.6)) this.drain(p, this.maxHp(p) * 0.02);
+    }
+    if (h.need > 0 && h.t > 0 && (e || h.by < 0) && !p.downed) return;
+    p.held = null;
+    if (!e || p.downed) return;
+    // Spat out, and hurt when nobody did anything about it.
+    const out = e.dir;
+    p.invuln = 0;
+    if (h.need > 0) this.hurtPlayer(p, h.damage, e, 0); else { e.open = Math.max(e.open, 2); this.events.push({ type: 'burst', x: e.x, y: e.y, r: 40 }); }
+    p.x = e.x + cos(out) * (this.radius(e) + 14);
+    p.y = e.y + sin(out) * (this.radius(e) + 14);
+    this.contain(p, PLAYER.radius);
+    p.invuln = Math.max(p.invuln, 0.8);
   }
 
   /** Ends every attack of one enemy. */
@@ -272,17 +346,19 @@ export class World {
     }
     this.stepSpawns();
     for (const e of this.enemies) this.stepEnemy(e);
+    stepTeams(this);
     this.separateEnemies();
     this.stepShots();
     this.stepPickups();
     stepBlooms(this);
     stepSpells(this);
     stepAllies(this);
+    this.stepEchoes();
     this.stepActs();
     this.stepBlocks();
     this.stepGround();
     this.stepZones();
-    if (this.phase === 'fight' && this.lords.length) { stepSeal(this); stepGifts(this); stepHarsh(this); }
+    if (this.phase === 'fight' && this.lords.length) { stepSeal(this); stepGifts(this); stepHarsh(this); this.stageT += STEP; stepOrdeal(this); }
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     const alive = new Set([-1, ...this.enemies.map((e) => e.id)]);
     this.zones = this.zones.filter((z) => z.t < z.dur && alive.has(z.owner));
@@ -358,7 +434,7 @@ export class World {
       if (p.downed) this.standUp(p);
       p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * REST_HEAL);
       p.mana = this.maxMana(p);
-      p.potions = Math.min(this.maxPotions, p.potions + 1);
+      p.potions = Math.min(this.flasks(p), p.potions + 1);
     }
   }
 
@@ -416,7 +492,7 @@ export class World {
     e.power = scale.damage * hard.damage;
     e.t = 1.6;
     e.guard = 2.2;
-    if (!role) this.events.push({ type: 'roar', x, y, boss: id, stage: 0, changed: false });
+    if (!role) { for (const p of this.players) if (p.active && p.build.perks.has('prologue')) p.rage = Math.max(p.rage, 50); e.lord = newLord(e.maxHp); this.stageT = 0; this.events.push({ type: 'roar', x, y, boss: id, stage: 0, changed: false }); }
     return e;
   }
 
@@ -427,7 +503,7 @@ export class World {
       state: 'spawn', t: SPAWN_TIME, cool: 0.3 + this.random() * 0.8, stun: 0,
       target: 0, retarget: 0, dir: 0, ax: x, ay: y, sx: x, sy: y,
       strafe: this.random() < 0.5 ? 1 : -1,
-      level: 1, size: 1, power: 1, name: '', awake: true, pack: -1, homeX: x, homeY: y, steady: 0, burn: 0, burnBy: 0, poison: 0, poisonBy: 0, chill: 0, ice: 0, marked: 0, task: -1,
+      level: 1, size: 1, power: 1, name: '', awake: true, pack: -1, homeX: x, homeY: y, steady: 0, burn: 0, burnBy: 0, poison: 0, poisonBy: 0, chill: 0, ice: 0, wet: 0, mixed: 0, marked: 0, task: -1,
       stage: 0, z: 0, hidden: false, guard: 0, down: 0, falls: 0, skirt: 0, bored: 0,
       role: '', kin: -1, calm: 0, heat: 0, traits: [], trick: 0, calls: 0, furious: false, shell: 0, shellMax: 0, open: 0, soft: 1, baseHp: 0,
     };
@@ -443,15 +519,23 @@ export class World {
     p.comboWait = tick(p.comboWait);
     p.staminaWait = tick(p.staminaWait);
     for (const id in p.cools) p.cools[id as SkillId] = tick(p.cools[id as SkillId]!);
-    for (const k of ['gale', 'ambush', 'saver', 'fury', 'stone', 'wind', 'ward', 'spreeT', 'shieldT', 'sure', 'deadly', 'shot', 'shaken', 'pricked'] as const) p[k] = tick(p[k]);
+    for (const k of ['gale', 'ambush', 'saver', 'fury', 'stone', 'wind', 'ward', 'spreeT', 'shieldT', 'sure', 'deadly', 'shot', 'shaken', 'pricked', 'stance', 'coat', 'charged', 'free', 'flowT', 'swapped', 'phoenix', 'again', 'parry', 'trick', 'busy'] as const) p[k] = tick(p[k]);
     if (p.shieldT === 0) p.shield = 0;
     if (p.spreeT === 0) p.spree = 0;
+    if (p.flowT === 0) p.flow = 0;
+    p.idle = p.swing > 0 || p.shot > 0 ? 0 : p.idle + STEP;
+    p.rooted = p.moving || p.dodge > 0 ? 0 : p.rooted + STEP;
+    if (p.anchor && (p.anchor.t -= STEP) <= 0) { p.anchor = null; p.cools.recall = Math.max(p.cools.recall ?? 0, 8); }
     // A press that comes a little early is not lost.
     p.eager = c.attack && !p.pressing ? 0.25 : tick(p.eager);
     p.pressing = c.attack;
     p.moving = false;
     if (p.downed) return;
+    if (p.held) { this.stepHeld(p, p.eager === 0.25 || c.dodge || c.jump); return; }
     this.saddle(p, c);
+    stepCoats(this, p);
+    stepSpoils(this, p);
+    p.hush = Math.max(0, p.hush - STEP);
 
     const breath = PLAYER.staminaRegen * (p.staminaWait === 0 ? 1 : PLAYER.staminaBusy) * (p.wind > 0 ? 1.8 : 1);
     p.stamina = Math.min(this.maxStamina(p), p.stamina + breath * STEP);
@@ -468,8 +552,12 @@ export class World {
       p.potions--;
       this.heal(p, PLAYER.potionHeal + this.maxHp(p) * PLAYER.potionShare);
       p.mana = Math.min(this.maxMana(p), p.mana + this.maxMana(p) * PLAYER.potionMana);
+      if (p.build.perks.has('bang')) {
+        this.events.push({ type: 'slam', x: p.x, y: p.y, r: 96 });
+        for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(e, p) < 96 + this.radius(e)) { this.strike(e, p, this.scaled(p, 48), { school: 'none', heavy: true, dir: angleTo(p, e) }); this.daze(e, 0.8); }
+      }
     }
-    if (c.swap && p.swing === 0) this.takeHand(p, p.hand ? 0 : 1);
+    if (c.swap && p.swing === 0) { this.takeHand(p, p.hand ? 0 : 1); if (p.build.perks.has('swapper')) p.swapped = 3; }
     const go = wantsMove ? atan2(my, mx) : p.facing;
     if (c.skill) this.cast(p, 0, c, go);
     if (c.skill2) this.cast(p, 1, c, go);
@@ -485,8 +573,22 @@ export class World {
       this.events.push({ type: 'jump', x: p.x, y: p.y, player: p.id });
     }
 
-    if (c.dodge && p.dodge === 0 && p.air === 0 && this.spend(p, Math.max(9, PLAYER.dodge.cost - p.build.dodge))) {
+    else if (c.jump && p.riding && p.air > 0 && p.trick === 0 && !p.thrown && mountLevel(p.hero) >= RAISE.move) mountMove(this, p);
+
+    if (p.riding) {
+      if (c.dodge && p.rush === 0 && p.air === 0 && this.spend(p, SADDLE.rush.cost)) {
+        p.rush = SADDLE.rush.time;
+        p.rushDir = wantsMove ? atan2(my, mx) : p.facing;
+        p.rammed = [];
+        p.invuln = Math.max(p.invuln, SADDLE.rush.time);
+        this.events.push({ type: 'dodge', x: p.x, y: p.y, player: p.id });
+        spur(this, p, 'dodge');
+      }
+    } else if (c.dodge && p.dodge === 0 && p.air === 0 && (p.again > 0 || this.spend(p, Math.max(9, PLAYER.dodge.cost - p.build.dodge) * (p.weapon === 'daggers' && p.build.way === 1 ? WAY.step : 1)))) {
+      if (p.build.perks.has('twostep')) p.again = p.again > 0 ? 0 : 0.7;
+      if (p.weapon === 'daggers' && p.build.way === 1) { p.flow = 3; p.flowT = 2.5; }
       p.dodge = PLAYER.dodge.time;
+      p.rolls++;
       p.dodgeDir = wantsMove ? atan2(my, mx) : p.facing;
       p.invuln = Math.max(p.invuln, PLAYER.dodge.invuln);
       p.swing = p.whirl = 0;
@@ -494,11 +596,17 @@ export class World {
       if (p.build.perks.has('gale')) p.gale = 2;
       if (p.build.perks.has('trail')) for (let i = 0; i < 3; i++) addSpell(this, p, 'trail', p.x + cos(p.dodgeDir) * i * 24, p.y + sin(p.dodgeDir) * i * 24, 15, 2.4, 4 + this.might(p));
       this.events.push({ type: 'dodge', x: p.x, y: p.y, player: p.id });
+      spur(this, p, 'dodge');
     }
 
     let vx = 0;
     let vy = 0;
-    if (p.dodge > 0) {
+    if (p.rush > 0) {
+      vx = cos(p.rushDir) * SADDLE.rush.speed;
+      vy = sin(p.rushDir) * SADDLE.rush.speed;
+      p.moving = true;
+      stepRush(this, p);
+    } else if (p.dodge > 0) {
       p.dodge = tick(p.dodge);
       vx = cos(p.dodgeDir) * PLAYER.dodge.speed;
       vy = sin(p.dodgeDir) * PLAYER.dodge.speed;
@@ -512,13 +620,15 @@ export class World {
       else if (p.whirl > 0) factor *= this.whirl(p);
       else if (stats.type === 'melee') factor *= this.useMelee(p, c, stats);
       else factor *= this.shoot(p, c, stats);
-      factor *= this.pace(p) * (chilled(this, p) ? GIFT.cold : 1) * (1 + p.build.speed / 100 + (p.wind > 0 ? WIND.speed : 0));
+      if (p.riding && !p.reviving) factor = Math.max(factor, SADDLE.steady);
+      factor *= this.pace(p) * (chilled(this, p) ? GIFT.cold : 1) * (1 + p.build.speed / 100 + (p.wind > 0 ? WIND.speed : 0) + (p.weapon === 'sabres' ? rush(p) * 0.5 : 0) + (p.build.perks.has('roam') ? 0.06 : 0));
       // A jump keeps its speed even while swinging.
       if (p.air > 0) factor = Math.max(factor, 1) * (p.riding ? 1.08 : PLAYER.jump.speed);
       vx = mx * PLAYER.speed * factor;
       vy = my * PLAYER.speed * factor;
       if (p.thrown) { vx = p.thrown.vx; vy = p.thrown.vy; }
       p.moving = wantsMove && factor > 0;
+      p.run = p.riding && p.moving && p.swing === 0 && p.shot === 0 ? p.run + STEP : p.swing > 0 || p.shot > 0 ? p.run : 0;
       if (wantsMove) p.heading = atan2(my, mx);
     }
 
@@ -546,30 +656,49 @@ export class World {
       if (this.hole(p)) { this.fall(p); return; }
     }
     this.contain(p, PLAYER.radius);
+    // Ice does not last, so it is no place to come back to.
+    if (this.iced.size && this.onIce(p)) return;
     p.safeX = p.x;
     p.safeY = p.y;
   }
+  private onIce(p: Point) { return this.map.near(p.x, p.y).some((o) => this.iced.has(o) && dist(o, p) < o.r + PLAYER.radius); }
+  /** The ice under somebody has gone. */
+  sink(p: Player) {
+    if (p.air === 0 && !this.floats(p) && this.hole(p)) this.fall(p);
+  }
 
   /** Whether there is no ground here. */
-  private hole(p: Point) { return this.map.near(p.x, p.y).some((o) => hollow(o) && dist(o, p) < o.r - 3); }
+  private hole(p: Point) { return this.map.near(p.x, p.y).some((o) => hollow(o) && !this.iced.has(o) && dist(o, p) < o.r - 3); }
 
   /** Getting on and off the mount. Whoever wants to fight has to get off, and nobody gets off over deep water. */
   private saddle(p: Player, c: Command) {
     if (p.riding) {
-      const off = c.ride || c.attack || c.dodge || c.skill || c.skill2 || c.skill3 || c.ult;
-      if (!this.canRide(p) || (off && !p.afloat)) this.unseat(p, c.ride ? 0.2 : 0.4);
+      if (!this.canRide(p) || (c.ride && !p.afloat && p.air === 0)) { this.unseat(p, 0.3); return; }
+      if (p.guts < gutsOf(p.hero) && (p.gutsT -= STEP) <= 0) { p.guts++; p.gutsT = SADDLE.back; }
     } else if (c.ride && p.shaken === 0 && p.air === 0 && !p.reviving && this.canRide(p)) {
       p.riding = true;
-      p.gait = 0;
-      p.swing = p.dodge = 0;
+      p.gait = p.run = p.rush = 0;
+      p.guts = gutsOf(p.hero);
+      p.gutsT = SADDLE.back;
+      p.swing = p.dodge = p.kick = 0;
+      this.refresh(p);
       this.events.push({ type: 'ride', player: p.id, on: true });
     }
   }
   unseat(p: Player, wait: number) {
     if (!p.riding) return;
     p.riding = false;
+    p.rush = 0;
     p.shaken = wait;
+    this.refresh(p);
     this.events.push({ type: 'ride', player: p.id, on: false });
+  }
+  /** A blow reaches the mount first: it takes a few before it throws its rider off. */
+  private jolt(p: Player) {
+    if (!p.riding) return;
+    p.busy = SADDLE.busy;
+    p.gutsT = SADDLE.back;
+    if (--p.guts <= 0) this.unseat(p, SADDLE.thrown);
   }
   /** Only out in the open, and only with something to sit on. */
   canRide(_p: Player): boolean { return false; }
@@ -580,11 +709,15 @@ export class World {
   protected mayDrink(_p: Player): boolean { return true; }
   /** Something a hero has done. */
   feat(_p: Player, _id: FeatId, _n = 1) {}
+  /** Keepsakes and outfits that wait for this. */
+  stir(p: Player, on: Spur) { spur(this, p, on); if (on === 'ult') comeAlong(this, p); }
   protected fell(_p: Player) {}
   protected dropped(_p: Player) {}
 
   /** Coming down hard, on purpose. */
   private comeDown(p: Player) {
+    spur(this, p, 'jump');
+    if (p.riding) for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(p, e) < SADDLE.land.r + this.radius(e)) this.strike(e, p, this.scaled(p, SADDLE.land.damage * (1 + RAISE.power * (mountLevel(p.hero) - 1))), { school: 'none', heavy: true, dir: angleTo(p, e), skill: true });
     const slam = p.slam ?? (p.build.perks.has('stomp') ? { damage: this.scaled(p, 12), r: 46 } : null);
     p.slam = null;
     if (!slam) return;
@@ -708,6 +841,10 @@ export class World {
     for (const b of this.blocks) if (b.max && b.cool === 0 && hypot(b.x - x, b.y - y) < r + b.r) this.chip(b);
   }
 
+  /** An element reaches the ground, or a shot passes by. */
+  soil(_x: number, _y: number, _r: number, _el: Element, _by: 0 | 1) {}
+  protected graze(_x: number, _y: number, _by: 0 | 1) {}
+
   /** One hit on an obstacle. */
   chip(b: Block, hits = 1) {
     b.cool = 0.22;
@@ -744,6 +881,22 @@ export class World {
     return b ? Math.max(10, dist(o, b) - b.r * 0.4) : o.len;
   }
 
+  /** Uses a skill once more in a moment, weaker. */
+  later(p: Player, id: SkillId, t: number, power: number, spot: Point) { this.echoes.push({ p, id, t, power, spot: { ...spot } }); }
+  private stepEchoes() {
+    if (!this.echoes.length) return;
+    const due = this.echoes.filter((o) => (o.t -= STEP) <= 0);
+    this.echoes = this.echoes.filter((o) => o.t > 0);
+    for (const o of due) {
+      if (!o.p.active || o.p.downed) continue;
+      this.acting = o.p.id;
+      this.surge = o.power;
+      useSkill(this, o.p, o.id, o.p.facing, this.nearestFoe(o.spot, 120) ?? o.spot);
+      this.surge = 1;
+      this.acting = -1;
+    }
+  }
+
   private stepActs() {
     for (const act of this.acts) { this.acting = act.by; if (act.run.next().done) act.over = true; }
     this.acting = -1;
@@ -765,6 +918,7 @@ export class World {
         continue;
       }
       if (o.t >= o.dur) {
+        if (!o.damage) continue;
         this.events.push({ type: 'zap', points: [{ x: o.x, y: o.y - 8 }, { x: p.x, y: p.y - 8 }] });
         for (const q of mate ? [p, mate] : [p]) this.hurtPlayer(q, o.damage, o, 0, true);
         continue;
@@ -807,7 +961,7 @@ export class World {
   }
 
   private haste(p: Player) {
-    return 1 + p.build.haste / 100 + (p.gale > 0 ? 0.2 : 0);
+    return 1 + p.build.haste / 100 + (p.gale > 0 ? 0.2 : 0) + rush(p);
   }
 
   /** Attack pressed in the air. Whoever only keeps the key down goes on shooting. */
@@ -844,8 +998,13 @@ export class World {
       p.eager = 0;
       p.comboWait = p.swingDur + w.comboWindow;
       p.swingHits = [];
-      p.kx += cos(p.facing) * w.lunge;
-      p.ky += sin(p.facing) * w.lunge;
+      this.couch(p);
+      const leap = w.lunge + (p.weapon === 'spear' && p.build.way === 1 && p.combo === w.time.length - 1 ? WAY.lunge : 0);
+      p.kx += cos(p.facing) * leap;
+      p.ky += sin(p.facing) * leap;
+      if (leap > WAY.lunge) p.invuln = Math.max(p.invuln, 0.22);
+      // Only whoever waits for the blow can meet it, not whoever swings all the time.
+      if (p.weapon === 'sword' && p.build.way === 0 && p.idle > 0.4) p.parry = WAY.parry;
       this.events.push({ type: 'swing', player: p.id, combo: p.combo, weapon: p.weapon });
     }
     if (p.swing === 0) return 1;
@@ -854,7 +1013,11 @@ export class World {
     const at = 1 - p.swing / p.swingDur;
     const heavy = w.heavy.includes(p.combo);
     const last = p.combo === w.time.length - 1;
-    const range = w.reach?.[p.combo] ?? w.range;
+    const move = w.moves?.[p.combo];
+    const { way } = p.build;
+    const wheel = p.weapon === 'quad' && way === 1 && last;
+    const range = (w.reach?.[p.combo] ?? w.range) * (wheel ? WAY.wheel : 1) + (p.riding ? SADDLE.melee : 0);
+    if (last && before < w.hits[0] && at >= w.hits[0] && p.weapon === 'hammer' && way === 0) this.aftershock(p, w.damage[p.combo]);
     const wide = w.arc?.[p.combo] ?? w.halfAngle;
     if (last && before < w.hits[0] && at >= w.hits[0] && p.build.perks.has('wave')) {
       this.addShot(p.id, p.x, p.y, p.facing, 310, this.scaled(p, w.damage[p.combo] * 0.6), 99, { kind: 'wave', r: 11, life: 0.45, school: 'melee' });
@@ -868,11 +1031,32 @@ export class World {
         p.swingHits.push(e.id);
         const sneak = p.weapon === 'daggers' && p.ambush > 0;
         p.ambush = 0;
-        this.strike(e, p, this.scaled(p, w.damage[p.combo]), { school: 'melee', heavy, dir: angleTo(p, e), sure: sneak });
+        const kicks = p.weapon === 'quad' && way === 0 && (move === 'kick' || move === 'back');
+        this.strike(e, p, this.scaled(p, w.damage[p.combo] * (kicks ? WAY.kick : 1) * (p.lance ? SADDLE.charge : 1)), { school: 'melee', heavy: heavy || p.lance, dir: angleTo(p, e), sure: sneak || waySure(p) });
+        if (kicks && !e.steady) { this.daze(e, 0.3); e.steady = 4; }
+        if (!e.boss && e.hp > 0 && (wheel || (p.weapon === 'triple' && way === 0 && move === 'throw'))) { const a = angleTo(e, p); const far = Math.min(430, Math.max(0, gap - 22) * 7); e.kx = cos(a) * far; e.ky = sin(a) * far; }
       }
       this.smash(p.x + cos(p.facing) * range * 0.6, p.y + sin(p.facing) * range * 0.6, range * 0.6, p.id);
+      const el = infusions(p)[0];
+      if (el && el !== 'none' && el !== 'venom') this.soil(p.x + cos(p.facing) * range * 0.6, p.y + sin(p.facing) * range * 0.6, range * 0.5, el, p.id);
     }
     return w.moveFactor;
+  }
+
+  /** The first blow after a run comes with the whole weight of the mount. */
+  private couch(p: Player) {
+    p.lance = p.riding && p.run >= SADDLE.run;
+    p.run = 0;
+    if (p.riding) p.busy = SADDLE.busy;
+    if (p.lance) this.events.push({ type: 'charge', x: p.x, y: p.y });
+  }
+
+  /** The ground goes on shaking after the last blow of a hammer. */
+  private aftershock(p: Player, damage: number) {
+    const at = { x: p.x + cos(p.facing) * 26, y: p.y + sin(p.facing) * 26 };
+    const r = WAY.quake.r * reach(p);
+    this.events.push({ type: 'slam', x: at.x, y: at.y, r });
+    for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(e, at) < r + this.radius(e)) this.strike(e, p, this.scaled(p, damage * WAY.quake.share), { school: 'melee', dir: angleTo(at, e), skill: true });
   }
 
   /** Bows and staffs: every press fires at once, and holding the key keeps firing. */
@@ -890,7 +1074,10 @@ export class World {
 
   private fire(p: Player, w: Shooter, last: boolean) {
     const wide = p.build.perks.has('pierce');
-    const damage = this.scaled(p, w.damage[p.combo]);
+    const full = p.weapon === 'bow' && p.build.way === 0 && p.idle >= WAY.draw.wait;
+    if (p.weapon === 'bow' && p.build.way === 1) { p.flow = Math.min(WAY.rapidMax, p.flow + 1); p.flowT = 1; }
+    this.couch(p);
+    const damage = this.scaled(p, w.damage[p.combo]) * (full ? WAY.draw.more : 1) * (p.lance ? SADDLE.charge : 1);
     const burst = w.burst[last ? 1 : 0] * (wide ? 1.25 : 1);
     const school: School = w.magic ? 'magic' : 'ranged';
     const extra: Partial<Shot> = {
@@ -898,10 +1085,12 @@ export class World {
       ...(burst ? { burst } : {}), ...(w.chain ? { chain: w.chain + (last ? 2 : 0) } : {}),
       split: w.shot === 'arrow' && p.build.perks.has('split'),
     };
-    const pierce = w.pierce[last ? 1 : 0] + (wide && !burst ? 1 : 0);
+    if (full) { extra.heavy = true; extra.r = 4; this.events.push({ type: 'charge', x: p.x, y: p.y }); }
+    const pierce = full ? 99 : w.pierce[last ? 1 : 0] + (wide && !burst ? 1 : 0);
     // The last frost shot is a fan of three.
-    const count = w.shot === 'ice' && last ? 3 : w.count;
-    const turns = Array.from({ length: count }, (_, i) => (count > 1 ? (i / (count - 1) - 0.5) * (w.shot === 'ice' ? 0.4 : w.spread) : 0));
+    const fan = w.shot === 'ice' || w.shot === 'gust';
+    const count = fan && last ? 3 : w.count;
+    const turns = Array.from({ length: count }, (_, i) => (count > 1 ? (i / (count - 1) - 0.5) * (fan ? 0.4 : w.spread) : 0));
     for (const turn of turns) this.addShot(p.id, p.x, p.y, p.facing + turn, w.speed, damage, pierce, { ...extra });
     if (last && p.build.perks.has('twin')) {
       for (const turn of [-0.26, 0.26]) this.addShot(p.id, p.x, p.y, p.facing + turn, w.speed * 0.9, damage * 0.4, 0, { ...extra, heavy: false, split: false, ...(burst ? { burst: 15 } : {}) });
@@ -921,12 +1110,21 @@ export class World {
 
   /** Uses what is on one of the three skill keys, if it is ready and there is mana for it. */
   private cast(p: Player, slot: 0 | 1 | 2, c: Command, go: number) {
-    const id = p.hero.actives[slot];
-    if (!id || p.reviving || (p.cools[id] ?? 0) > 0 || (p.air > 0 && (id === 'leap' || id === 'blink'))) return;
-    const { mana, cool } = ACTIVES[id];
+    const id = keysOf(p)[slot];
+    if (!id || p.reviving || (p.cools[id] ?? 0) > 0 || (p.air > 0 && JUMPS.has(id))) return;
+    const plan = MOVES[id];
+    const { perks } = p.build;
+    const fork = forkOf(p.hero, id);
+    const back = id === 'recall' && !!p.anchor;
+    // Every fourth one is a present.
+    const gift = perks.has('fourth') && p.casts % 4 === 3;
+    const mana = gift || back || p.free > 0 ? 0 : plan.mana * (fork === 'cheap' ? 0.4 : 1) * (isArt(id) && MADE_OF[p.weapon] && p.build.way === 1 ? WAY.pure.mana : 1);
+    const cool = id === 'recall' && !back ? RECALL.again / (1 - p.build.cool / 100) : plan.cool * (fork === 'quick' ? 0.6 : 1) * (p.free > 0 ? 0.5 : 1);
     if (p.mana < mana) { this.events.push({ type: 'dry', player: p.id }); return; }
     p.mana -= mana;
-    p.cools[id] = p.build.perks.has('echo') && this.random() < 0.15 ? 0.4 : cool * (1 - p.build.cool / 100);
+    p.cools[id] = p.build.perks.has('echo') && this.random() < 0.15 && !(isArt(id) && ART[id].grand) ? 0.4 : cool * (1 - p.build.cool / 100);
+    p.casts++;
+    if (perks.has('memory') && this.random() < 0.12) for (const other in p.cools) if (other !== id) p.cools[other as SkillId] = 0;
     p.swing = 0;
     // Towards the nearest enemy, or wherever the mouse points.
     let foe = c.aim === null ? this.prey(p, 250, len(c) > 0.15 ? go : null) : null;
@@ -936,7 +1134,12 @@ export class World {
     } else if (foe) p.facing = angleTo(p, foe);
     const spot = foe ? { x: foe.x, y: foe.y } : { x: p.x + cos(p.facing) * 110, y: p.y + sin(p.facing) * 110 };
     this.events.push({ type: 'skill', player: p.id, skill: id });
+    spur(this, p, 'skill');
+    remember(this, p, id);
+    this.surge = gift ? 1.5 : 1;
     useSkill(this, p, id, go, spot);
+    this.surge = 1;
+    if (perks.has('shade') && id !== 'recall') this.later(p, id, 1, 0.35, spot);
   }
 
   private whirl(p: Player): number {
@@ -958,13 +1161,13 @@ export class World {
 
   private takeHand(p: Player, hand: 0 | 1) {
     p.hand = hand;
-    p.swing = p.shot = p.combo = 0;
+    p.swing = p.shot = p.combo = p.flow = 0;
     this.refresh(p);
   }
 
   /** Call after anything about a loadout changes. */
   refresh(p: Player) {
-    p.build = buildOf(p.hero, p.hand, this.span(p));
+    p.build = buildOf(p.hero, p.hand, this.span(p), p.level, p.riding);
     p.weapon = this.held(p).kind!;
     p.hp = Math.min(p.hp, this.maxHp(p));
     p.stamina = Math.min(p.stamina, this.maxStamina(p));
@@ -1001,6 +1204,7 @@ export class World {
     if (at < 0) return false;
     const [item] = hero.bag.splice(at, 1);
     hero.essence += salvageValue(item.rarity, item.level, item.plus);
+    for (const g of item.gems ?? []) hero.gems[g] = (hero.gems[g] ?? 0) + 1;
     return true;
   }
 
@@ -1012,8 +1216,71 @@ export class World {
     if (p.hero.essence < cost) return false;
     p.hero.essence -= cost;
     improve(item, this.random);
+    this.feat(p, 'craft');
     this.refresh(p);
     return true;
+  }
+
+  /** Sets a gem into something that is worn. When it is full, the oldest one comes back out. */
+  setGem(id: 0 | 1, slot: GearSlot, gem: GemId): boolean {
+    const p = this.players[id];
+    const item = p.hero.gear[slot];
+    const { gems } = p.hero;
+    if (!item || !GEMS[gem] || !socketsOf(item) || !gems[gem]) return false;
+    const set = (item.gems ??= []);
+    if (set.length >= socketsOf(item)) { const out = set.shift()!; gems[out] = (gems[out] ?? 0) + 1; }
+    set.push(gem);
+    if (!--gems[gem]!) delete gems[gem];
+    this.refresh(p);
+    return true;
+  }
+
+  /** Changes one bonus of something that is worn. */
+  reroll(id: 0 | 1, slot: GearSlot, at: number): boolean {
+    const p = this.players[id];
+    const item = p.hero.gear[slot];
+    if (!item?.affixes[at]) return false;
+    const cost = rerollCost(item.rarity, item.level, item.rolls ?? 0);
+    if (p.hero.essence < cost) return false;
+    p.hero.essence -= cost;
+    reroll(item, at, this.random);
+    this.feat(p, 'craft');
+    this.refresh(p);
+    return true;
+  }
+
+  /** Brings one thing, worn or in the bag, up to the level of its owner. */
+  raise(id: 0 | 1, itemId: number): boolean {
+    const p = this.players[id];
+    const item = [...Object.values(p.hero.gear), ...p.hero.bag].find((i) => i?.id === itemId);
+    if (!item || item.level >= p.level) return false;
+    return this.raiseList(p, [item], 1) > 0;
+  }
+
+  /** What somebody wears that is behind their own level, the weapon in hand first, and what all of it costs. */
+  behind(p: Player, share = 1): { items: Item[]; cost: number } {
+    const held = this.held(p);
+    const items = [held, ...GEAR_SLOTS.map((s) => p.hero.gear[s]).filter((i) => i !== held)].filter((i): i is Item => !!i && i.level < p.level);
+    return { items, cost: items.reduce((sum, i) => sum + raiseCost(i.level, p.level, share), 0) };
+  }
+
+  /** Does the same for everything worn, as far as the essence goes. Says for how many things it was enough. */
+  raiseWorn(id: 0 | 1, share = 1): number {
+    const p = this.players[id];
+    return this.raiseList(p, this.behind(p, share).items, share);
+  }
+
+  private raiseList(p: Player, items: Item[], share: number): number {
+    let n = 0;
+    for (const item of items) {
+      const cost = raiseCost(item.level, p.level, share);
+      if (p.hero.essence < cost) continue;
+      p.hero.essence -= cost;
+      raise(item, p.level);
+      n++;
+    }
+    if (n) { this.feat(p, 'craft', n); this.refresh(p); }
+    return n;
   }
 
   /** Puts one point into a skill. A new usable skill goes onto the first free key. */
@@ -1035,14 +1302,42 @@ export class World {
     return true;
   }
 
-  /** Puts a learned skill on one of the three keys. If it was on another, the two change places. */
-  assign(id: 0 | 1, slot: 0 | 1 | 2, skill: SkillId): boolean {
-    const { hero } = this.players[id];
-    if (!hero.skills[NODE_OF[skill].id]) return false;
-    const old = hero.actives.indexOf(skill);
-    if (old >= 0) hero.actives[old] = hero.actives[slot];
-    hero.actives[slot] = skill;
+  /** Puts a learned skill or an art of the weapon in hand on one of the three keys. If it was on another, the two change places. */
+  assign(id: 0 | 1, slot: 0 | 1 | 2, skill: SkillId): boolean { return putOn(this.players[id], slot, skill); }
+
+  /** Which of its two ways a kind of weapon is used in. */
+  chooseWay(id: 0 | 1, kind: WeaponKind, n: 0 | 1): boolean {
+    const p = this.players[id];
+    if (!WEAPONS[kind]) return false;
+    p.hero.ways[kind] = n;
+    p.flow = 0;
+    this.refresh(p);
     return true;
+  }
+  /** How a finished skill goes on. */
+  chooseFork(id: 0 | 1, skill: CoreSkill, n: 0 | 1): boolean {
+    const { hero } = this.players[id];
+    if (!forkOf(hero, skill)) return false;
+    hero.forks[skill] = n;
+    return true;
+  }
+  /** One of three, every ten levels. It can be changed whenever nobody is fighting a boss. */
+  chooseTalent(id: 0 | 1, row: number, n: 0 | 1 | 2): boolean {
+    const p = this.players[id];
+    if (!TALENTS[row] || p.level < TALENTS[row].level || this.lords.length) return false;
+    p.hero.talents = TALENTS.map((_, i) => (i === row ? n : p.hero.talents[i] ?? -1));
+    this.refresh(p);
+    return true;
+  }
+  /** Practice with the weapon in hand. */
+  practise(p: Player, n: number) {
+    const { weapon, hero } = p;
+    const before = masteryOf(hero, weapon, p.level);
+    hero.mastery[weapon] = (hero.mastery[weapon] ?? 0) + n;
+    const step = masteryOf(hero, weapon, p.level);
+    if (step === before || step > MASTERY.max) return;
+    this.refresh(p);
+    this.events.push({ type: 'mastery', player: p.id, weapon, step });
   }
 
   /** Gives all skill points back. */
@@ -1116,6 +1411,8 @@ export class World {
     }
   }
 
+  /** Somebody gets up without being helped by hand. */
+  raiseUp(p: Player) { if (p.active && p.downed) this.standUp(p); }
   protected standUp(p: Player) {
     p.downed = false;
     p.revive = 0;
@@ -1137,15 +1434,25 @@ export class World {
       this.events.push({ type: 'guarded', x: p.x, y: p.y, player: p.id });
       return false;
     }
+    if (p.stance > 0 || p.parry > 0) {
+      const big = p.stance > 0;
+      p.stance = p.parry = 0;
+      p.invuln = Math.max(p.invuln, 0.6);
+      this.events.push({ type: 'guarded', x: p.x, y: p.y, player: p.id }, { type: 'mix', x: p.x, y: p.y - 14, name: big ? '反擊！' : '擋！', colour: 0xfff0c0, r: 0 });
+      if (big) this.events.push({ type: 'slam', x: p.x, y: p.y, r: STANCE.r });
+      for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(e, p) < (big ? STANCE.r : 42) + this.radius(e)) this.strike(e, p, this.scaled(p, big ? STANCE.damage * rankPower(p, 'stance') : 16), { school: 'melee', heavy: true, dir: angleTo(p, e), skill: true });
+      p.sure = 2.5;
+      return true;
+    }
     const mate = this.players[p.id === 0 ? 1 : 0];
     const paired = mate.active && !mate.downed && dist(p, mate) < 130 && (p.build.perks.has('bond') || mate.build.perks.has('bond'));
-    damage *= (1 - p.build.armor / 100) * (this.steady(p) || 1) * (p.stone > 0 ? STONE.share : 1) * (paired ? 0.88 : 1) * (1 - this.boost.armor);
+    damage *= (1 - p.build.armor / 100) * (this.steady(p) || 1) * (p.stone > 0 ? STONE.share : 1) * (paired ? 0.88 : 1) * (p.build.perks.has('glass') ? 1.15 : 1) * (p.coat > 0 ? 0.85 : 1) * (p.riding ? SADDLE.soak : 1) * (p.weapon === 'hammer' && p.build.way === 1 && p.swing > 0 ? WAY.tough : 1) * (1 - this.boost.armor);
     if (p.build.perks.has('aegis')) {
       const taken = Math.min(p.mana, damage * 0.3);
       p.mana -= taken;
       damage -= taken;
     }
-    damage = Math.max(1, Math.round(Math.min(damage, this.maxHp(p) * PLAYER.worst)));
+    damage = Math.max(1, Math.round(Math.min(damage * woe(this, p), this.maxHp(p) * PLAYER.worst)));
     if (p.shield > 0) {
       const taken = Math.min(p.shield, damage);
       p.shield -= taken;
@@ -1164,13 +1471,13 @@ export class World {
       this.events.push({ type: 'saved', player: p.id });
     }
     p.hp = Math.max(0, p.hp - damage);
-    if (damage > 0) { if (!this.steady(p)) this.unseat(p, 3); if (this.phase === 'fight') { this.bruised[p.id] = true; bitten(this, p); } }
+    if (damage > 0) { this.jolt(p); if (p.hp > 0) spur(this, p, 'hurt'); if (this.phase === 'fight') { this.bruised[p.id] = true; bitten(this, p); } }
     p.invuln = Math.max(p.invuln, PLAYER.hurtInvuln + p.build.grace / 100);
-    if (p.build.perks.has('frostskin')) for (const e of this.enemies) if (!this.untouchable(e) && dist(p, e) < 85) this.chill(e, 2);
+    if (p.build.perks.has('frostskin') || (p.coat > 0 && p.coatKind === 'ice')) for (const e of this.enemies) if (!this.untouchable(e) && dist(p, e) < 85) this.chill(e, 2);
     if (p.build.perks.has('thorns')) {
       for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(p, e) < 60) this.strike(e, p, 12 + this.might(p) * 2, { school: 'none', dir: angleTo(p, e) });
     }
-    if (p.stone === 0) {
+    if (p.stone === 0 && !(p.weapon === 'hammer' && p.build.way === 1 && p.swing > 0)) {
       const a = angleTo(from, p);
       p.kx += cos(a) * push;
       p.ky += sin(a) * push;
@@ -1183,6 +1490,14 @@ export class World {
   }
 
   private goDown(p: Player) {
+    if (p.phoenix === 0 && p.build.perks.has('phoenix')) {
+      p.phoenix = 120;
+      p.hp = this.maxHp(p) * 0.4;
+      p.invuln = 1.6;
+      this.events.push({ type: 'saved', player: p.id }, { type: 'slam', x: p.x, y: p.y, r: 110 });
+      for (const e of [...this.enemies]) if (!this.untouchable(e) && dist(e, p) < 110 + this.radius(e)) { this.strike(e, p, this.scaled(p, 70), { school: 'none', heavy: true, dir: angleTo(p, e), element: 'fire' }); this.ignite(e, p); }
+      return;
+    }
     p.downed = true;
     p.riding = false;
     p.swing = p.shot = p.dodge = p.whirl = p.revive = p.air = p.shield = 0;
@@ -1239,10 +1554,30 @@ export class World {
       seal.beat = seal.t + 0.7;
       this.events.push({ type: 'seal', state: 'step', x: p.x, y: p.y, name: '', text: '漂亮！' });
     }
+    for (const e of this.lords) if (e.lord && e.guard === 0 && e.open === 0) e.lord.poise = Math.min(0.99, e.lord.poise + POISE.dodge / 100);
     this.events.push({ type: 'evade', x: p.x, y: p.y, player: p.id });
+    // Once for every roll.
+    if (p.rolls !== p.rolled) { p.rolled = p.rolls; this.feat(p, 'dodge'); this.slipped(p); }
     if (!p.build.perks.has('riposte') || p.sure > 2.5) return;
     p.sure = 3;
     p.stamina = Math.min(this.maxStamina(p), p.stamina + 20);
+  }
+
+  /** What good dodging is worth to those who chose it. */
+  private slipped(p: Player) {
+    const { perks } = p.build;
+    if (perks.has('dodgeshield')) { p.shield = Math.max(p.shield, Math.round(this.maxHp(p) * 0.08)); p.shieldT = Math.max(p.shieldT, 5); }
+    if (perks.has('rewind')) for (const id in p.cools) p.cools[id as SkillId] = Math.max(0, p.cools[id as SkillId]! - 2);
+    if (perks.has('slowtime')) {
+      for (const e of this.enemies) if (!this.untouchable(e) && dist(e, p) < 130) this.chill(e, 4);
+      addSpell(this, p, 'slow', p.x, p.y, 110, 1.6, 0);
+    }
+  }
+  /** A part of a boss broke, or it fell over. */
+  pressed(by: Player) {
+    if (!by.build.perks.has('press')) return;
+    by.mana = this.maxMana(by);
+    by.rage = Math.min(ULT.full, by.rage + 25);
   }
 
   private checkLost() {
@@ -1255,6 +1590,10 @@ export class World {
   /** Applies a player's bonuses to a hit. */
   strike(e: Enemy, by: Player, damage: number, hit: Hit) {
     if (e.stand !== undefined) { this.spar(e.stand, by, damage, hit); return; }
+    for (const p of this.players) if (p.held?.by === e.id && p !== by && meant(hit)) p.held.need -= 1;
+    const passed = e.lord && e.guard === 0 ? ordealShare(this, e, by, hit) : 1;
+    if (!passed) { this.wake(e); e.calm = 0; return; }
+    damage *= passed;
     const b = by.build;
     const { school, heavy = false } = hit;
     const mate = this.players[by.id === 0 ? 1 : 0];
@@ -1267,17 +1606,26 @@ export class World {
     if (school === 'magic' && b.perks.has('overflow') && by.mana > this.maxMana(by) * 0.7) bonus *= 1.15;
     if (heavy) bonus *= 1 + b.heavy / 100;
     if (e.marked > 0) bonus *= 1.12;
+    bonus *= wayShare(this, e, by, hit);
+    if (e.hp <= 0) return;
     const sure = hit.sure || ((by.sure > 0 || by.deadly > 0) && school !== 'none');
     if (sure) by.sure = 0;
     const chance = (b.crit + WEAPONS[by.weapon].crit) / 100;
     const crit = sure || (school !== 'none' && this.random() < chance);
     if (school !== 'none') {
       this.sideEffects(e, by, hit);
+      if (!hit.skill) spur(this, by, 'hit', e);
+      if (crit) spur(this, by, 'crit', e);
       gainRage(this, by, hit.skill ? 0.5 : 3.2 * WEAPONS[by.weapon].time[0]);
     }
     if (e.boss && !e.role) { damage *= giftShare(e, by); if (school !== 'none' && e.guard === 0) prick(this, e, by); }
     if (!hit.skill && school !== 'none') legendGift(this, e, by, hit.dir);
-    this.hitEnemy(e, by, Math.max(1, Math.round(damage * bonus * (crit ? CRIT + b.critdmg / 100 : 1))), heavy, hit.dir, crit);
+    const made = hit.element ?? (school === 'none' || hit.skill ? undefined : infusions(by)[0]);
+    const fits = match(e, made);
+    if (made && made !== 'none' && made !== 'venom') this.soil(e.x, e.y, 14, made, by.id);
+    if (school !== 'none') bonus *= mix(this, e, by, made, damage);
+    if (e.hp <= 0) return;
+    this.hitEnemy(e, by, Math.max(1, Math.round(damage * bonus * matchShare(fits, made) * (crit ? CRIT + b.critdmg / 100 : 1))), heavy, hit.dir, crit, false, fits);
   }
 
   /** A hit in a duel. */
@@ -1294,7 +1642,7 @@ export class World {
     if (lucky('venom', 0.25)) { e.poison = POISON.time; e.poisonBy = by.id; }
     if (lucky('static', 0.12)) {
       this.events.push({ type: 'zap', points: [{ x: e.x + 8, y: e.y - 90 }, { x: e.x, y: e.y }] });
-      for (const o of [...this.enemies]) if (!this.untouchable(o) && dist(o, e) < 34 + this.radius(o)) this.strike(o, by, 9 + this.might(by) * 2, { school: 'none', dir: hit.dir });
+      for (const o of [...this.enemies]) if (!this.untouchable(o) && dist(o, e) < 34 + this.radius(o)) this.strike(o, by, 9 + this.might(by) * 2, { school: 'none', dir: hit.dir, element: 'storm' });
     }
     if (perks.has('starfall') && ++by.stars >= 15) {
       by.stars = 0;
@@ -1312,7 +1660,8 @@ export class World {
     e.chill = CHILL.time;
     if (e.boss) return;
     e.ice += amount;
-    if (e.ice >= CHILL.full * e.size) this.freeze(e, CHILL.frozen);
+    // Whoever has just thawed cannot be frozen again at once.
+    if (e.ice >= CHILL.full * e.size) { this.freeze(e, CHILL.frozen); e.ice = -CHILL.full * 0.8; }
   }
 
   freeze(e: Enemy, time: number) {
@@ -1332,18 +1681,29 @@ export class World {
   }
 
   /** Damage from something that is nobody's weapon. */
-  protected harm(e: Enemy, damage: number, by: 0 | 1, from: Point) {
+  harm(e: Enemy, damage: number, by: 0 | 1, from: Point) {
     if (!this.untouchable(e)) this.hitEnemy(e, this.players[by], Math.round(damage), false, angleTo(from, e));
   }
 
   /** Something small to pick up jumps out of the ground. */
-  addPickup(kind: Pickup['kind'], x: number, y: number) {
+  addPickup(kind: Pickup['kind'], x: number, y: number, food?: FoodId) {
     const dir = this.random() * TAU;
     const speed = 30 + this.random() * 40;
-    this.pickups.push({ id: this.nextId++, kind, x, y, life: PICKUP.life, vx: cos(dir) * speed, vy: sin(dir) * speed });
+    this.pickups.push({ id: this.nextId++, kind, ...(food && { food }), x, y, life: PICKUP.life, vx: cos(dir) * speed, vy: sin(dir) * speed });
   }
 
-  private hitEnemy(e: Enemy, by: Player, damage: number, heavy: boolean, dir: number, crit = false, burn = false) {
+  /** A blow from something that is neither side's weapon. */
+  blow(e: Enemy, by: Player, damage: number, dir: number) { this.hitEnemy(e, by, damage, true, dir); }
+
+  /** Throws somebody through the air. */
+  fling(p: Player, dir: number, speed: number, time: number) {
+    p.air = p.airTime = time;
+    p.dodge = p.swing = p.whirl = 0;
+    p.slam = null;
+    p.thrown = { vx: cos(dir) * speed, vy: sin(dir) * speed };
+  }
+
+  private hitEnemy(e: Enemy, by: Player, damage: number, heavy: boolean, dir: number, crit = false, burn = false, fits: -1 | 0 | 1 = 0) {
     if (e.stand !== undefined) return;
     const stats = ENEMIES[e.kind];
     this.wake(e);
@@ -1352,7 +1712,13 @@ export class World {
       if (!burn) this.events.push({ type: 'block', x: e.x, y: e.y - this.radius(e) });
       return;
     }
-    damage = Math.max(1, Math.round(damage * e.soft * (e.open > 0 ? 1.5 : 1) * guardedBy(this, e)));
+    const share = front(this, e, dir, burn);
+    if (share <= 0) {
+      if (share === 0) this.events.push({ type: 'block', x: e.x + cos(e.dir) * 14, y: e.y - this.radius(e) });
+      return;
+    }
+    damage = Math.max(1, Math.round(damage * share * e.soft * (e.open > 0 ? 1.5 : 1) * guardedBy(this, e)));
+    damage = capped(this, e, damage);
     if (e.shell > 0) {
       const taken = Math.min(e.shell, damage);
       e.shell -= taken;
@@ -1376,20 +1742,24 @@ export class World {
     const dealt = Math.min(e.hp, damage);
     if (!burn && by.build.perks.has('drain') && !by.downed) by.hp = Math.min(this.maxHp(by), by.hp + dealt * 0.012);
     e.hp -= damage;
+    if (e.lord) shakeUp(this, e, by, dealt, heavy, fits === 1);
     by.stats.damage += dealt;
     if (!burn) {
       const push = ((heavy ? 230 : 110) * stats.push) / sq(e.size);
       e.kx += cos(dir) * push;
       e.ky += sin(dir) * push;
     }
-    this.events.push({ type: 'hit', x: e.x, y: e.y, damage, heavy, enemy: e.id, crit, burn });
+    this.events.push({ type: 'hit', x: e.x, y: e.y, damage, heavy, enemy: e.id, crit, burn, match: fits });
+    if (e.hp <= 0 && outlives(this, e)) return;
     if (e.hp <= 0) {
       by.stats.kills++;
       this.feat(by, 'kill');
+      if (by.riding) this.feat(by, 'charge');
       if (by.build.leech && !by.downed) by.hp = Math.min(this.maxHp(by), by.hp + by.build.leech);
       if (by.build.perks.has('siphon')) by.mana = Math.min(this.maxMana(by), by.mana + 6);
       by.spree = Math.min(10, by.spree + 1);
       by.spreeT = 7;
+      spur(this, by, 'kill', e);
       this.events.push({ type: 'die', x: e.x, y: e.y, kind: e.kind });
       const bloom = by.build.perks.has('bloom') ? BLOOM : 0;
       const called = e.kin >= 0 || !!e.role;
@@ -1397,7 +1767,9 @@ export class World {
       if (!this.marks.has('broke') && this.random() < (called ? DROPS.called : DROPS.heart + bloom)) this.addPickup('heart', e.x, e.y);
       if (this.random() < DROPS.mana) this.addPickup('mana', e.x, e.y);
       if (e.kind === 'puff') this.pop(e, by);
+      parting(this, e, by);
       if (e.traits.length) lastWords(this, e);
+      this.finisher = by.id;
       this.killed(e);
       // The last of three takes along those who lie on the ground.
       if (trio && !this.lords.some((o) => o.down === 0)) for (const o of this.lords) { o.hp = 0; this.events.push({ type: 'die', x: o.x, y: o.y, kind: o.kind }); this.killed(o); }
@@ -1451,6 +1823,8 @@ export class World {
     e.skirt = tick(e.skirt);
     e.marked = tick(e.marked);
     e.chill = tick(e.chill);
+    e.wet = tick(e.wet);
+    e.mixed = tick(e.mixed);
     if (e.chill === 0) e.ice = 0;
     for (const [left, by, rule] of [['burn', 'burnBy', BURN], ['poison', 'poisonBy', POISON]] as const) {
       if (e[left] <= 0) continue;
@@ -1459,7 +1833,7 @@ export class World {
       if (Math.ceil(e[left] / rule.every) === beat) continue;
       const p = this.players[e[by]];
       const skilled = 1 + Math.max(p.build.magic, p.build.ranged) / 200;
-      this.hitEnemy(e, p, Math.round(rule.damage * (1 + 0.2 * (this.might(p) - 1)) * skilled), false, 0, false, true);
+      this.hitEnemy(e, p, Math.round(rule.damage * (1 + 0.2 * (this.might(p) - 1)) * skilled * matchShare(match(e, left === 'burn' ? 'fire' : 'venom'))), false, 0, false, true);
       if (e.hp <= 0) return;
     }
 
@@ -1469,6 +1843,7 @@ export class World {
       return;
     }
     const target = this.pickTarget(e);
+    if (e.state === 'move' && isWild(e.kind)) { e.hidden = false; e.z = 0; }
     if (e.boss) {
       let mind = this.minds.get(e.id);
       if (!mind) this.minds.set(e.id, (mind = new BossMind(this, e, BOSSES[e.boss])));
@@ -1524,6 +1899,8 @@ export class World {
   }
 
   walk(e: Enemy, dir: number, factor = 1) {
+    const wall = e.boss ? null : cover(this, e, this.players[e.target]);
+    if (wall && dist(e, wall) > 8) { dir = angleTo(e, wall); factor = Math.max(1, Math.abs(factor)) * 1.15; }
     if (e.skirt > 0) dir += 1.35 * e.strafe;
     if (e.chill > 0) factor *= e.boss ? CHILL.boss : CHILL.slow;
     if (e.furious) factor *= 1.3;
@@ -2098,6 +2475,7 @@ export class World {
   }
 
   private stepShots() {
+    bendShots(this);
     // Shots that split add new ones while this runs, so it walks over a copy.
     for (const s of [...this.shots]) {
       this.acting = s.owner;
@@ -2137,9 +2515,15 @@ export class World {
         }
         continue;
       }
+      if (Math.floor(s.life * 60) % 4 === 0) {
+        this.graze(s.x, s.y, s.owner);
+        const el = s.element ?? (s.burn ? 'fire' : undefined);
+        if (el) this.soil(s.x, s.y, 12, el, s.owner);
+      }
       for (const e of [...this.enemies]) {
         if (this.untouchable(e) || s.hits.includes(e.id)) continue;
         if (dist(e, s) > this.radius(e) + 5 + (s.r ?? 0)) continue;
+        if (isWild(e.kind) && caught(this, e, s)) { s.life = 0; s.burst = undefined; break; }
         s.hits.push(e.id);
         if (s.burst) {
           s.life = 0;
@@ -2148,7 +2532,7 @@ export class World {
         }
         const by = this.players[s.owner];
         const dir = atan2(s.vy, s.vx);
-        this.strike(e, by, s.damage, { school: s.school ?? 'ranged', heavy: !!s.heavy, dir, skill: s.skill });
+        this.strike(e, by, s.damage, { school: s.school ?? 'ranged', heavy: !!s.heavy, dir, skill: s.skill, element: s.element ?? (s.burn ? 'fire' : undefined) });
         if (s.element === 'ice' && e.hp > 0) this.chill(e, 1);
         if (s.toxic && e.hp > 0) { e.poison = POISON.time; e.poisonBy = by.id; }
         if (s.chain) this.arc(s, e, by);
@@ -2170,7 +2554,7 @@ export class World {
       if (!next) break;
       done.add(next.id);
       points.push({ x: next.x, y: next.y - 6 });
-      this.strike(next, by, s.damage * 0.6, { school: 'magic', dir: angleTo(at, next), skill: true });
+      this.strike(next, by, s.damage * 0.6, { school: 'magic', dir: angleTo(at, next), skill: true, element: 'storm' });
       at = next;
     }
     if (points.length > 1) this.events.push({ type: 'zap', points });
@@ -2182,10 +2566,12 @@ export class World {
     const by = this.players[s.owner];
     this.events.push({ type: 'burst', x: s.x, y: s.y, r: s.burst });
     this.smash(s.x, s.y, s.burst, s.owner);
+    const el = s.element ?? (s.burn ? 'fire' : undefined);
+    if (el) this.soil(s.x, s.y, s.burst, el, s.owner);
     for (const e of [...this.enemies]) {
       if (this.untouchable(e) || dist(e, s) > s.burst + this.radius(e)) continue;
       if (s.burn) this.ignite(e, by);
-      this.strike(e, by, s.damage, { school: s.school ?? 'magic', heavy: !!s.heavy, dir: angleTo(s, e), skill: s.skill });
+      this.strike(e, by, s.damage, { school: s.school ?? 'magic', heavy: !!s.heavy, dir: angleTo(s, e), skill: s.skill, element: s.element ?? (s.burn ? 'fire' : undefined) });
     }
   }
 
@@ -2212,6 +2598,9 @@ export class World {
       else if (h.kind === 'mana') {
         taker.mana = Math.min(this.maxMana(taker), taker.mana + PICKUP.mana);
         this.events.push({ type: 'mana', x: h.x, y: h.y, amount: PICKUP.mana });
+      } else if (h.kind === 'food') {
+        for (const p of this.players) if (p.active) p.hero.food[h.food!] = Math.min(9999, (p.hero.food[h.food!] ?? 0) + 1);
+        this.events.push({ type: 'food', x: h.x, y: h.y, food: h.food! });
       } else {
         // Shared: whoever picks it up, both get it.
         const amount = (p: Player) => 1 + Math.floor(p.level / 5);
@@ -2250,7 +2639,7 @@ export class World {
     for (const rock of this.map.near(o.x, o.y)) {
       const gap = dist(o, rock);
       const need = rock.r + r;
-      if (gap >= need || (flying && hollow(rock)) || (this.gone.size && this.gone.has(rock))) continue;
+      if (gap >= need || (flying && hollow(rock)) || (this.gone.size && this.gone.has(rock)) || (this.iced.size && this.iced.has(rock))) continue;
       const dir = gap > 0.01 ? angleTo(rock, o) : 0;
       o.x = rock.x + cos(dir) * need;
       o.y = rock.y + sin(dir) * need;

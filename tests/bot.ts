@@ -1,4 +1,5 @@
 // A simple player used by the tests: fights the nearest enemy, steps out of red warnings, revives its partner.
+import { keysOf } from '../src/sim/ways';
 import { PLAYER } from '../src/data/tuning';
 import { WEAPONS } from '../src/data/weapons';
 import { OpenWorld } from '../src/sim/openworld';
@@ -190,10 +191,11 @@ function think(w: World, id: 0 | 1, reaction: number): Command {
     if (!skill) return false;
     if (skill === 'flower' || skill === 'shield' || skill === 'stone') return hurt;
     if (skill === 'whirl' || skill === 'nova' || skill === 'quake') return gap < 45 && (near > 1 || e.size > 1 || !!e.boss);
-    if (skill === 'blink' || skill === 'wind') return false;
+    if (skill === 'blink' || skill === 'wind' || skill === 'recall') return false;
+    if (skill === 'stance') return gap < 40 && e.state === 'wind';
     return gap < 170 && (near > 2 || e.size > 1 || !!e.boss || p.mana > w.maxMana(p) * 0.8);
   };
-  [c.skill, c.skill2, c.skill3] = p.hero.actives.map(wants);
+  [c.skill, c.skill2, c.skill3] = keysOf(p).map(wants);
   c.ult = gap < 150 && (!!e.boss || e.size > 1 || near > 4);
   if (stats.type === 'shoot') {
     c.attack = gap < 270;

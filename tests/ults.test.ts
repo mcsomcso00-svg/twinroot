@@ -26,7 +26,7 @@ describe('what elements add to ultimates', () => {
     for (const kind of WEAPON_KINDS) {
       expect(ULTS[kind].length).toBe(3);
       const own = WEAPONS[kind].type === 'shoot' && 'element' in WEAPONS[kind] && WEAPONS[kind].element;
-      for (const u of ULTS[kind]) expect(Object.keys(TWISTS[u.id]).length, u.id).toBe(own ? 5 : 6);
+      for (const u of ULTS[kind]) expect(Object.keys(TWISTS[u.id]).length, u.id).toBe(own && !['water', 'wind'].includes(own as string) ? 5 : 6);
     }
   });
 

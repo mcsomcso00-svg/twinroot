@@ -7,6 +7,9 @@ import { BOSS, foeScale } from '../data/land';
 import { ENEMIES, STEP } from '../data/tuning';
 import { closeSeal } from './seals';
 import { SEAL } from '../data/trials';
+import { BODY_PARTS, POISE, SIGN } from '../data/ordeals';
+import { SIGNATURES } from './signatures';
+import { crew } from '../data/wilds';
 import { bestow } from './traits';
 import type { BlockKind, BossId, Enemy, EnemyKind, Player, Shot, SkyKind, Zone } from './types';
 import type { World } from './world';
@@ -22,7 +25,7 @@ const angleTo = (a: { x: number; y: number }, b: { x: number; y: number }) => at
 export class BossMind {
   private script: Script | null = null;
   private last = '';
-  private target!: Player;
+  target!: Player;
   /** Seconds of frenzy left, after it has paid with its own health. */
   private fever = 0;
   /** Whose looks it borrows at the moment. */
@@ -33,25 +36,33 @@ export class BossMind {
   /** Where everybody has walked during the last seconds. */
   private trail: [{ x: number; y: number }[], { x: number; y: number }[]] = [[], []];
   private clock = 0;
+  /** Moves since the last time it used the one that is its own, and whether that has been explained. */
+  private since = 1;
+  /** Seconds since the last signature. Long moves do not put it off. */
+  private signed = 0;
+  private told = false;
+  /** What it has learned for this fight, and seconds until the next helpers come. */
+  private other: BossId | null = null;
+  private crew = 9;
   private opened = false;
 
-  constructor(private w: World, private e: Enemy, private plan: BossPlan) {}
+  constructor(readonly w: World, readonly e: Enemy, private plan: BossPlan) {}
 
-  private get stage(): Stage { return this.plan.stages[this.e.stage]; }
-  private get body() { return bodyOf(this.plan.id, this.e.stage); }
+  get stage(): Stage { return this.plan.stages[this.e.stage]; }
+  get body() { return bodyOf(this.plan.id, this.e.stage); }
   /** How far the fight has come, from 0 to 3, whatever the number of stages. */
-  private get rage() { return (this.e.stage / Math.max(1, this.plan.stages.length - 1)) * 3; }
-  private get people() { return this.w.players.filter((p) => p.active && !p.downed); }
-  private hurt(share = 1) { return this.plan.damage * BOSS.damage * share * this.e.power * (1 + this.e.heat); }
+  get rage() { return (this.e.stage / Math.max(1, this.plan.stages.length - 1)) * 3; }
+  get people() { return this.w.players.filter((p) => p.active && !p.downed); }
+  hurt(share = 1) { return this.plan.damage * BOSS.damage * share * this.e.power * (1 + this.e.heat); }
   private get looks(): BossPlan { return this.mask ? BOSSES[this.mask] : this.plan; }
-  private has(mark: string) { return !this.e.role && this.w.marks.has(mark); }
+  has(mark: string) { return !this.e.role && this.w.marks.has(mark); }
 
   /** Calls out the name of something it does. */
-  private call(name: string) {
+  call(name: string) {
     this.w.events.push({ type: 'cast', x: this.e.x, y: this.e.y, enemy: this.e.id, name, colour: this.body.colour, boss: true });
   }
 
-  private shoot(x: number, y: number, dir: number, speed: number, share: number, extra: Partial<Shot> = {}) {
+  shoot(x: number, y: number, dir: number, speed: number, share: number, extra: Partial<Shot> = {}) {
     this.w.addShot(-1, x, y, dir, speed, Math.round(this.hurt(share)), 0, { life: 3, look: this.mask ?? this.plan.id, ...extra });
   }
 
@@ -60,6 +71,7 @@ export class BossMind {
     if (!target) return;
     this.target = target;
     this.fever = Math.max(0, this.fever - STEP);
+    this.signed += STEP;
     if (e.role) {
       this.script ??= this.think();
       if (this.script.next().done) this.script = null;
@@ -68,6 +80,8 @@ export class BossMind {
     if (this.clock++ % 9 === 0) for (const p of w.players) { const t = this.trail[p.id]; t.push({ x: p.x, y: p.y }); if (t.length > 22) t.shift(); }
     if (e.down > 0) { this.lie(); return; }
     this.stepMarks();
+    this.stepStyle();
+    if (e.lord?.fall) { e.lord.fall = false; if (e.guard === 0) { if (w.turn === e.id) w.turn = -1; this.script = this.fall(); } }
     if (e.hp <= 1 && e.calls === 0 && !plan.trio && w.marks.has('again')) {
       e.calls = 1;
       this.script = this.roar(false, { at: 0, quick: 1, pause: 1, moves: [], fake: true, refill: 0.4, twist: ['還沒打倒', '回魂：牠又站了起來'] });
@@ -83,7 +97,7 @@ export class BossMind {
   }
 
   /** One of three has fallen. The others help it up, unless they fall as well. */
-  private lie() {
+  lie() {
     const { e, w } = this;
     if (this.script) {
       this.script = null;
@@ -105,17 +119,19 @@ export class BossMind {
     this.script = this.roar(false, { ...this.stage, twist: undefined });
   }
 
-  private advance(stage: number) {
+  advance(stage: number) {
     const { e } = this;
     const before = this.body.form;
     e.stage = stage;
+    this.w.stageT = 0;
+    if (e.lord) e.lord.fall = false;
     const { form, name } = this.body;
     e.name = name;
     this.script = this.roar(form !== before, this.stage);
     closeSeal(this.w, e);
   }
 
-  private *wait(time: number, each?: (share: number) => void): Script {
+  *wait(time: number, each?: (share: number) => void): Script {
     const n = Math.max(1, Math.round(time / STEP));
     for (let i = 1; i <= n; i++) {
       each?.(i / n);
@@ -124,9 +140,82 @@ export class BossMind {
   }
 
   /** A pause that gets shorter in later stages. */
-  private quick(time: number) { return time * this.stage.quick * (this.fever > 0 ? 0.78 : 1) * (this.has('haste') ? 0.84 : 1); }
+  quick(time: number) { return time * this.stage.quick * (slowed(this.e)) * (this.fever > 0 ? 0.78 : 1) * (this.has('haste') ? 0.84 : 1) * (this.mood === 'wild' ? 0.8 : 1); }
 
-  private *think(): Script {
+  /** Health share at which the next stage begins. */
+  get nextAt() { return this.plan.stages[this.e.stage + 1]?.at ?? 0; }
+  /** With one way of fighting it rages for a while and then has to catch its breath. */
+  get mood(): 'wild' | 'tired' | '' { return this.e.role || this.w.ordeal.style !== 'tempo' ? '' : this.w.stageT % 13 < 9 ? 'wild' : 'tired'; }
+  /** What it can choose from: its own moves, and in a repeated fight others as well. */
+  get moves(): Move[] {
+    const { stages } = this.plan;
+    const style = this.e.role ? null : this.w.ordeal.style;
+    if (style === 'flip') return stages[stages.length - 1 - this.e.stage].moves.filter((m) => m.do !== 'split' && m.do !== 'link');
+    if (style !== 'borrow') return this.stage.moves;
+    return [...this.stage.moves, ...this.foreign.slice(this.e.stage, this.e.stage + 4)];
+  }
+  /** Somebody else's moves. */
+  get foreign(): Move[] { return BOSSES[this.stranger].stages.flatMap((s) => s.moves).filter((m) => m.name && !NOT_BORROWED.includes(m.do)); }
+  /** Which other boss has to do with this fight. */
+  get stranger(): BossId {
+    if (this.other) return this.other;
+    const ids = (Object.keys(BOSSES) as BossId[]).filter((id) => id !== this.plan.id && !BOSSES[id].trio && id !== 'triad' && (!LATER.includes(id) || LATER.includes(this.plan.id)));
+    return (this.other = ids[Math.floor(this.w.random() * ids.length)]);
+  }
+
+  /** Lost its balance: whatever it was doing is over. */
+  *fall(): Script {
+    const { e, w } = this;
+    w.hush(e);
+    w.letGo(e);
+    this.mask = null;
+    e.z = 0;
+    e.hidden = false;
+    e.shell = 0;
+    e.furious = true;
+    e.state = 'recover';
+    e.t = e.open = POISE.open;
+    yield* this.wait(POISE.open);
+    e.furious = false;
+    e.open = 0;
+    w.addRing(e, e.x, e.y, w.field.r * 1.3, this.hurt(0.7), 130, 0.5);
+    yield* this.wait(0.5);
+  }
+
+  /** What a repeated fight brings along, whatever the boss itself is doing. */
+  stepStyle() {
+    const { w, e } = this;
+    const { style } = w.ordeal;
+    if (!style || e.guard > 0 || w.lords[0] !== e || (this.crew -= STEP) > 0) return;
+    this.crew = 3;
+    if (style === 'guests' && !w.enemies.some((o) => o.role === 'twin')) {
+      this.crew = 24;
+      const at = this.place();
+      const o = w.addBoss(this.stranger, e.level, at.x, at.y, 'twin');
+      o.kin = e.id;
+      o.guard = o.t = 0.8;
+      o.size = 0.62;
+      o.power = e.power * 0.65;
+      o.hp = o.maxHp = o.baseHp = Math.round(e.baseHp * 0.05);
+      this.call(`請到${o.name.split('・')[0]}`);
+      this.other = null;
+    } else if (style === 'horde' && w.enemies.length < 7) {
+      this.crew = 21;
+      const kinds = crew(w.landIndex);
+      const from = w.random() * TAU;
+      for (let i = 0; i < (w.coop ? 5 : 3); i++) {
+        const at = { x: w.field.x + cos(from + i) * w.field.r * 0.8, y: w.field.y + sin(from + i) * w.field.r * 0.8 };
+        const o = this.bring(i ? 'mite' : kinds[Math.floor(w.random() * kinds.length)], at, i ? 0.7 : 1.6);
+        if (i) continue;
+        o.size = 1.25;
+        o.name = '小頭目';
+        bestow(w, o, 1);
+      }
+      this.call('兄弟們上');
+    }
+  }
+
+  *think(): Script {
     const { e, w } = this;
     e.state = 'move';
     e.z = 0;
@@ -140,7 +229,32 @@ export class BossMind {
     // Copies and second bodies only know the simple things.
     // Of three together only one does something big at a time.
     const small = !!e.role || (this.plan.trio && w.turn >= 0 && w.turn !== e.id && w.lords.some((o) => o.id === w.turn));
-    const known = small ? this.stage.moves.filter((m) => SIMPLE.includes(m.do)) : this.stage.moves.filter((m) => this.fits(m));
+    if (this.mood === 'tired') {
+      e.state = 'recover';
+      e.open = e.t = 13 - (w.stageT % 13);
+      yield* this.wait(e.open);
+    }
+    if (!small && e.lord && (this.since >= (e.stage ? 4 : 5) || (this.since > 1 && this.signed > 22))) {
+      const big = !!this.plan.trio;
+      if (big) w.turn = e.id;
+      this.since = 0;
+      this.signed = 0;
+      const id = w.ordeal.style === 'borrow' && w.random() < 0.5 ? this.stranger : this.plan.id;
+      if (id !== this.plan.id) this.mask = id;
+      this.call(SIGN[id].name);
+      if (!this.told || id !== this.plan.id) { this.told = true; w.events.push({ type: 'twist', x: e.x, y: e.y, name: SIGN[id].name, text: SIGN[id].text }); yield* this.wait(0.7); }
+      e.dir = angleTo(e, this.target);
+      yield* SIGNATURES[id](this);
+      this.mask = null;
+      if (big) w.turn = -1;
+      e.state = 'recover';
+      e.t = 0.4;
+      yield* this.wait(0.4);
+      return;
+    }
+    this.since++;
+    const moves = this.moves;
+    const known = small ? moves.filter((m) => SIMPLE.includes(m.do)) : moves.filter((m) => this.fits(m));
     const pool = known.length ? known : [{ do: 'fan', n: 2 } as Move];
     const choices = pool.filter((m) => m.do !== this.last || pool.length === 1);
     let move = choices[Math.floor(w.random() * choices.length)] ?? pool[0];
@@ -150,13 +264,18 @@ export class BossMind {
     this.last = move.do;
     e.dir = angleTo(e, this.target);
     yield* this.perform(move);
+    if (!small && w.ordeal.style === 'chain') {
+      const next = SIMPLE[Math.floor(w.random() * SIMPLE.length)];
+      e.dir = angleTo(e, this.target);
+      if (!(this.body.rooted && WALKS.includes(next))) yield* this.perform({ do: next, n: 2 });
+    }
     if (mine) w.turn = -1;
     e.state = 'recover';
     e.t = 0.3;
     yield* this.wait(0.3);
   }
 
-  private *perform(m: Move): Script {
+  *perform(m: Move): Script {
     if (m.name && !this.e.role) this.call(m.name);
     // Everybody has something to say while they do it.
     if (!this.e.role && this.w.random() < 0.34) { const lines = TAUNTS[this.plan.id]; this.w.events.push({ type: 'say', x: this.e.x, y: this.e.y - 50, text: lines[Math.floor(this.w.random() * lines.length)], who: this.e.id }); }
@@ -167,10 +286,12 @@ export class BossMind {
   private get crowd() { return this.plan.trio && !this.e.role ? TRIO.pause[Math.min(3, Math.max(1, this.w.lords.filter((o) => o.down === 0).length)) - 1] : 1; }
 
   /** Whether a move makes sense right now. */
-  private fits(m: Move) {
+  fits(m: Move) {
     const { w, e } = this;
     const helpers = w.enemies.filter((o) => o.kin === e.id);
     const crowded = w.enemies.length > (w.lords.length > 1 ? 9 : 7);
+    if (e.lord && BODY_PARTS[e.boss!].some((part, i) => e.lord!.gone[i] && part.stops.includes(m.do))) return false;
+    if (this.body.rooted && WALKS.includes(m.do)) return false;
     switch (m.do) {
       case 'summon': case 'army': case 'eggs': return !crowded;
       case 'arms': return helpers.filter((o) => o.kind === 'arm').length < 2;
@@ -192,7 +313,7 @@ export class BossMind {
   }
 
   /** What makes a repeated fight harder goes on whatever the boss is doing. */
-  private stepMarks() {
+  stepMarks() {
     const { w, e, beat } = this;
     if (!w.marks.size || e.guard > 0 || w.lords[0] !== e) return;
     const p = this.people[Math.floor(w.random() * this.people.length)];
@@ -205,7 +326,7 @@ export class BossMind {
     if (w.marks.has('clone') && w.phaseT > 6 && !w.enemies.some((o) => o.role) && Math.round(w.phaseT * 60) % 720 === 0) this.copy('clone', near(160));
   }
 
-  private stroll() {
+  stroll() {
     const { e, body: plan } = this;
     if (plan.rooted) return;
     const gap = dist(e, this.target);
@@ -217,7 +338,7 @@ export class BossMind {
   }
 
   /** The start of a new stage: a moment of safety for everyone, and a wave to jump. A new body takes longer. */
-  private *roar(changed: boolean, stage: Stage): Script {
+  *roar(changed: boolean, stage: Stage): Script {
     const { e, w } = this;
     let time = changed ? CHANGE : 1.2;
     w.hush(e);
@@ -258,21 +379,21 @@ export class BossMind {
     if (stage.first) { this.last = stage.first.do; yield* this.perform(stage.first); }
   }
 
-  private wind(time: number) {
+  wind(time: number) {
     this.e.state = 'wind';
     this.e.t = time;
   }
 
   /** A red circle that strikes by itself. */
-  private mark(x: number, y: number, r: number, time: number, move: Move, share = 1, extra: Partial<Zone> = {}) {
+  mark(x: number, y: number, r: number, time: number, move: Move, share = 1, extra: Partial<Zone> = {}) {
     this.w.warnCircle(this.e, x, y, r, time, { boom: { damage: Math.round(this.hurt(share)), push: 190, field: move.field }, ...extra });
   }
 
-  private lane(x: number, y: number, angle: number, len: number, r: number, time: number, boom?: Zone['boom']) {
+  lane(x: number, y: number, angle: number, len: number, r: number, time: number, boom?: Zone['boom']) {
     this.w.zones.push({ owner: this.e.id, shape: 'line', x, y, r, angle, len, t: 0, dur: time, boom });
   }
 
-  private *shockwaves(count: number, share = 0.8): Script {
+  *shockwaves(count: number, share = 0.8): Script {
     for (let i = 0; i < count; i++) {
       this.w.addRing(this.e, this.e.x, this.e.y, this.w.field.r * 1.7, this.hurt(share), 118 + i * 8, i ? 0.15 : 0.55);
       if (i < count - 1) yield* this.wait(0.62);
@@ -282,7 +403,7 @@ export class BossMind {
   // ---- moves ----
 
   /** Leaps onto its target. */
-  private *hop(m: Move): Script {
+  *hop(m: Move): Script {
     const { e, w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       const spot = { x: this.target.x, y: this.target.y };
@@ -308,7 +429,7 @@ export class BossMind {
   }
 
   /** A heavy blow in front, then waves. */
-  private *pound(m: Move): Script {
+  *pound(m: Move): Script {
     const { e, w } = this;
     const up = this.quick(0.85);
     const reach = w.radius(e) + 16;
@@ -321,7 +442,7 @@ export class BossMind {
     yield* this.wait(0.4);
   }
 
-  private *fan(m: Move): Script {
+  *fan(m: Move): Script {
     const { e } = this;
     this.wind(this.quick(0.55));
     yield* this.wait(this.quick(0.55));
@@ -334,7 +455,7 @@ export class BossMind {
     }
   }
 
-  private *spiral(m: Move): Script {
+  *spiral(m: Move): Script {
     const { e, w } = this;
     this.wind(this.quick(0.6));
     yield* this.wait(this.quick(0.6));
@@ -350,7 +471,7 @@ export class BossMind {
   }
 
   /** Rings of shots with gaps that shift every time. */
-  private *burst(m: Move): Script {
+  *burst(m: Move): Script {
     const { e } = this;
     this.wind(this.quick(0.5));
     yield* this.wait(this.quick(0.5));
@@ -361,7 +482,7 @@ export class BossMind {
     }
   }
 
-  private *rain(m: Move): Script {
+  *rain(m: Move): Script {
     const { e, w } = this;
     e.state = 'leap';
     for (let i = 0; i < (m.n ?? 6); i++) {
@@ -374,7 +495,7 @@ export class BossMind {
     yield* this.wait(0.4);
   }
 
-  private *charge(m: Move): Script {
+  *charge(m: Move): Script {
     const { e, w } = this;
     const speed = 460;
     for (let i = 0; i < (m.n ?? 1); i++) {
@@ -414,7 +535,7 @@ export class BossMind {
   }
 
   /** Beams that turn around the boss. */
-  private *sweep(m: Move): Script {
+  *sweep(m: Move): Script {
     const { e, w } = this;
     const arms = m.arms ?? 2;
     const time = m.time ?? 3;
@@ -428,7 +549,7 @@ export class BossMind {
     yield* this.wait(time);
   }
 
-  private *summon(m: Move): Script {
+  *summon(m: Move): Script {
     const { e, w } = this;
     this.wind(0.7);
     yield* this.wait(0.7);
@@ -447,7 +568,7 @@ export class BossMind {
   }
 
   /** Dives, follows from below, and breaks out under someone. */
-  private *burrow(m: Move): Script {
+  *burrow(m: Move): Script {
     const { e, w } = this;
     this.wind(0.45);
     yield* this.wait(0.45);
@@ -473,7 +594,7 @@ export class BossMind {
   }
 
   /** A row of shots across the whole ring, with one hole in it. */
-  private *walls(m: Move): Script {
+  *walls(m: Move): Script {
     const { e, w } = this;
     const { x, y, r } = w.field;
     this.wind(this.quick(0.6));
@@ -494,7 +615,7 @@ export class BossMind {
   }
 
   /** Burning lanes, first one way, then the other. */
-  private *grid(m: Move): Script {
+  *grid(m: Move): Script {
     const { e, w } = this;
     const { x, y, r } = w.field;
     const base = w.random() * Math.PI;
@@ -516,7 +637,7 @@ export class BossMind {
   }
 
   /** Marks that follow each player. Standing together makes both explode on both. */
-  private *marks(m: Move): Script {
+  *marks(m: Move): Script {
     for (let i = 0; i < (m.n ?? 1); i++) {
       const time = this.quick(1.7);
       for (const p of this.people) this.mark(p.x, p.y, 44, time, m, 1.05, { follow: p.id });
@@ -528,7 +649,7 @@ export class BossMind {
   }
 
   /** Drags everyone in, then slams. */
-  private *pull(m: Move): Script {
+  *pull(m: Move): Script {
     const { e, w } = this;
     const time = this.quick(1.7);
     this.mark(e.x, e.y, 95, time, m, 1.4);
@@ -547,7 +668,7 @@ export class BossMind {
   }
 
   /** Vanishes, returns behind someone, and strikes. */
-  private *blink(m: Move): Script {
+  *blink(m: Move): Script {
     const { e, w } = this;
     this.wind(0.3);
     yield* this.wait(0.3);
@@ -563,7 +684,7 @@ export class BossMind {
   }
 
   /** The ground breaks open in a line that keeps turning towards someone. */
-  private *chase(m: Move): Script {
+  *chase(m: Move): Script {
     const { e } = this;
     const up = this.quick(0.7);
     this.wind(up);
@@ -588,7 +709,7 @@ export class BossMind {
   }
 
   /** Lanes in every direction out of its own body, then the same between them. */
-  private *star(m: Move): Script {
+  *star(m: Move): Script {
     const { e, w } = this;
     const arms = m.arms ?? 7;
     const base = angleTo(e, this.target);
@@ -604,7 +725,7 @@ export class BossMind {
   }
 
   /** Closes in around each player and leaves one way out. */
-  private *cage(m: Move): Script {
+  *cage(m: Move): Script {
     for (let i = 0; i < (m.n ?? 1); i++) {
       const time = this.quick(1.45);
       this.wind(time);
@@ -622,7 +743,7 @@ export class BossMind {
   }
 
   /** Something falls, and bursts into shots where it lands. */
-  private *comet(m: Move): Script {
+  *comet(m: Move): Script {
     const { e, w } = this;
     this.wind(this.quick(0.4));
     yield* this.wait(this.quick(0.4));
@@ -642,7 +763,7 @@ export class BossMind {
   }
 
   /** Two moves at once. */
-  private *mix(m: Move): Script {
+  *mix(m: Move): Script {
     let running = m.with!.map((part) => this[part.do](part));
     for (;;) {
       running = running.filter((s) => !s.next().done);
@@ -654,7 +775,7 @@ export class BossMind {
   // ---- the special ones ----
 
   /** Somewhere in the ring, away from its middle. */
-  private place(near?: Player, far = 120) {
+  place(near?: Player, far = 120) {
     const { w } = this;
     const { x, y, r } = w.field;
     const a = w.random() * TAU;
@@ -666,7 +787,7 @@ export class BossMind {
   }
 
   /** Something it has brought along. Health is counted in hits of players at its level. */
-  private bring(kind: EnemyKind, at: { x: number; y: number }, share: number, life?: number): Enemy {
+  bring(kind: EnemyKind, at: { x: number; y: number }, share: number, life?: number): Enemy {
     const { e, w } = this;
     const o = w.addEnemy(kind, at.x, at.y);
     o.level = e.level;
@@ -678,7 +799,7 @@ export class BossMind {
   }
 
   /** A copy that looks the same but breaks quickly, or a second body with health of its own. */
-  private copy(role: 'clone' | 'twin', at: { x: number; y: number }) {
+  copy(role: 'clone' | 'twin', at: { x: number; y: number }) {
     const { e, w } = this;
     const o = w.addBoss(this.plan.id, e.level, at.x, at.y, role);
     o.stage = e.stage;
@@ -694,7 +815,7 @@ export class BossMind {
   }
 
   /** Copies step out of it, and nobody saw which one is real. */
-  private *clones(m: Move): Script {
+  *clones(m: Move): Script {
     const { e, w } = this;
     this.wind(0.6);
     yield* this.wait(0.6);
@@ -712,7 +833,7 @@ export class BossMind {
     yield* this.wait(0.5);
   }
 
-  private *twin(_m: Move): Script {
+  *twin(_m: Move): Script {
     const { e, w } = this;
     this.wind(0.8);
     yield* this.wait(0.8);
@@ -725,7 +846,7 @@ export class BossMind {
   }
 
   /** Hides behind a second bar. Broken in time, it is helpless; otherwise it heals and strikes back. */
-  private *shell(m: Move): Script {
+  *shell(m: Move): Script {
     const { e, w } = this;
     this.wind(0.5);
     yield* this.wait(0.5);
@@ -754,14 +875,14 @@ export class BossMind {
   }
 
   /** Healing never leads back into an earlier stage. */
-  private roomToHeal(share: number) {
+  roomToHeal(share: number) {
     const { e } = this;
     const top = this.stage.refill || e.stage === 0 ? 1 : Math.max(this.stage.at, 0.3);
     return Math.max(0, Math.min(e.maxHp * share, e.maxHp * top - e.hp));
   }
 
   /** Pays with its own health: blood rains from the sky, and for a while it knows no rest. */
-  private *sacrifice(m: Move): Script {
+  *sacrifice(m: Move): Script {
     const { e, w } = this;
     this.wind(0.9);
     const next = this.plan.stages[e.stage + 1];
@@ -783,7 +904,7 @@ export class BossMind {
   }
 
   /** Eggs lie around for some seconds. Whatever is not broken in time hatches. */
-  private *eggs(m: Move): Script {
+  *eggs(m: Move): Script {
     this.wind(0.6);
     yield* this.wait(0.6);
     const count = (m.n ?? 3) + (this.people.length > 1 ? 1 : 0);
@@ -798,7 +919,7 @@ export class BossMind {
     }
   }
 
-  private *totems(m: Move): Script {
+  *totems(m: Move): Script {
     this.wind(0.7);
     yield* this.wait(0.7);
     const count = (m.n ?? 2) + (this.people.length > 1 ? 1 : 0);
@@ -809,7 +930,7 @@ export class BossMind {
     }
   }
 
-  private *arms(m: Move): Script {
+  *arms(m: Move): Script {
     this.wind(0.6);
     yield* this.wait(0.6);
     for (let i = 0; i < (m.n ?? 3); i++) {
@@ -820,7 +941,7 @@ export class BossMind {
   }
 
   /** Strong ones and weak ones together. */
-  private *army(m: Move): Script {
+  *army(m: Move): Script {
     const { e, w } = this;
     this.wind(0.8);
     yield* this.wait(0.8);
@@ -840,12 +961,12 @@ export class BossMind {
   }
 
   /** Something heavy lands and stays there. */
-  private boulder(at: { x: number; y: number }, time: number, m: Move) {
+  boulder(at: { x: number; y: number }, time: number, m: Move) {
     const { block, sky } = this.looks;
     this.mark(at.x, at.y, 26, time, m, 0.95, { sky: SOLID[block] ?? sky, block: { kind: block, r: 15, hits: m.hard ? 0 : 3, dur: m.hard ? 13 : 20 } });
   }
 
-  private *drop(m: Move): Script {
+  *drop(m: Move): Script {
     this.wind(this.quick(0.5));
     yield* this.wait(this.quick(0.5));
     this.e.state = 'leap';
@@ -860,7 +981,7 @@ export class BossMind {
   }
 
   /** Light from the boss fills the whole ring. Only the shadow of an obstacle is safe. */
-  private *cover(m: Move): Script {
+  *cover(m: Move): Script {
     const { e, w } = this;
     const short = 3 - w.blocks.length;
     if (short > 0) {
@@ -875,13 +996,13 @@ export class BossMind {
     yield* this.wait(0.7);
   }
 
-  private everywhere(time: number, share: number, extra: Partial<Zone>) {
+  everywhere(time: number, share: number, extra: Partial<Zone>) {
     const { e, w } = this;
     w.zones.push({ owner: e.id, shape: 'all', x: e.x, y: e.y, r: w.field.r, angle: 0, len: 0, t: 0, dur: time, boom: { damage: Math.round(this.hurt(share)), push: 220 }, ...extra });
   }
 
   /** Everything is struck apart from a few bright circles. With two players, one of them moves along with somebody. */
-  private *safe(m: Move): Script {
+  *safe(m: Move): Script {
     const { w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       const time = Math.max(1.6, this.quick(i ? 2.1 : 2.6));
@@ -899,7 +1020,7 @@ export class BossMind {
   }
 
   /** A flood or a storm pushes everybody, and brings things along. */
-  private *drift(m: Move): Script {
+  *drift(m: Move): Script {
     const { e, w } = this;
     const { x, y, r } = w.field;
     const time = m.time ?? 5;
@@ -915,18 +1036,18 @@ export class BossMind {
     }
   }
 
-  private *gloom(m: Move): Script {
+  *gloom(m: Move): Script {
     this.wind(0.8);
     yield* this.wait(0.8);
     this.w.gloom = m.time ?? 12;
   }
 
-  private mine(at: { x: number; y: number }) {
+  mine(at: { x: number; y: number }) {
     const { w, e } = this;
     w.mines.push({ id: w.newId(), x: at.x, y: at.y, r: 21, t: 0, dur: 15, damage: Math.round(this.hurt(0.9)), owner: e.id });
   }
 
-  private *mines(m: Move): Script {
+  *mines(m: Move): Script {
     this.wind(0.6);
     yield* this.wait(0.6);
     for (let i = 0; i < (m.n ?? 6); i++) {
@@ -936,7 +1057,7 @@ export class BossMind {
   }
 
   /** Walls right across the ring, each with two ways through. */
-  private *fence(m: Move): Script {
+  *fence(m: Move): Script {
     const { w } = this;
     const { x, y, r } = w.field;
     const { block } = this.looks;
@@ -954,7 +1075,7 @@ export class BossMind {
   }
 
   /** Strikes from the sky walk outward in turning arms. */
-  private *march(m: Move): Script {
+  *march(m: Move): Script {
     const { e, w } = this;
     const arms = m.arms ?? 4;
     const from = w.random() * TAU;
@@ -975,7 +1096,7 @@ export class BossMind {
   }
 
   /** Discs that slow down and come back. */
-  private *discs(m: Move): Script {
+  *discs(m: Move): Script {
     const { e } = this;
     this.wind(this.quick(0.55));
     yield* this.wait(this.quick(0.55));
@@ -990,7 +1111,7 @@ export class BossMind {
   }
 
   /** Slow ones that follow. Obstacles catch them. */
-  private *seek(m: Move): Script {
+  *seek(m: Move): Script {
     const { e } = this;
     this.wind(this.quick(0.5));
     yield* this.wait(this.quick(0.5));
@@ -1003,7 +1124,7 @@ export class BossMind {
   }
 
   /** Like a spiral, but the shots bend on their way. */
-  private *curl(m: Move): Script {
+  *curl(m: Move): Script {
     const { e, w } = this;
     this.wind(this.quick(0.6));
     yield* this.wait(this.quick(0.6));
@@ -1022,7 +1143,7 @@ export class BossMind {
   }
 
   /** Climbs out of sight and comes down where somebody stands. */
-  private *dive(m: Move): Script {
+  *dive(m: Move): Script {
     const { e, w } = this;
     this.wind(0.4);
     yield* this.wait(0.4);
@@ -1049,7 +1170,7 @@ export class BossMind {
   }
 
   /** Trades places with somebody, and leaves something unpleasant where it stood. */
-  private *swap(m: Move): Script {
+  *swap(m: Move): Script {
     const { e, w } = this;
     const p = this.target;
     this.wind(0.7);
@@ -1070,7 +1191,7 @@ export class BossMind {
   }
 
   /** Eats its own helpers to heal. Beaten in time, they feed nobody. */
-  private *feast(m: Move): Script {
+  *feast(m: Move): Script {
     const { e, w } = this;
     const food = () => w.enemies.filter((o) => o.kin === e.id && !o.boss && o.hp > 0);
     if (!food().length) { yield* this.pull(m); return; }
@@ -1091,7 +1212,7 @@ export class BossMind {
   }
 
   /** Remembers somebody else's trick. */
-  private *echo(m: Move): Script {
+  *echo(m: Move): Script {
     const { w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       const others = (Object.keys(BOSSES) as BossId[]).filter((id) => id !== this.plan.id && id !== this.mask && (!LATER.includes(id) || LATER.includes(this.plan.id)));
@@ -1110,7 +1231,7 @@ export class BossMind {
   // ---- what only the last ones know ----
 
   /** Time runs back: everything strikes where somebody has just walked, in the same order. */
-  private *rewind(m: Move): Script {
+  *rewind(m: Move): Script {
     const { e } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       const time = this.quick(0.95);
@@ -1131,7 +1252,7 @@ export class BossMind {
   }
 
   /** Shots fly out, hang in the air, and then all of them go for somebody. */
-  private *stop(m: Move): Script {
+  *stop(m: Move): Script {
     const { e, w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       this.wind(this.quick(0.5));
@@ -1160,7 +1281,7 @@ export class BossMind {
   }
 
   /** The hands of a clock: they stand still, then jump on by an hour. */
-  private *hands(m: Move): Script {
+  *hands(m: Move): Script {
     const { e, w } = this;
     const warn = this.quick(1.1);
     const way = w.random() < 0.5 ? 1 : -1;
@@ -1187,7 +1308,7 @@ export class BossMind {
   }
 
   /** Ties everybody to a post, or two players to each other. Running tears it. */
-  private *tether(m: Move): Script {
+  *tether(m: Move): Script {
     const { e, w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
       const time = Math.max(2.3, this.quick(2.8));
@@ -1205,7 +1326,7 @@ export class BossMind {
   }
 
   /** Shots that come back from the edge of the ring. */
-  private *bounce(m: Move): Script {
+  *bounce(m: Move): Script {
     const { e, w } = this;
     this.wind(this.quick(0.55));
     yield* this.wait(this.quick(0.55));
@@ -1220,7 +1341,7 @@ export class BossMind {
   }
 
   /** For a while every step goes the wrong way. */
-  private *mirror(m: Move): Script {
+  *mirror(m: Move): Script {
     const { e, w } = this;
     this.wind(0.8);
     yield* this.wait(0.8);
@@ -1231,7 +1352,7 @@ export class BossMind {
   }
 
   /** The ring becomes a table of squares. Most of them strike, and every round it is others. */
-  private *board(m: Move): Script {
+  *board(m: Move): Script {
     const { e, w } = this;
     const f = w.field;
     const size = 66;
@@ -1264,7 +1385,7 @@ export class BossMind {
   }
 
   /** Light between all who are still standing: a triangle that nobody should be on the edge of. */
-  private *link(m: Move): Script {
+  *link(m: Move): Script {
     const { e, w } = this;
     for (let i = 0; i < (m.n ?? 2); i++) {
       const all = w.lords.filter((o) => o.down === 0 && !o.hidden);
@@ -1283,7 +1404,7 @@ export class BossMind {
   }
 
   /** Waves that come in from the edge. */
-  private *close(m: Move): Script {
+  *close(m: Move): Script {
     const { e, w } = this;
     this.wind(this.quick(0.7));
     yield* this.wait(this.quick(0.7));
@@ -1296,7 +1417,7 @@ export class BossMind {
   }
 
   /** Falls apart into the three it was made of. Whatever is left of them when the time is up heals it. */
-  private *split(m: Move): Script {
+  *split(m: Move): Script {
     const { e, w } = this;
     this.wind(1);
     yield* this.wait(1);
@@ -1347,6 +1468,10 @@ export class BossMind {
   }
 }
 
+/** Whoever has lost a part that it needs for this is slower. */
+const slowed = (e: Enemy) => 1 + (e.lord && e.boss ? BODY_PARTS[e.boss].reduce((n, part, i) => n + (e.lord!.gone[i] ? part.slow ?? 0 : 0), 0) : 0);
+/** Not for somebody with roots. */
+const WALKS: MoveName[] = ['hop', 'charge', 'burrow', 'blink', 'dive', 'swap'];
 /** What copies and second bodies can do. */
 const SIMPLE: MoveName[] = ['hop', 'fan', 'burst', 'rain', 'charge', 'chase', 'comet', 'burrow', 'seek'];
 const NOT_BORROWED: MoveName[] = ['mix', 'twin', 'clones', 'feast', 'echo', 'gloom', 'shell', 'sacrifice', 'split', 'link'];

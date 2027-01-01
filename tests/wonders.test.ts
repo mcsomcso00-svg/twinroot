@@ -184,7 +184,7 @@ describe('a duel', () => {
 });
 
 describe('out in the open', () => {
-  it('a mount is faster and a fight ends the ride', () => {
+  it('a mount is faster, and its rider can fight', () => {
     const w = world();
     const p = w.players[0];
     w.enemies = [];
@@ -201,7 +201,8 @@ describe('out in the open', () => {
     p.riding = true;
     expect(far(40)).toBeGreaterThan(walk * 1.15);
     w.step([cmd({ attack: true }), cmd()]);
-    expect(p.riding).toBe(false);
+    expect(p.riding).toBe(true);
+    expect(p.swing).toBeGreaterThan(0);
   });
 
   it('chests fill again after a while, but not in front of somebody', () => {

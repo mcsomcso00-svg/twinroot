@@ -1,9 +1,10 @@
 // The two heroes, what they wear and what they carry. Two art pixels cover one world unit.
-import type { Hero, Item, WeaponKind } from '../sim/types';
+import type { BossId, Hero, Item, WeaponKind } from '../sim/types';
 import type { SkinId } from '../data/joy';
 import type { LegendId } from '../data/secrets';
 import { hash } from '../sim/noise';
 import { DRESS, type Fit } from './dress';
+import { keepsake } from './spoils';
 import { legendArt, lolly } from './sweets';
 import { hex, INK, pack, Pix, ramp, type Ramp } from './pix';
 
@@ -246,7 +247,7 @@ function head(p: Pix, f: Face, look: Look, back: boolean, cx: number, cy: number
 
 /** Where a weapon is held, as a share of its picture. */
 export const GRIP: Record<WeaponKind, [number, number]> = {
-  sword: [0.13, 0.5], hammer: [0.16, 0.5], daggers: [0.16, 0.5], sabres: [0.14, 0.58], triple: [0.13, 0.5], quad: [0.17, 0.56], spear: [0.34, 0.5], bow: [0.62, 0.5], staff: [0.28, 0.5], frost: [0.28, 0.5], storm: [0.28, 0.5], spirit: [0.28, 0.5],
+  sword: [0.13, 0.5], hammer: [0.16, 0.5], daggers: [0.16, 0.5], sabres: [0.14, 0.58], triple: [0.13, 0.5], quad: [0.17, 0.56], spear: [0.34, 0.5], bow: [0.62, 0.5], staff: [0.28, 0.5], frost: [0.28, 0.5], storm: [0.28, 0.5], spirit: [0.28, 0.5], tide: [0.28, 0.5], gale: [0.28, 0.5],
 };
 
 /** A leg in the middle of a kick. It points right and turns around the hip. */
@@ -367,6 +368,7 @@ export function weapon(kind: WeaponKind, rarity: number, legend?: LegendId): Pix
 
 /** Bag pictures for things that are worn. */
 export function gearIcon(item: Item): Pix {
+  if (item.base.startsWith('k-')) return keepsake(item.base.slice(2) as BossId);
   const p = new Pix(36, 36);
   const t = TRIM[item.rarity];
   if (['leaf', 'hood', 'horn', 'crown', 'mask'].includes(item.base)) {

@@ -16,8 +16,18 @@ const six = (...rows: [Row, Row, Row, Row, Row, Row]) => make(ORDER, rows);
 const five = (...rows: [Row, Row, Row, Row, Row]) => make(ORDER.slice(1), rows);
 const make = (order: Infusion[], rows: Row[]) => Object.fromEntries(rows.map(([name, kind, n], i) => [order[i], { name, do: kind, n }])) as Partial<Record<Infusion, Twist>>;
 
+const wet = (...rows: [Row, Row, Row, Row, Row, Row]) => make(['water', ...ORDER.slice(1)], rows);
+const airy = (...rows: [Row, Row, Row, Row, Row, Row]) => make(['wind', ...ORDER.slice(1)], rows);
+
 //                 none                       fire                       ice                        storm                        venom                       spirit
 export const TWISTS: Record<UltId, Partial<Record<Infusion, Twist>>> = {
+  // Water and wind first, then the others in the same order.
+  flood: wet(['退潮', 'pull', 120], ['沸水', 'pools', 8], ['冰潮', 'freeze', 1.6], ['電魚', 'chain', 15], ['赤潮', 'spread', 90], ['潮汐祝福', 'feast', 1.5]),
+  maelstrom: wet(['越捲越大', 'wide', 35], ['滾水', 'post', 8], ['冰渦', 'split', 13], ['電漩', 'orbit', 6], ['毒渦', 'mark', 22], ['水盾', 'shield', 21]),
+  dragonrain: wet(['龍吟', 'push', 260], ['龍息', 'ring', 9], ['冰龍', 'rain', 8], ['雷龍', 'stun', 1.4], ['毒涎', 'pools', 8], ['甘露', 'mana', 55]),
+  tornadoes: airy(['風尾', 'seek', 6], ['火旋', 'trail', 9], ['雪旋', 'ring', 11], ['雷旋', 'rain', 10], ['沙塵毒', 'weak', 11], ['順風', 'haste', 8]),
+  sickles: airy(['越切越快', 'ramp', 4], ['火刃', 'mark', 17], ['霜刃', 'split', 9], ['電刃', 'chain', 17], ['毒刃', 'cull', 32], ['收刀', 'rage', 36]),
+  eye: airy(['餘風', 'wave', 3], ['火風眼', 'orbit', 3], ['冰風眼', 'freeze', 1.8], ['雷風眼', 'stun', 1.6], ['毒風眼', 'post', 6.5], ['平靜', 'guard', 2.7]),
   blades: six(['刀刀見紅', 'ramp', 4], ['火蓮', 'ring', 8], ['霜痕', 'freeze', 2], ['連環電閃', 'chain', 6], ['十二道傷口', 'mark', 20], ['刃下留情', 'feast', 1.2]),
   rift: six(['闊斬', 'wide', 30], ['燎原', 'trail', 6], ['冰河式', 'wave', 2], ['裂空雷', 'rain', 4], ['腐月', 'pools', 3], ['月影隨行', 'seek', 6]),
   verdict: six(['收刀再補', 'echo', 2], ['天火', 'post', 4], ['冰鏡', 'split', 10], ['回電', 'rage', 20], ['見血封喉', 'cull', 35], ['定心', 'shield', 18]),
@@ -56,8 +66,8 @@ export const TWISTS: Record<UltId, Partial<Record<Infusion, Twist>>> = {
   dolls: five(['燒衣', 'ring', 11], ['雪紙', 'stone', 8], ['符咒', 'chain', 3], ['紙醉', 'weak', 9], ['紙紮鋪', 'guard', 3]),
 };
 
-const THING: Record<Infusion, string> = { none: '氣勁', fire: '火', ice: '冰', storm: '雷', venom: '毒', spirit: '靈光' };
-const SKY: Record<Infusion, string> = { none: '光', fire: '火球', ice: '冰柱', storm: '落雷', venom: '毒液', spirit: '靈光' };
+const THING: Record<Infusion, string> = { none: '氣勁', fire: '火', ice: '冰', storm: '雷', venom: '毒', spirit: '靈光', water: '水', wind: '風' };
+const SKY: Record<Infusion, string> = { none: '光', fire: '火球', ice: '冰柱', storm: '落雷', venom: '毒液', spirit: '靈光', water: '水柱', wind: '風刃' };
 
 /** One line about an extra, for the book. */
 export function twistText({ do: kind, n }: Twist, by: Infusion): string {

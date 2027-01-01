@@ -195,7 +195,7 @@ describe('harder lands', () => {
     const { w } = meet('mire');
     w.enemies = [];
     const n = 4000;
-    const count = { heart: 0, mana: 0, essence: 0 };
+    const count = { heart: 0, mana: 0, essence: 0, food: 0 };
     for (let i = 0; i < n; i++) {
       w.pickups = [];
       hit(w, w.addEnemy(i % 2 ? 'mite' : 'moss', 300, 200), 999);

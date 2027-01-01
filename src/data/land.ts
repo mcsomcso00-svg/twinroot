@@ -63,6 +63,8 @@ export interface LandPlan {
   stones: (Spot & { text: string })[];
   quest: Quest;
   villages: Village[];
+  /** What lives in a region here, when it is not what lives there elsewhere. */
+  dwellers?: Partial<Record<Biome, EnemyKind[][]>>;
   counts: { chests: number; vaults: number; traps: number; props: number; bombs: number; springs: number; hunts: string[] };
 }
 
@@ -70,30 +72,30 @@ const at = (x: number, y: number) => ({ x, y });
 
 export interface BiomeRules { level: number; trees: number; rocks: number; walls: number; /** How crooked the walls are. */ wobble: number; /** The small ones that come along. */ crowd: EnemyKind[]; packs: EnemyKind[][] }
 export const BIOME: Record<Biome, BiomeRules> = {
-  meadow: { level: 1, trees: 0.32, rocks: 0.1, walls: 0.3, wobble: 90, crowd: ['mite', 'puff'], packs: [['moss', 'moss'], ['moss', 'moss', 'moss'], ['moss', 'thorn']] },
-  amber: { level: 4, trees: 0.95, rocks: 0.08, walls: 0.42, wobble: 90, crowd: ['mite', 'bat'], packs: [['horn', 'moss'], ['moss', 'moss', 'thorn'], ['horn', 'thorn'], ['stump', 'moss']] },
-  marsh: { level: 3, trees: 0.55, rocks: 0.1, walls: 0.25, wobble: 90, crowd: ['puff', 'puff', 'mite'], packs: [['wisp', 'moss', 'moss'], ['moss', 'moss', 'thorn'], ['wisp', 'wisp']] },
-  slate: { level: 6, trees: 0.24, rocks: 0.85, walls: 0.72, wobble: 50, crowd: ['bat', 'mite'], packs: [['stump', 'horn'], ['stump', 'thorn'], ['horn', 'horn'], ['sentry', 'moss', 'thorn']] },
-  heart: { level: 7, trees: 0.8, rocks: 0.12, walls: 0.4, wobble: 70, crowd: ['bat', 'puff'], packs: [['stump', 'wisp'], ['wisp', 'horn', 'moss'], ['shade', 'thorn', 'thorn']] },
-  timber: { level: 10, trees: 0.5, rocks: 0.06, walls: 0.8, wobble: 16, crowd: ['mite', 'mite', 'bat'], packs: [['mimic', 'mimic'], ['mimic', 'thorn', 'moss'], ['stump', 'shade'], ['horn', 'mimic', 'moss']] },
-  tide: { level: 12, trees: 0.35, rocks: 0.3, walls: 0.2, wobble: 100, crowd: ['puff', 'mite'], packs: [['crab', 'crab'], ['crab', 'moss', 'moss'], ['wisp', 'wisp', 'moss'], ['crab', 'shade']] },
-  coral: { level: 13, trees: 0.9, rocks: 0.2, walls: 0.45, wobble: 80, crowd: ['puff'], packs: [['crab', 'thorn', 'thorn'], ['crab', 'wisp', 'wisp'], ['sentry', 'crab']] },
-  dune: { level: 15, trees: 0.12, rocks: 0.3, walls: 0.3, wobble: 110, crowd: ['mite', 'bat'], packs: [['shade', 'shade'], ['horn', 'horn', 'thorn'], ['prism', 'shade'], ['prism', 'moss', 'moss']] },
-  oasis: { level: 15, trees: 0.9, rocks: 0.1, walls: 0.2, wobble: 90, crowd: ['mite', 'puff'], packs: [['thorn', 'thorn', 'moss', 'moss'], ['wisp', 'wisp', 'horn'], ['shade', 'moss', 'moss']] },
-  ruin: { level: 17, trees: 0.05, rocks: 0.12, walls: 0.96, wobble: 0, crowd: ['bat', 'mite'], packs: [['sentry', 'prism'], ['prism', 'prism', 'shade'], ['shade', 'shade', 'thorn'], ['sentry', 'thorn', 'thorn']] },
-  lunar: { level: 18, trees: 0.25, rocks: 0.6, walls: 0.5, wobble: 90, crowd: ['bat', 'puff'], packs: [['moth', 'moth'], ['moth', 'sentry'], ['moth', 'horn', 'horn'], ['shade', 'moth', 'wisp']] },
-  gloam: { level: 17, trees: 0.85, rocks: 0.12, walls: 0.35, wobble: 90, crowd: ['bat', 'puff'], packs: [['moth', 'thorn', 'thorn'], ['moth', 'moth', 'moss'], ['shade', 'shade', 'moth']] },
-  ash: { level: 20, trees: 0.3, rocks: 0.45, walls: 0.55, wobble: 60, crowd: ['mite', 'puff'], packs: [['imp', 'imp'], ['stump', 'imp', 'horn'], ['sentry', 'shade', 'imp']] },
-  frost: { level: 20, trees: 0.5, rocks: 0.4, walls: 0.6, wobble: 40, crowd: ['bat', 'mite'], packs: [['sentry', 'wisp', 'wisp'], ['shade', 'shade', 'horn'], ['stump', 'thorn', 'thorn']] },
-  ember: { level: 22, trees: 0.2, rocks: 0.6, walls: 0.7, wobble: 40, crowd: ['puff', 'bat'], packs: [['imp', 'imp', 'stump'], ['sentry', 'imp', 'horn'], ['imp', 'imp', 'wisp']] },
-  dark: { level: 24, trees: 0.35, rocks: 0.3, walls: 0.75, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['gaze', 'gaze'], ['gaze', 'shade', 'shade'], ['gaze', 'mimic', 'imp'], ['sentry', 'gaze', 'moth']] },
-  clock: { level: 29, trees: 0.55, rocks: 0.05, walls: 0.5, wobble: 0, crowd: ['mite', 'bat'], packs: [['cog', 'cog'], ['cog', 'imp', 'imp'], ['sentry', 'cog'], ['prism', 'cog', 'mimic']] },
-  rust: { level: 30, trees: 0.45, rocks: 0.3, walls: 0.5, wobble: 10, crowd: ['mite', 'puff'], packs: [['cog', 'stump'], ['cog', 'cog', 'shade'], ['horn', 'horn', 'cog'], ['gaze', 'cog']] },
-  neon: { level: 33, trees: 0.6, rocks: 0.04, walls: 0.9, wobble: 0, crowd: ['bat', 'mite'], packs: [['sign', 'sign'], ['sign', 'shade', 'shade'], ['mimic', 'mimic', 'sign'], ['crab', 'crab', 'sign']] },
-  cotton: { level: 34, trees: 0.7, rocks: 0.05, walls: 0.5, wobble: 30, crowd: ['puff', 'puff', 'bat'], packs: [['moth', 'moth', 'sign'], ['moss', 'moss', 'moss', 'sign'], ['gaze', 'moth'], ['wisp', 'wisp', 'sign']] },
-  comet: { level: 37, trees: 0.5, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'puff'], packs: [['ray', 'ray'], ['ray', 'cog'], ['prism', 'ray', 'shade'], ['ray', 'imp', 'imp', 'sentry']] },
-  abyss: { level: 38, trees: 0.55, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['ray', 'gaze', 'gaze'], ['ray', 'sign', 'cog'], ['ray', 'ray', 'shade'], ['stump', 'stump', 'ray']] },
-  blight: { level: 25, trees: 0.8, rocks: 0.2, walls: 0.5, wobble: 80, crowd: ['puff', 'mite'], packs: [['gaze', 'thorn', 'thorn', 'wisp'], ['stump', 'gaze'], ['prism', 'gaze', 'moss', 'moss']] },
+  meadow: { level: 1, trees: 0.32, rocks: 0.1, walls: 0.3, wobble: 90, crowd: ['mite', 'puff'], packs: [['moss', 'moss'], ['moss', 'moss', 'moss'], ['moss', 'thorn'], ['mole', 'moss'], ['mole']] },
+  amber: { level: 4, trees: 0.95, rocks: 0.08, walls: 0.42, wobble: 90, crowd: ['mite', 'bat'], packs: [['horn', 'moss'], ['shield', 'thorn', 'thorn'], ['mole', 'horn'], ['stump', 'moss'], ['mole', 'moss', 'moss']] },
+  marsh: { level: 3, trees: 0.55, rocks: 0.1, walls: 0.25, wobble: 90, crowd: ['puff', 'puff', 'mite'], packs: [['wisp', 'moss', 'moss'], ['mole', 'mole'], ['wisp', 'wisp'], ['shield', 'wisp']] },
+  slate: { level: 6, trees: 0.24, rocks: 0.85, walls: 0.72, wobble: 50, crowd: ['bat', 'mite'], packs: [['shield', 'horn'], ['stump', 'thorn'], ['shield', 'thorn', 'thorn'], ['sentry', 'mole'], ['horn', 'horn']] },
+  heart: { level: 7, trees: 0.8, rocks: 0.12, walls: 0.4, wobble: 70, crowd: ['bat', 'puff'], packs: [['shield', 'shield', 'wisp'], ['stump', 'wisp'], ['mole', 'mole', 'thorn'], ['shade', 'shield', 'thorn']] },
+  timber: { level: 10, trees: 0.5, rocks: 0.06, walls: 0.8, wobble: 16, crowd: ['mite', 'mite', 'bat'], packs: [['roller', 'roller'], ['puppet', 'puppet'], ['mimic', 'puppet'], ['roller', 'puppet'], ['mimic', 'mimic'], ['shield', 'roller']] },
+  tide: { level: 12, trees: 0.35, rocks: 0.3, walls: 0.2, wobble: 100, crowd: ['puff', 'mite'], packs: [['angler', 'angler'], ['puffer', 'puffer'], ['crab', 'angler'], ['puffer', 'crab'], ['angler', 'puffer', 'puffer']] },
+  coral: { level: 13, trees: 0.9, rocks: 0.2, walls: 0.45, wobble: 80, crowd: ['puff'], packs: [['puffer', 'puffer', 'puffer'], ['angler', 'crab'], ['crab', 'puffer'], ['angler', 'angler', 'puffer']] },
+  dune: { level: 15, trees: 0.12, rocks: 0.3, walls: 0.3, wobble: 110, crowd: ['mite', 'bat'], packs: [['scorpion', 'scorpion'], ['mirage'], ['scorpion', 'prism'], ['mirage', 'scorpion']] },
+  oasis: { level: 15, trees: 0.9, rocks: 0.1, walls: 0.2, wobble: 90, crowd: ['mite', 'puff'], packs: [['scorpion', 'scorpion', 'mite', 'mite'], ['mirage', 'prism'], ['scorpion', 'thorn', 'thorn']] },
+  ruin: { level: 17, trees: 0.05, rocks: 0.12, walls: 0.96, wobble: 0, crowd: ['bat', 'mite'], packs: [['mirage', 'mirage'], ['prism', 'scorpion'], ['sentry', 'mirage'], ['prism', 'prism', 'scorpion'], ['sentry', 'scorpion']] },
+  lunar: { level: 18, trees: 0.25, rocks: 0.6, walls: 0.5, wobble: 90, crowd: ['bat', 'puff'], packs: [['bunny', 'bunny'], ['glass', 'bunny'], ['moth', 'moth'], ['glass', 'moth'], ['bunny', 'moth']] },
+  gloam: { level: 17, trees: 0.85, rocks: 0.12, walls: 0.35, wobble: 90, crowd: ['bat', 'puff'], packs: [['glass', 'glass'], ['moth', 'bunny'], ['glass', 'bunny', 'bunny'], ['moth', 'moth', 'glass']] },
+  ash: { level: 20, trees: 0.3, rocks: 0.45, walls: 0.55, wobble: 60, crowd: ['mite', 'puff'], packs: [['fuse', 'fuse', 'fuse'], ['turtle', 'imp'], ['imp', 'imp', 'fuse'], ['turtle', 'fuse', 'fuse']] },
+  frost: { level: 20, trees: 0.5, rocks: 0.4, walls: 0.6, wobble: 40, crowd: ['bat', 'mite'], packs: [['turtle', 'turtle'], ['sentry', 'fuse', 'fuse'], ['imp', 'turtle'], ['bunny', 'fuse']] },
+  ember: { level: 22, trees: 0.2, rocks: 0.6, walls: 0.7, wobble: 40, crowd: ['puff', 'bat'], packs: [['turtle', 'imp', 'imp'], ['fuse', 'fuse', 'imp'], ['turtle', 'turtle', 'fuse'], ['imp', 'fuse', 'fuse']] },
+  dark: { level: 24, trees: 0.35, rocks: 0.3, walls: 0.75, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['stalker', 'gaze'], ['maw', 'gaze'], ['stalker', 'stalker'], ['maw', 'shade', 'shade'], ['maw', 'stalker']] },
+  clock: { level: 29, trees: 0.55, rocks: 0.05, walls: 0.5, wobble: 0, crowd: ['mite', 'bat'], packs: [['hour', 'hour'], ['dial', 'cog'], ['dial', 'hour'], ['cog', 'hour'], ['dial', 'mite', 'mite', 'mite']] },
+  rust: { level: 30, trees: 0.45, rocks: 0.3, walls: 0.5, wobble: 10, crowd: ['mite', 'puff'], packs: [['hour', 'cog'], ['dial', 'dial'], ['cog', 'cog', 'hour'], ['fuse', 'fuse', 'dial']] },
+  neon: { level: 33, trees: 0.6, rocks: 0.04, walls: 0.9, wobble: 0, crowd: ['bat', 'mite'], packs: [['tile', 'tile', 'tile'], ['claw', 'sign'], ['claw', 'tile'], ['sign', 'tile', 'tile'], ['claw', 'claw']] },
+  cotton: { level: 34, trees: 0.7, rocks: 0.05, walls: 0.5, wobble: 30, crowd: ['puff', 'puff', 'bat'], packs: [['claw', 'claw'], ['sign', 'claw'], ['tile', 'tile', 'claw'], ['puffer', 'puffer', 'claw']] },
+  comet: { level: 37, trees: 0.5, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'puff'], packs: [['saucer', 'saucer'], ['ray', 'saucer'], ['hole', 'saucer'], ['ray', 'ray'], ['hole', 'ray']] },
+  abyss: { level: 38, trees: 0.55, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['hole', 'hole'], ['hole', 'saucer', 'saucer'], ['ray', 'hole'], ['saucer', 'stalker'], ['ray', 'saucer', 'hole']] },
+  blight: { level: 25, trees: 0.8, rocks: 0.2, walls: 0.5, wobble: 80, crowd: ['puff', 'mite'], packs: [['maw', 'maw'], ['stalker', 'gaze', 'gaze'], ['maw', 'puppet'], ['stalker', 'maw']] },
 };
 
 /** Drawn at a smaller scale; see `grow` below. */
@@ -129,13 +131,13 @@ const PLANS: LandPlan[] = [
       { kind: 'water', width: 24, points: [at(3840, 1500), at(3300, 1600), at(2900, 1650), at(2600, 1800), at(2440, 2080), at(2480, 2500), at(2350, 2880)] },
     ],
     sites: [
-      { id: 'marsh', name: '沼地古根', ...at(640, 720), level: 3, waves: [{ foes: { moss: 2, wisp: 1 } }, { bosses: ['mire'] }] },
-      { id: 'amber', name: '琥珀古根', ...at(3200, 860), level: 5, waves: [{ foes: { moss: 2, horn: 1, thorn: 1 } }, { bosses: ['bloom'] }] },
-      { id: 'slate', name: '灰岩古根', ...at(3120, 2360), level: 7, waves: [{ foes: { sentry: 1, thorn: 1, horn: 1 } }, { bosses: ['stump'] }] },
-      { id: 'heart', name: '心木', ...at(1920, 430), level: 9, waves: [{ foes: { stump: 1, wisp: 1, shade: 1 } }, { bosses: ['crown'] }] },
+      { id: 'marsh', name: '沼地古根', ...at(640, 720), level: 3, waves: [{ foes: { mole: 2, wisp: 1 } }, { bosses: ['mire'] }] },
+      { id: 'amber', name: '琥珀古根', ...at(3200, 860), level: 5, waves: [{ foes: { shield: 1, horn: 1, thorn: 1 } }, { bosses: ['bloom'] }] },
+      { id: 'slate', name: '灰岩古根', ...at(3120, 2360), level: 7, waves: [{ foes: { shield: 1, thorn: 2, mole: 1 } }, { bosses: ['stump'] }] },
+      { id: 'heart', name: '心木', ...at(1920, 430), level: 9, waves: [{ foes: { stump: 1, wisp: 1, shield: 1 } }, { bosses: ['crown'] }] },
     ],
     altars: [
-      { name: '獵人祭壇', ...at(420, 2480), level: 4, waves: [{ foes: { horn: 2 } }, { elites: [{ kind: 'horn', name: '斷角・老鐵' }] }] },
+      { name: '獵人祭壇', ...at(420, 2480), level: 4, waves: [{ foes: { mole: 3 } }, { elites: [{ kind: 'horn', name: '斷角・老鐵' }] }] },
       { name: '落葉祭壇', ...at(3480, 1300), level: 6, waves: [{ foes: { thorn: 2, moss: 3 } }, { elites: [{ kind: 'wisp', name: '提燈・夜不眠' }] }] },
     ],
     gates: [{ ...at(2120, 860), to: 1, locked: true }],
@@ -170,10 +172,10 @@ const PLANS: LandPlan[] = [
       { kind: 'water', width: 23, points: [at(3600, 1500), at(2900, 1480), at(2050, 1500), at(2050, 700), at(2000, 0)] },
     ],
     sites: [
-      { id: 'rings', name: '年輪古根', ...at(1500, 420), level: 10, waves: [{ foes: { mimic: 2, thorn: 1 } }, { elites: [{ kind: 'mimic', name: '寶箱・大胃王' }, { kind: 'stump', name: '木匠・無榫' }] }] },
-      { id: 'timber', name: '樹心古根', ...at(3000, 600), level: 12, waves: [{ foes: { mimic: 1, horn: 1, shade: 1 } }, { bosses: ['spider'] }] },
+      { id: 'rings', name: '年輪古根', ...at(1500, 420), level: 10, waves: [{ foes: { roller: 2, puppet: 1 } }, { elites: [{ kind: 'mimic', name: '寶箱・大胃王' }, { kind: 'puppet', name: '木匠・無榫' }] }] },
+      { id: 'timber', name: '樹心古根', ...at(3000, 600), level: 12, waves: [{ foes: { puppet: 2, roller: 1 } }, { bosses: ['spider'] }] },
     ],
-    altars: [{ name: '木屑祭壇', ...at(3100, 2200), level: 12, waves: [{ foes: { mimic: 3 } }, { elites: [{ kind: 'horn', name: '蛀心・獨角' }] }] }],
+    altars: [{ name: '木屑祭壇', ...at(3100, 2200), level: 12, waves: [{ foes: { mimic: 2, puppet: 1 } }, { elites: [{ kind: 'roller', name: '蛀心・獨角' }] }] }],
     gates: [{ ...at(300, 2040), to: 0, locked: false }, { ...at(3310, 960), to: 2, locked: true }],
     merchant: at(520, 2240),
     stones: [{ ...at(520, 2060), text: '這裡有些箱子會自己打開。先打再說。' }, { ...at(1140, 1220), text: '每一圈年輪都是一年。最外面這圈是空的。' }, { ...at(2440, 920), text: '網不是用來抓蟲的，是用來撐住這棵樹的。' }],
@@ -182,6 +184,7 @@ const PLANS: LandPlan[] = [
       { name: '刨花鎮', folk: [{ name: '木匠・阿榫', text: '絲只有兩端。一端是我們，一端是牠。' }, { name: '學徒・小刨', text: '割開繭以前先喘口氣，裡面的東西都餓了很久。' }] },
       { name: '枝頭集', folk: [{ name: '賣燈的阿芒', text: '看不到絲了？回到上一個繭，它還在那裡。' }, { name: '爬樹的豆豆', text: '爬上瞭望塔，半座森林都看得見。' }] },
     ],
+    dwellers: { amber: [['puppet', 'roller'], ['roller', 'horn'], ['puppet', 'mimic']] },
     counts: { chests: 12, vaults: 3, traps: 30, props: 150, bombs: 18, springs: 7, hunts: ['空心・敲敲', '樹脂・慢慢', '枯枝・三指'] },
   },
   {
@@ -203,10 +206,10 @@ const PLANS: LandPlan[] = [
       { kind: 'water', width: 38, points: [at(2500, 1800), at(3100, 1700), at(3800, 1500)] },
     ],
     sites: [
-      { id: 'coral', name: '珊瑚古根', ...at(1000, 520), level: 13, waves: [{ foes: { crab: 2, wisp: 1 } }, { elites: [{ kind: 'crab', name: '鐵鉗・橫行' }, { kind: 'wisp', name: '燈魚・小夜' }] }] },
-      { id: 'tide', name: '漩渦古根', ...at(3250, 720), level: 15, waves: [{ foes: { crab: 2, moss: 2 } }, { bosses: ['kraken'] }] },
+      { id: 'coral', name: '珊瑚古根', ...at(1000, 520), level: 13, waves: [{ foes: { puffer: 2, angler: 1 } }, { elites: [{ kind: 'crab', name: '鐵鉗・橫行' }, { kind: 'angler', name: '燈魚・小夜' }] }] },
+      { id: 'tide', name: '漩渦古根', ...at(3250, 720), level: 15, waves: [{ foes: { angler: 1, puffer: 2 } }, { bosses: ['kraken'] }] },
     ],
-    altars: [{ name: '沉船祭壇', ...at(3100, 2300), level: 15, waves: [{ foes: { crab: 2, shade: 1 } }, { elites: [{ kind: 'sentry', name: '船首・無名' }] }] }],
+    altars: [{ name: '沉船祭壇', ...at(3100, 2300), level: 15, waves: [{ foes: { crab: 2, puffer: 1 } }, { elites: [{ kind: 'puffer', name: '船首・無名' }] }] }],
     gates: [{ ...at(300, 1580), to: 1, locked: false }, { ...at(3510, 1060), to: 3, locked: true }],
     merchant: at(500, 1800),
     stones: [{ ...at(520, 1610), text: '螃蟹只會往旁邊走。你也可以。' }, { ...at(1240, 920), text: '海面下有八隻手。數到七的時候要小心。' }, { ...at(2040, 1620), text: '蘑菇會把人丟過水面。它們覺得很好玩。' }],
@@ -243,12 +246,12 @@ const PLANS: LandPlan[] = [
       { kind: 'pit', width: 22, points: [at(2160, 1100), at(2600, 1000), at(3000, 1080), at(3350, 1030), at(3480, 700), at(4200, 560)] },
     ],
     sites: [
-      { id: 'dune', name: '沉沙古根', ...at(1500, 520), level: 16, waves: [{ foes: { prism: 1, shade: 1, horn: 1 } }, { bosses: ['worm'] }] },
-      { id: 'ruin', name: '王座古根', ...at(3640, 1400), level: 18, waves: [{ foes: { sentry: 1, prism: 2 } }, { bosses: ['sun', 'moon'] }] },
+      { id: 'dune', name: '沉沙古根', ...at(1500, 520), level: 16, waves: [{ foes: { scorpion: 2, mirage: 1 } }, { bosses: ['worm'] }] },
+      { id: 'ruin', name: '王座古根', ...at(3640, 1400), level: 18, waves: [{ foes: { sentry: 1, mirage: 1, prism: 1 } }, { bosses: ['sun', 'moon'] }] },
     ],
     altars: [
-      { name: '綠洲祭壇', ...at(640, 2650), level: 16, waves: [{ foes: { thorn: 2, wisp: 2 } }, { elites: [{ kind: 'shade', name: '渴影・百里' }] }] },
-      { name: '地窖祭壇', ...at(3760, 2500), level: 18, waves: [{ foes: { sentry: 1, shade: 2 } }, { elites: [{ kind: 'sentry', name: '守墓・不語' }, { kind: 'thorn', name: '守墓・無眠' }] }] },
+      { name: '綠洲祭壇', ...at(640, 2650), level: 16, waves: [{ foes: { scorpion: 2 } }, { elites: [{ kind: 'mirage', name: '渴影・百里' }] }] },
+      { name: '地窖祭壇', ...at(3760, 2500), level: 18, waves: [{ foes: { mirage: 1, scorpion: 1 } }, { elites: [{ kind: 'sentry', name: '守墓・不語' }, { kind: 'scorpion', name: '守墓・無眠' }] }] },
     ],
     gates: [{ ...at(300, 1370), to: 2, locked: false }, { ...at(3640, 990), to: 4, locked: true }],
     merchant: at(520, 1590),
@@ -282,10 +285,10 @@ const PLANS: LandPlan[] = [
       { kind: 'pit', width: 28, points: [at(3800, 1700), at(3000, 1700), at(2450, 1400), at(2350, 900), at(2500, 0)] },
     ],
     sites: [
-      { id: 'gloam', name: '夢遊古根', ...at(1250, 520), level: 18, waves: [{ foes: { moth: 2, shade: 1 } }, { elites: [{ kind: 'moth', name: '銀翅・催眠' }, { kind: 'shade', name: '夢遊・赤腳' }] }] },
-      { id: 'lunar', name: '落月古根', ...at(3150, 620), level: 20, waves: [{ foes: { moth: 2, sentry: 1 } }, { bosses: ['hare'] }] },
+      { id: 'gloam', name: '夢遊古根', ...at(1250, 520), level: 18, waves: [{ foes: { glass: 1, bunny: 2 } }, { elites: [{ kind: 'moth', name: '銀翅・催眠' }, { kind: 'bunny', name: '夢遊・赤腳' }] }] },
+      { id: 'lunar', name: '落月古根', ...at(3150, 620), level: 20, waves: [{ foes: { bunny: 2, glass: 1 } }, { bosses: ['hare'] }] },
     ],
-    altars: [{ name: '潮汐祭壇', ...at(3150, 2250), level: 20, waves: [{ foes: { moth: 2, wisp: 2 } }, { elites: [{ kind: 'moth', name: '月蝕・不落' }, { kind: 'horn', name: '隕角・無聲' }] }] }],
+    altars: [{ name: '潮汐祭壇', ...at(3150, 2250), level: 20, waves: [{ foes: { moth: 1, glass: 2 } }, { elites: [{ kind: 'moth', name: '月蝕・不落' }, { kind: 'glass', name: '隕角・無聲' }] }] }],
     gates: [{ ...at(330, 1780), to: 3, locked: false }, { ...at(3460, 940), to: 5, locked: true }],
     merchant: at(550, 1990),
     stones: [{ ...at(550, 1810), text: '兔子在搗的不是藥，是月亮的碎片。' }, { ...at(1040, 970), text: '看得見蛾的時候，牠已經看你很久了。' }, { ...at(1990, 1370), text: '在這裡跳起來，會覺得落地比較慢。那是錯覺。' }],
@@ -320,12 +323,12 @@ const PLANS: LandPlan[] = [
       { kind: 'pit', width: 23, points: [at(1720, 2380), at(1900, 1900), at(1850, 1300), at(1300, 1150), at(1500, 850), at(1900, 700)] },
     ],
     sites: [
-      { id: 'ember', name: '鎔脈古根', ...at(3400, 1600), level: 21, waves: [{ foes: { imp: 2, horn: 1 } }, { elites: [{ kind: 'imp', name: '火種・哈哈' }, { kind: 'stump', name: '焦木・不倒' }] }] },
-      { id: 'ash', name: '鎔爐古根', ...at(2100, 480), level: 23, waves: [{ foes: { sentry: 1, imp: 2 } }, { bosses: ['forge'] }] },
+      { id: 'ember', name: '鎔脈古根', ...at(3400, 1600), level: 21, waves: [{ foes: { fuse: 3, imp: 1 } }, { elites: [{ kind: 'imp', name: '火種・哈哈' }, { kind: 'turtle', name: '焦木・不倒' }] }] },
+      { id: 'ash', name: '鎔爐古根', ...at(2100, 480), level: 23, waves: [{ foes: { turtle: 1, imp: 1, fuse: 2 } }, { bosses: ['forge'] }] },
     ],
     altars: [
-      { name: '寒骨祭壇', ...at(640, 2600), level: 21, waves: [{ foes: { sentry: 2 } }, { elites: [{ kind: 'stump', name: '凍根・沉睡者' }, { kind: 'wisp', name: '凍燈・沉默者' }] }] },
-      { name: '爐心祭壇', ...at(3700, 2560), level: 23, waves: [{ foes: { horn: 2, wisp: 2 } }, { elites: [{ kind: 'shade', name: '燼影・左手' }, { kind: 'shade', name: '燼影・右手' }] }] },
+      { name: '寒骨祭壇', ...at(640, 2600), level: 21, waves: [{ foes: { turtle: 1, sentry: 1 } }, { elites: [{ kind: 'turtle', name: '凍根・沉睡者' }, { kind: 'wisp', name: '凍燈・沉默者' }] }] },
+      { name: '爐心祭壇', ...at(3700, 2560), level: 23, waves: [{ foes: { fuse: 4 } }, { elites: [{ kind: 'shade', name: '燼影・左手' }, { kind: 'fuse', name: '燼影・右手' }] }] },
     ],
     gates: [{ ...at(1960, 2800), to: 4, locked: false }, { ...at(2330, 560), to: 6, locked: true }],
     merchant: at(2230, 2790),
@@ -357,11 +360,11 @@ const PLANS: LandPlan[] = [
       { kind: 'lava', width: 25, points: [at(3600, 1950), at(2900, 2000), at(2500, 2400), at(2450, 2800)] },
     ],
     sites: [
-      { id: 'left', name: '盲根', ...at(700, 980), level: 25, waves: [{ foes: { gaze: 2, shade: 2 } }, { elites: [{ kind: 'gaze', name: '不眨眼・右' }, { kind: 'gaze', name: '不眨眼・左' }] }] },
-      { id: 'right', name: '聾根', ...at(2920, 920), level: 26, waves: [{ foes: { gaze: 1, imp: 2, moth: 1 } }, { elites: [{ kind: 'sentry', name: '無聲・掌' }, { kind: 'shade', name: '無聲・刃' }] }] },
-      { id: 'dark', name: '源根', ...at(1800, 460), level: 28, waves: [{ foes: { gaze: 1, prism: 1, shade: 1 } }, { bosses: ['nameless'] }] },
+      { id: 'left', name: '盲根', ...at(700, 980), level: 25, waves: [{ foes: { gaze: 1, stalker: 2 } }, { elites: [{ kind: 'gaze', name: '不眨眼・右' }, { kind: 'gaze', name: '不眨眼・左' }] }] },
+      { id: 'right', name: '聾根', ...at(2920, 920), level: 26, waves: [{ foes: { maw: 2, gaze: 1 } }, { elites: [{ kind: 'stalker', name: '無聲・掌' }, { kind: 'maw', name: '無聲・刃' }] }] },
+      { id: 'dark', name: '源根', ...at(1800, 460), level: 28, waves: [{ foes: { maw: 1, stalker: 1, gaze: 1 } }, { bosses: ['nameless'] }] },
     ],
-    altars: [{ name: '無光祭壇', ...at(3150, 2350), level: 27, waves: [{ foes: { gaze: 2, crab: 2 } }, { elites: [{ kind: 'mimic', name: '最後的寶箱' }, { kind: 'moth', name: '最後的光' }] }] }],
+    altars: [{ name: '無光祭壇', ...at(3150, 2350), level: 27, waves: [{ foes: { maw: 2, stalker: 1 } }, { elites: [{ kind: 'mimic', name: '最後的寶箱' }, { kind: 'maw', name: '最後的光' }] }] }],
     gates: [{ ...at(1640, 2600), to: 5, locked: false }, { ...at(1960, 1130), to: 7, locked: true }],
     merchant: at(1930, 2590),
     stones: [{ ...at(1900, 2410), text: '它看著你，是因為它不知道還能看什麼。' }, { ...at(990, 1620), text: '一顆種子長成森林，一顆長成你們，一顆留在這裡。' }, { ...at(1890, 970), text: '第三顆種子沒有發芽。它一直在聽你們長大。' }],
@@ -388,13 +391,13 @@ const PLANS: LandPlan[] = [
     ],
     lakes: [], rivers: [],
     sites: [
-      { id: 'second', name: '秒根', ...at(1900, 480), level: 29, waves: [{ foes: { cog: 2, bat: 3 } }, { elites: [{ kind: 'cog', name: '滴' }, { kind: 'cog', name: '答' }] }] },
-      { id: 'minute', name: '分根', ...at(2000, 2430), level: 30, waves: [{ foes: { cog: 1, sentry: 1, imp: 2 } }, { elites: [{ kind: 'sentry', name: '遲到・六十年' }, { kind: 'prism', name: '早退・一分鐘' }] }] },
-      { id: 'hour', name: '鐘心古根', ...at(3430, 1470), level: 32, waves: [{ foes: { cog: 2, gaze: 1 } }, { bosses: ['tick'] }] },
+      { id: 'second', name: '秒根', ...at(1900, 480), level: 29, waves: [{ foes: { cog: 1, hour: 2 } }, { elites: [{ kind: 'cog', name: '滴' }, { kind: 'cog', name: '答' }] }] },
+      { id: 'minute', name: '分根', ...at(2000, 2430), level: 30, waves: [{ foes: { dial: 1, cog: 1, hour: 1 } }, { elites: [{ kind: 'hour', name: '遲到・六十年' }, { kind: 'dial', name: '早退・一分鐘' }] }] },
+      { id: 'hour', name: '鐘心古根', ...at(3430, 1470), level: 32, waves: [{ foes: { dial: 1, hour: 2 } }, { bosses: ['tick'] }] },
     ],
     altars: [
-      { name: '上鏈祭壇', ...at(700, 2480), level: 29, waves: [{ foes: { cog: 2, mite: 5 } }, { elites: [{ kind: 'stump', name: '生鏽・講慢啲' }] }] },
-      { name: '拆鐘祭壇', ...at(3200, 2480), level: 31, waves: [{ foes: { prism: 2, imp: 2 } }, { elites: [{ kind: 'cog', name: '加班・永遠' }, { kind: 'shade', name: '補眠・兩點半' }] }] },
+      { name: '上鏈祭壇', ...at(700, 2480), level: 29, waves: [{ foes: { cog: 1, hour: 1, mite: 5 } }, { elites: [{ kind: 'dial', name: '生鏽・講慢啲' }] }] },
+      { name: '拆鐘祭壇', ...at(3200, 2480), level: 31, waves: [{ foes: { dial: 2, mite: 4 } }, { elites: [{ kind: 'cog', name: '加班・永遠' }, { kind: 'hour', name: '補眠・兩點半' }] }] },
     ],
     gates: [{ ...at(320, 1530), to: 6, locked: false }, { ...at(3290, 610), to: 8, locked: true }],
     merchant: at(560, 1540),
@@ -427,13 +430,13 @@ const PLANS: LandPlan[] = [
     ],
     lakes: [], rivers: [],
     sites: [
-      { id: 'queue', name: '排隊古根', ...at(480, 1350), level: 33, waves: [{ foes: { sign: 2, mimic: 2 } }, { elites: [{ kind: 'sign', name: '營業中・其實沒有' }, { kind: 'mimic', name: '老闆・找錢先' }] }] },
-      { id: 'snooze', name: '賴床古根', ...at(3540, 1400), level: 34, waves: [{ foes: { moth: 2, sign: 1 } }, { elites: [{ kind: 'moth', name: '再睡五分鐘' }, { kind: 'gaze', name: '熬夜・黑眼圈' }] }] },
-      { id: 'neon', name: '夢心古根', ...at(2000, 420), level: 36, waves: [{ foes: { sign: 2, shade: 2 } }, { bosses: ['neon'] }] },
+      { id: 'queue', name: '排隊古根', ...at(480, 1350), level: 33, waves: [{ foes: { tile: 3, sign: 1 } }, { elites: [{ kind: 'sign', name: '營業中・其實沒有' }, { kind: 'tile', name: '老闆・找錢先' }] }] },
+      { id: 'snooze', name: '賴床古根', ...at(3540, 1400), level: 34, waves: [{ foes: { claw: 2, sign: 1 } }, { elites: [{ kind: 'moth', name: '再睡五分鐘' }, { kind: 'claw', name: '熬夜・黑眼圈' }] }] },
+      { id: 'neon', name: '夢心古根', ...at(2000, 420), level: 36, waves: [{ foes: { claw: 1, tile: 2, sign: 1 } }, { bosses: ['neon'] }] },
     ],
     altars: [
-      { name: '宵夜祭壇', ...at(420, 2500), level: 33, waves: [{ foes: { sign: 1, crab: 2 } }, { elites: [{ kind: 'crab', name: '避風塘・加辣' }] }] },
-      { name: '失眠祭壇', ...at(3580, 2500), level: 35, waves: [{ foes: { gaze: 2, moth: 1 } }, { elites: [{ kind: 'sign', name: '霓虹・一閃' }, { kind: 'sign', name: '霓虹・一滅' }] }] },
+      { name: '宵夜祭壇', ...at(420, 2500), level: 33, waves: [{ foes: { tile: 3 } }, { elites: [{ kind: 'crab', name: '避風塘・加辣' }] }] },
+      { name: '失眠祭壇', ...at(3580, 2500), level: 35, waves: [{ foes: { claw: 2, tile: 1 } }, { elites: [{ kind: 'sign', name: '霓虹・一閃' }, { kind: 'claw', name: '霓虹・一滅' }] }] },
     ],
     gates: [{ ...at(1850, 2730), to: 7, locked: false }, { ...at(2800, 710), to: 9, locked: true }],
     merchant: at(2140, 2730),
@@ -465,13 +468,13 @@ const PLANS: LandPlan[] = [
     ],
     lakes: [], rivers: [],
     sites: [
-      { id: 'meteor', name: '墜星古根', ...at(3530, 1550), level: 37, waves: [{ foes: { ray: 2, prism: 1 } }, { elites: [{ kind: 'ray', name: '流星・許願先' }, { kind: 'ray', name: '流星・太遲了' }] }] },
-      { id: 'comet', name: '掃把星古根', ...at(560, 1130), level: 38, waves: [{ foes: { ray: 1, cog: 1, sign: 1 } }, { elites: [{ kind: 'cog', name: '光年・好遠' }, { kind: 'sign', name: '光年・好亮' }, { kind: 'ray', name: '光年・好凍' }] }] },
-      { id: 'table', name: '三缺一', ...at(2000, 1500), level: 41, waves: [{ foes: { ray: 2, gaze: 2, cog: 1 } }, { bosses: ['red', 'green', 'white'] }, { bosses: ['triad'] }] },
+      { id: 'meteor', name: '墜星古根', ...at(3530, 1550), level: 37, waves: [{ foes: { saucer: 2, ray: 1 } }, { elites: [{ kind: 'ray', name: '流星・許願先' }, { kind: 'saucer', name: '流星・太遲了' }] }] },
+      { id: 'comet', name: '掃把星古根', ...at(560, 1130), level: 38, waves: [{ foes: { hole: 1, saucer: 2 } }, { elites: [{ kind: 'saucer', name: '光年・好遠' }, { kind: 'hole', name: '光年・好亮' }, { kind: 'ray', name: '光年・好凍' }] }] },
+      { id: 'table', name: '三缺一', ...at(2000, 1500), level: 41, waves: [{ foes: { hole: 1, saucer: 2, ray: 1 } }, { bosses: ['red', 'green', 'white'] }, { bosses: ['triad'] }] },
     ],
     altars: [
-      { name: '缺席祭壇', ...at(2500, 430), level: 38, waves: [{ foes: { sign: 2, ray: 1 } }, { elites: [{ kind: 'gaze', name: '請假・理由充分' }, { kind: 'moth', name: '請假・沒有理由' }] }] },
-      { name: '等人祭壇', ...at(900, 2620), level: 38, waves: [{ foes: { cog: 2, ray: 2 } }, { elites: [{ kind: 'stump', name: '五分鐘就到' }, { kind: 'shade', name: '剛剛出門口' }] }] },
+      { name: '缺席祭壇', ...at(2500, 430), level: 38, waves: [{ foes: { hole: 2 } }, { elites: [{ kind: 'hole', name: '請假・理由充分' }, { kind: 'saucer', name: '請假・沒有理由' }] }] },
+      { name: '等人祭壇', ...at(900, 2620), level: 38, waves: [{ foes: { saucer: 2, ray: 1 } }, { elites: [{ kind: 'hole', name: '五分鐘就到' }, { kind: 'saucer', name: '剛剛出門口' }] }] },
     ],
     gates: [{ ...at(2150, 2840), to: 8, locked: false }],
     merchant: at(1850, 2850),
@@ -530,7 +533,7 @@ export const FEATURES: Record<FeatureKind, { name: string; about: string; count:
   dig: { name: '閃光的土', about: '挖挖看', count: 16, r: 14 },
   spark: { name: '星露', about: '每收集四顆，兩人各得一個技能點', count: 12, r: 14 },
   tower: { name: '瞭望塔', about: '爬上去，看清附近的地形', count: 4, r: 40 },
-  smith: { name: '鐵匠', about: '把手上的武器重鑄到你們現在的等級', count: 0, r: 20 },
+  smith: { name: '鐵匠', about: '把身上的裝備全部重鑄到你們現在的等級，比自己動手便宜三成', count: 0, r: 20 },
   folk: { name: '居民', about: '', count: 0, r: 16 },
   house: { name: '小屋', about: '', count: 0, r: 30 },
 };
@@ -543,7 +546,6 @@ export const TOTEM = { time: 34, every: 0.95, most: 46, r: 330 };
 export const RACE = { lights: 7, gap: 150, first: 7, each: 3.1, r: 26 };
 export const BELL = { gap: 118, coop: 1.6, solo: 5.5, r: 20 };
 export const WISH = 6;
-export const smithPrice = (level: number) => 12 + level * 4;
 /** Standing guard at a beacon: how long, how close, and how often enemies come. */
 /** A lamp to stay close to. Away from it the light shrinks, but slowly: whoever fights with a blade steps out all the time. */
 export const HOLD = { time: 26, r: 125, every: 3.4, fade: 0.4 };
@@ -598,7 +600,7 @@ export const bossHealth = (level: number) => (1 + 0.36 * (level - 1) + 0.012 * s
 /** Enemies of a higher level also wait less between attacks. */
 export const tempo = (level: number) => Math.max(0.65, 1 - 0.013 * (level - 1));
 /** Whatever players start or stumble into, such as totems, altars and swarms, is this many levels higher and this many times larger. */
-export const EVENT = { levels: 4, crowd: 1.8, foes: 1.6 };
+export const EVENT = { levels: 4, crowd: 1.8, foes: 1.6, /** The same for the first wave at a root. */ before: 2.1 };
 export const ELITE = { size: 1.7, hp: 4.5, damage: 1.25, push: 0.25 };
 export const SITE_REST = 3;
 /** Every new game after the first goes on where the one before ended: about level 51, 96 and then 141. */

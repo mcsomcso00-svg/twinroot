@@ -1,5 +1,6 @@
 // The skill tree. Every player has their own copy: five branches, each ending in something that never runs out.
-import type { Knack, Perk, SkillId, Stat } from '../sim/types';
+import type { CoreSkill, Knack, Perk, SkillId, Stat } from '../sim/types';
+import { ART } from './arts';
 
 export interface SkillNode {
   id: string;
@@ -15,7 +16,7 @@ export interface SkillNode {
   /** Bonus for each rank. */
   stats?: Partial<Record<Stat | Knack, number>>;
   perk?: Perk;
-  active?: SkillId;
+  active?: CoreSkill;
 }
 
 export const BRANCHES = [
@@ -27,7 +28,7 @@ export const BRANCHES = [
 ] as const;
 
 export interface Active { name: string; about: string; cool: number; mana: number }
-export const ACTIVES: Record<SkillId, Active> = {
+export const ACTIVES: Record<CoreSkill, Active> = {
   whirl: { name: '旋風斬', about: '原地旋轉，連續砍中四周的敵人', cool: 6, mana: 18 },
   leap: { name: '躍擊', about: '跳向目標，落地時砸傷周圍', cool: 7, mana: 18 },
   cry: { name: '戰吼', about: '兩人傷害 +25%，持續 8 秒', cool: 18, mana: 24 },
@@ -45,7 +46,14 @@ export const ACTIVES: Record<SkillId, Active> = {
   flower: { name: '治癒之花', about: '種下一朵花，治療站在旁邊的兩人', cool: 15, mana: 28 },
   wind: { name: '順風', about: '10 秒內兩人跑得更快，體力回得更快', cool: 18, mana: 20 },
   treant: { name: '召喚樹靈', about: '叫出一隻小樹靈，替你打 14 秒', cool: 22, mana: 34 },
+  stance: { name: '反擊架式', about: '擺好架式 1.6 秒：第一下攻擊被擋住，並反手斬倒四周', cool: 9, mana: 14 },
+  turret: { name: '弩塔', about: '架起一座弩塔，自己射附近的敵人 10 秒', cool: 16, mana: 26 },
+  slow: { name: '慢動作', about: '一圈時間變慢的地方：敵人和子彈都慢下來，5 秒', cool: 15, mana: 28 },
+  taunt: { name: '嘲諷', about: '附近的敵人全部衝著你來，你得到護盾，牠們受傷更重', cool: 14, mana: 18 },
+  recall: { name: '回溯', about: '留下一個影子；8 秒內再按一次，回到那裡，血量也變回去', cool: 16, mana: 20 },
 };
+/** Every skill there is, with the arts of the weapons. */
+export const MOVES: Record<SkillId, Active> = { ...ACTIVES, ...ART };
 /** Every rank after the first makes a skill this much stronger. */
 export const RANK_POWER = 0.25;
 
@@ -66,11 +74,16 @@ export const QUAKE = { damage: 32, r: 125, hold: 1.5 };
 export const FLOWER = { time: 5, every: 0.5, heal: 0.045, range: 56 };
 export const WIND = { time: 10, speed: 0.25, range: 260 };
 export const TREANT = { time: 14, every: 0.85, damage: 17, speed: 105 };
+export const STANCE = { time: 1.6, damage: 62, r: 74 };
+export const TURRET = { time: 10, every: 0.5, damage: 7.5, range: 230 };
+export const SLOW = { r: 98, time: 5, shots: 0.35 };
+export const TAUNT = { r: 210, shield: 0.16, time: 6 };
+export const RECALL = { time: 8, again: 0.6, damage: 30, r: 56 };
 export const SPRITE = { every: 1.15, damage: 7 };
 
 const n = (id: string, branch: number, row: number, col: number, name: string, about: string, ranks: number, needs: string, extra: Partial<SkillNode>): SkillNode =>
   ({ id, branch, row, col, name, about, ranks, needs: needs ? needs.split(' ') : [], ...extra });
-const active = (id: string, branch: number, row: number, col: number, needs: string, skill: SkillId) =>
+const active = (id: string, branch: number, row: number, col: number, needs: string, skill: CoreSkill) =>
   n(id, branch, row, col, ACTIVES[skill].name, ACTIVES[skill].about, 3, needs, { active: skill });
 
 export const SKILLS: SkillNode[] = [
@@ -88,6 +101,8 @@ export const SKILLS: SkillNode[] = [
   n('b13', 0, 5, -2, '怒火', '生命低於 40% 時傷害 +20%', 1, 'b11', { perk: 'rage' }),
   n('b6', 0, 5, 0, '收割', '對生命低於 35% 的敵人傷害 +25%', 1, 'b11 b12', { perk: 'execute' }),
   n('b14', 0, 5, 2, '連殺', '每次擊倒傷害 +3%，最多疊十層', 1, 'b12', { perk: 'spree' }),
+  active('b16', 0, 6, -2, 'b13', 'stance'),
+  n('b17', 0, 6, 2, '斬馬', '重擊傷害 +6%，爆擊率 +2%', 3, 'b14', { stats: { heavy: 6, crit: 2 } }),
   n('b15', 0, 6, 0, '鋒刃精通', '近戰傷害 +2%，沒有上限', 999, 'b13 b6 b14', { stats: { melee: 2 } }),
 
   n('s1', 1, 0, 0, '專注', '弓箭傷害 +7%', 5, '', { stats: { ranged: 7 } }),
@@ -104,6 +119,8 @@ export const SKILLS: SkillNode[] = [
   n('s13', 1, 5, -2, '獵印', '技能打中的敵人，6 秒內受傷 +12%', 1, 's11', { perk: 'hunted' }),
   n('s6', 1, 5, 0, '雙生', '連射的最後一發會多射兩發', 1, 's11 s12', { perk: 'twin' }),
   n('s14', 1, 5, 2, '乘隙', '躲開攻擊後，下一擊必定爆擊，並回復體力', 1, 's12', { perk: 'riposte' }),
+  active('s16', 1, 6, -2, 's13', 'turret'),
+  n('s17', 1, 6, 2, '百步', '弓箭傷害 +4%，爆擊傷害 +8%', 3, 's14', { stats: { ranged: 4, critdmg: 8 } }),
   n('s15', 1, 6, 0, '獵手精通', '弓箭傷害 +2%，沒有上限', 999, 's13 s6 s14', { stats: { ranged: 2 } }),
 
   n('m1', 2, 0, 0, '靈感', '魔法傷害 +7%', 5, '', { stats: { magic: 7 } }),
@@ -120,6 +137,8 @@ export const SKILLS: SkillNode[] = [
   active('m12', 2, 5, -2, 'm10', 'meteor'),
   n('m13', 2, 5, 0, '滿溢', '魔力高於七成時，魔法傷害 +25%', 1, 'm10 m11', { perk: 'overflow' }),
   n('m14', 2, 5, 2, '回音', '技能有 15% 機會不用等冷卻', 1, 'm11', { perk: 'echo' }),
+  active('m16', 2, 6, -2, 'm12', 'slow'),
+  n('m17', 2, 6, 2, '法力潮', '魔力上限 +12，魔力回復 +8%', 3, 'm14', { stats: { mana: 12, regen: 8 } }),
   n('m15', 2, 6, 0, '秘術精通', '魔法傷害 +2%，沒有上限', 999, 'm12 m13 m14', { stats: { magic: 2 } }),
 
   n('r1', 3, 0, 0, '厚皮', '生命上限 +14', 5, '', { stats: { hp: 14 } }),
@@ -136,6 +155,8 @@ export const SKILLS: SkillNode[] = [
   active('g11', 3, 5, -2, 'g9', 'quake'),
   n('r6', 3, 5, 0, '不屈', '每 90 秒一次，致命傷害會留下兩成生命', 1, 'g9 g10', { perk: 'last' }),
   n('g12', 3, 5, 2, '護衛', '兩人靠近時，都少受 12% 傷害', 1, 'g10', { perk: 'bond' }),
+  active('g14', 3, 6, -2, 'g11', 'taunt'),
+  n('g15', 3, 6, 2, '磐石', '減傷 +2%，無敵時間 +0.06 秒', 3, 'g12', { stats: { armor: 2, grace: 6 } }),
   n('g13', 3, 6, 0, '守護精通', '生命上限 +5，沒有上限', 999, 'g11 r6 g12', { stats: { hp: 5 } }),
 
   n('r3', 4, 0, 0, '輕步', '閃避體力消耗 -2，移動速度 +2%', 5, '', { stats: { dodge: 2, speed: 2 } }),
@@ -152,11 +173,13 @@ export const SKILLS: SkillNode[] = [
   n('t10', 4, 5, -2, '園丁', '救援快一倍，被救的人生命更多', 1, 't8', { perk: 'medic' }),
   n('t11', 4, 5, 0, '螢伴', '一隻螢火蟲跟著你，自己攻擊敵人', 1, 't8 t9', { perk: 'sprite' }),
   n('t12', 4, 5, 2, '靈動', '技能冷卻 +5%', 3, 't9', { stats: { cool: 5 } }),
+  active('t14', 4, 6, -2, 't10', 'recall'),
+  n('t15', 4, 6, 2, '福星', '掉寶率 +8%，治療 +6%', 3, 't12', { stats: { luck: 8, heal: 6 } }),
   n('t13', 4, 6, 0, '深根精通', '掉寶率 +2%，魔力上限 +3，沒有上限', 999, 't10 t11 t12', { stats: { luck: 2, mana: 3 } }),
 ];
 export const SKILL = Object.fromEntries(SKILLS.map((s) => [s.id, s])) as Record<string, SkillNode>;
 /** The place in the tree where each usable skill is learned. */
-export const NODE_OF = Object.fromEntries(SKILLS.filter((s) => s.active).map((s) => [s.active!, s])) as Record<SkillId, SkillNode>;
+export const NODE_OF = Object.fromEntries(SKILLS.filter((s) => s.active).map((s) => [s.active!, s])) as Record<CoreSkill, SkillNode>;
 
 /** Skill points by level: one each level, and one more every second level. */
 export const pointsAt = (level: number) => level - 1 + Math.floor(level / 2);

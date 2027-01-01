@@ -1,12 +1,14 @@
 // A stick and buttons on the glass. The buttons show what they do right now: skill pictures, waiting times, potions left.
-import { mountIcon } from '../render/rides';
-import { ACTIVES, NODE_OF } from '../data/skills';
+import { mountIcon, rankOf } from '../render/rides';
+import { mountLevel, moveCool } from '../sim/mounts';
+import { MOVES } from '../data/skills';
+import { keysOf } from '../sim/ways';
 import { RARITY_COLOURS } from '../data/gear';
 import { INFUSIONS, ULT } from '../data/ults';
 import { FINGERS } from '../input/touch';
 import type { Act } from '../input/keys';
 import { glyphUrl } from '../render/glyphs';
-import { skillIcon } from '../render/icons';
+import { keyName, skillIcon } from '../render/icons';
 import { itemIcon } from '../render/people';
 import { OpenWorld } from '../sim/openworld';
 import { infusions, ultOf } from '../sim/ults';
@@ -140,21 +142,22 @@ export class Touch {
     if (!shown) return;
     const p = w.players[me];
     const show = (key: Key, src: string) => { key.icon.hidden = !src; if (src) source(key.icon, src); };
-    p.hero.actives.forEach((id, n) => {
+    keysOf(p).forEach((id, n) => {
       const key = this.keys[(['skill1', 'skill2', 'skill3'] as const)[n]];
       key.root.classList.toggle('none', !id);
-      show(key, id ? skillIcon(NODE_OF[id].id) : '');
-      tipOf(key.root, id ? NODE_OF[id].id : '');
+      show(key, id ? skillIcon(keyName(id)) : '');
+      tipOf(key.root, id ? keyName(id) : '');
       const wait = id ? p.cools[id] ?? 0 : 0;
-      key.veil.style.height = id ? `${Math.min(1, wait / (ACTIVES[id].cool * (1 - p.build.cool / 100))) * 100}%` : '0';
+      key.veil.style.height = id ? `${Math.min(1, wait / (MOVES[id].cool * (1 - p.build.cool / 100))) * 100}%` : '0';
       put(key.text, wait > 0 ? String(Math.ceil(wait)) : '');
-      key.root.classList.toggle('poor', !!id && p.mana < ACTIVES[id].mana);
+      key.root.classList.toggle('poor', !!id && p.mana < MOVES[id].mana);
     });
     const { ult, potion, swap, interact, lock, ride } = this.keys;
     ride.root.hidden = !p.hero.mount;
     if (p.hero.mount) {
-      show(ride, mountIcon(p.hero.mount));
+      show(ride, mountIcon(p.hero.mount, rankOf(mountLevel(p.hero))));
       ride.root.classList.toggle('on', p.riding);
+      ride.veil.style.height = `${p.trick > 0 ? Math.min(1, p.trick / moveCool(p.hero)) * 100 : 0}%`;
       ride.root.classList.toggle('none', !w.canRide(p) || p.shaken > 0);
     }
     show(ult, skillIcon(`u-${ultOf(p.hero, p.weapon).id}`));

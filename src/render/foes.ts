@@ -3,11 +3,14 @@ import { hash } from '../sim/noise';
 import type { Biome } from '../sim/map';
 import type { EnemyKind } from '../sim/types';
 import { INK, pack, Pix, ramp, type Ramp } from './pix';
+import { isWild } from '../data/wilds';
+import { wild, WILD_FOOT } from './wilds';
 
-export type Pose = 'move' | 'wind' | 'act';
+/** 'odd' is a shape that only some of them have: curled up, blown up or in pieces. */
+export type Pose = 'move' | 'wind' | 'act' | 'odd';
 export const FOE_FRAMES = 4;
 /** Height of the feet inside each picture, as a share. */
-export const FOE_FOOT: Record<EnemyKind, number> = { moss: 0.92, thorn: 0.93, stump: 0.94, horn: 0.92, wisp: 0.8, sentry: 0.95, shade: 0.93, mimic: 0.93, crab: 0.92, prism: 0.78, moth: 0.74, imp: 0.93, gaze: 0.8, cog: 0.94, sign: 0.86, ray: 0.72, mite: 0.9, puff: 0.92, bat: 0.72, thief: 0.94, nest: 0.92, furnace: 0.95, egg: 0.92, totem: 0.95, arm: 0.95, boss: 0.95 };
+export const FOE_FOOT: Record<EnemyKind, number> = { ...WILD_FOOT, moss: 0.92, thorn: 0.93, stump: 0.94, horn: 0.92, wisp: 0.8, sentry: 0.95, shade: 0.93, mimic: 0.93, crab: 0.92, prism: 0.78, moth: 0.74, imp: 0.93, gaze: 0.8, cog: 0.94, sign: 0.86, ray: 0.72, mite: 0.9, puff: 0.92, bat: 0.72, thief: 0.94, nest: 0.92, furnace: 0.95, egg: 0.92, totem: 0.95, arm: 0.95, boss: 0.95 };
 
 const WHITE = pack([255, 255, 255]);
 const EYE = pack([255, 214, 96]);
@@ -43,6 +46,7 @@ const COLOURS: Record<Biome, { slime: string; petal: string; bark: string; leaf:
 export function foe(kind: EnemyKind, biome: Biome, pose: Pose, frame: number): Pix {
   const c = COLOURS[biome];
   const t = (frame / FOE_FRAMES) * Math.PI * 2;
+  if (isWild(kind)) return wild(kind, pose, t);
   if (kind === 'moss') return slime(ramp(c.slime), ramp(c.leaf), ramp(c.petal), pose, t);
   if (kind === 'thorn') return flower(ramp(c.petal), ramp(c.leaf), pose, t);
   if (kind === 'stump') return trunk(ramp(c.bark), ramp(c.leaf), pose, t);

@@ -9,16 +9,18 @@ import { TRAITS } from '../data/traits';
 import type { BlockKind, BossId, EnemyKind, FieldKind, Item, WeaponKind } from '../sim/types';
 import { boss, BOSS_FRAMES } from './bosses';
 import { FOE_FRAMES, foe, type Pose } from './foes';
+import { isWild } from '../data/wilds';
 import { SOIL } from './ground';
 import { arrow, bloom, bolt, briar, chest, fire, heart, oldRoot, rock, seedShot, shrine, tent, tree, TREES, tuft } from './nature';
 import { gearIcon, hero, leg, lookKey, weapon, type Look } from './people';
 import { mixRGB, type Pix } from './pix';
-import { mount } from './rides';
+import { food, mount } from './rides';
+import { FOOD_IDS } from '../data/stable';
 import type { MountId } from '../data/joy';
 import type { LegendId } from '../data/secrets';
 import {
   bath, beacon, bell, bigClock, fold, sheep, starFloor, brazier, cage, cocoon, dew, digSpot, essenceGem, firefly, folk, glimmer, house, iceBlock, iceShot, kettle, manaDrop, meteor, pillar, raceStone, smith,
-  snare, sparkShot, spiritShot, totem, tower, treant, well,
+  dropShot, gustShot, snare, sparkShot, spiritShot, totem, tower, treant, turretLegs, turretTop, well,
 } from './places';
 import { block, bossShot, egg, falling, FALLING, helperTotem, limb, mine } from './props';
 import { altar, bars, board, bridge, merchant, plate, portal, prop, puddle, spring, tablet, trap, wall } from './works';
@@ -109,6 +111,8 @@ export function createArt(scene: Phaser.Scene) {
   for (let l = 0; l < 10; l++) for (let i = 0; i < 3; i++) add(`house${l}-${i}`, house(l, i));
   for (let i = 0; i < 4; i++) add(`treant${i}`, treant(i, false));
   add('treantS', treant(0, true));
+  add('turretTop', turretTop());
+  add('turretLegs', turretLegs());
   add('cocoonC', cocoon(true, 0));
   add('kettle', kettle());
   add('well', well());
@@ -119,9 +123,12 @@ export function createArt(scene: Phaser.Scene) {
   add('ice', iceShot());
   add('mana', manaDrop());
   add('essence', essenceGem());
+  for (const f of FOOD_IDS) add(`food-${f}`, food(f));
   for (let i = 0; i < 3; i++) {
     add(`spark${i}`, sparkShot(i));
     add(`spirit${i}`, spiritShot(i));
+    add(`drop${i}`, dropShot(i));
+    add(`gust${i}`, gustShot(i));
     add(`star${i}`, bolt('#fff6c0', '#a88aff', i));
   }
   for (const kind of FALLING) add(`fall-${kind}`, falling(kind));
@@ -229,23 +236,24 @@ export const weaponArt = (scene: Phaser.Scene, item: { kind?: WeaponKind; rarity
 
 export const legArt = (scene: Phaser.Scene, id: 0 | 1) => need(scene, `leg${id}`, () => leg(id));
 
-export const mountArt = (scene: Phaser.Scene, id: MountId, frame: number) => need(scene, `mount-${id}${frame}`, () => mount(id, frame));
+export const mountArt = (scene: Phaser.Scene, id: MountId, frame: number, rank = 0) => need(scene, `mount-${id}${frame}r${rank}`, () => mount(id, frame, rank));
 
 /** Helpers of a boss look like their owner. */
 export const helperArt = (scene: Phaser.Scene, kind: 'egg' | 'totem' | 'arm', colour: number, stage: number, pose: Pose, frame: number) => {
   const f = frame % FOE_FRAMES;
   if (kind === 'egg') return need(scene, `egg-${colour}-${f}${pose === 'wind' ? 'c' : ''}`, () => egg(colour, f, pose === 'wind'));
   if (kind === 'totem') return need(scene, `ctotem-${stage}-${f}${pose === 'wind' ? 'h' : ''}`, () => helperTotem(stage, f, pose === 'wind'));
-  return need(scene, `arm-${colour}-${pose}${f}`, () => limb(colour, pose, f));
+  return need(scene, `arm-${colour}-${pose}${f}`, () => limb(colour, pose === 'odd' ? 'move' : pose, f));
 };
 
 export const foeArt = (scene: Phaser.Scene, kind: EnemyKind, biome: Biome, pose: Pose, frame: number) =>
-  need(scene, `${kind}-${biome}-${pose}${frame % FOE_FRAMES}`, () => foe(kind, biome, pose, frame % FOE_FRAMES));
+  need(scene, `${kind}-${isWild(kind) ? 'own' : biome}-${pose}${frame % FOE_FRAMES}`, () => foe(kind, biome, pose, frame % FOE_FRAMES));
 
 /** The enemy pictures one land needs, as small jobs to be done one per frame before anyone meets them. */
 export function foeJobs(scene: Phaser.Scene, land: number): (() => void)[] {
   const jobs: (() => void)[] = [];
   const poses = ['move', 'wind', 'act'] as const;
+  const more = new Set<EnemyKind>(['puppet', 'puffer', 'turtle', 'roller', 'maw', 'tile']);
   const wanted = new Set<string>();
   if (land < 0) for (const biome of BIOMES.slice(0, 5)) for (const kind of ['moss', 'thorn', 'stump', 'horn', 'wisp']) wanted.add(`${kind}|${biome}`);
   else {
@@ -256,7 +264,7 @@ export function foeJobs(scene: Phaser.Scene, land: number): (() => void)[] {
   }
   for (const key of wanted) {
     const [kind, biome] = key.split('|') as [EnemyKind, Biome];
-    for (const pose of poses) for (let f = 0; f < FOE_FRAMES; f++) jobs.push(() => foeArt(scene, kind, biome, pose, f));
+    for (const pose of more.has(kind) ? [...poses, 'odd' as const] : poses) for (let f = 0; f < FOE_FRAMES; f++) jobs.push(() => foeArt(scene, kind, biome, pose, f));
   }
   return jobs.reverse();
 }

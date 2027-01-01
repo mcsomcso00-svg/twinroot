@@ -3,7 +3,9 @@ import type { Stat } from '../sim/types';
 
 // ---- mounts ----
 
-export type MountId = 'snail' | 'goat' | 'duck' | 'hare' | 'pig' | 'rhino' | 'fox' | 'dragon' | 'turtle' | 'crab' | 'panda' | 'bus' | 'cat' | 'lion' | 'goose' | 'deer';
+export type MountId = 'snail' | 'goat' | 'duck' | 'hare' | 'pig' | 'rhino' | 'fox' | 'dragon' | 'turtle' | 'crab' | 'panda' | 'bus' | 'cat' | 'lion' | 'goose' | 'deer'
+  // Won, never found: from the sacred beasts, and from the one with the cart.
+  | 'loong' | 'tabby' | 'robin' | 'mill' | 'unicorn' | 'cart';
 export interface Mount { name: string; about: string; power: string; /** Helps all the time, also while nobody rides. */ gives: Partial<Record<Stat, number>>; /** How much faster than walking. */ speed: number; /** How often a chest holds this one, compared with the others. Those without any are won in another way. */ weight: number; colour: string }
 /** Chests hold them. Each has a gift of its own besides being fast, and a bonus for whoever has chosen it. */
 export const MOUNTS: Record<MountId, Mount> = {
@@ -23,6 +25,12 @@ export const MOUNTS: Record<MountId, Mount> = {
   lion: { name: '採青醒獅', about: '不用餵生菜，餵了會更開心。', power: '每五秒吼一聲，把附近的怪物震開', gives: { haste: 4 }, speed: 1.85, weight: 6, colour: '#ffb02a' },
   goose: { name: '燒鵝鳳凰', about: '皮脆肉嫩，浴火重生。不要問是哪一種火。', power: '跳起來會展翅滑翔，是所有坐騎裡跳得最遠的', gives: { power: 4, speed: 2 }, speed: 1.95, weight: 4, colour: '#e0703a' },
   deer: { name: '銀河鹿', about: '角上掛著星星。那三位等人等得太久，送你們的。', power: '每一步都有星星飛出去，自己找怪物', gives: { power: 5, magic: 8, cool: 3 }, speed: 2.15, weight: 0, colour: '#9ab0ff' },
+  loong: { name: '腸粉龍', about: '滑捋捋，身上有豉油光。別讓牠靠近甜醬。', power: '跳起來會騰雲，跑動時每兩秒引一道雷下來', gives: { magic: 7, mana: 20 }, speed: 2.1, weight: 0, colour: '#9af0d0' },
+  tabby: { name: '鐵閘虎', about: '打烊之後才肯出來行，斑紋是一條條的閘。', power: '每三秒落一道鐵閘，把旁邊的怪物砸暈', gives: { power: 7, crit: 3 }, speed: 2.05, weight: 0, colour: '#e8ecf4' },
+  robin: { name: '燈籠雀', about: '肚裡有火，不是脾氣，是燈芯。', power: '騎著時兩個人每秒都回復 1.5% 生命', gives: { heal: 18, magic: 3 }, speed: 2, weight: 0, colour: '#ff6a4a' },
+  mill: { name: '石磨龜將', about: '走得慢是因為在磨芝麻糊。', power: '受到的傷害減半，還可以走過水、熔岩和深淵', gives: { armor: 6, hp: 30 }, speed: 1.7, weight: 0, colour: '#8ab0b8' },
+  unicorn: { name: '玉麒麟', about: '從來不踩草，所以草都很感激牠。', power: '技能冷卻快一倍，每一步都有星星自己找怪物', gives: { power: 6, magic: 6, luck: 12 }, speed: 2.25, weight: 0, colour: '#ffe08a' },
+  cart: { name: '走鬼車仔', about: '四個轆，其中一個有自己的想法。', power: '邊走邊向後潑魚蛋，還會從地上撿到精華', gives: { haste: 4, luck: 10 }, speed: 2, weight: 0, colour: '#ffb04a' },
 };
 export const MOUNT_IDS = Object.keys(MOUNTS) as MountId[];
 export const RIDE = {
@@ -31,15 +39,20 @@ export const RIDE = {
   heal: 0.015, mana: 4, sneak: 0.35, jump: 1.7, sniff: 1400, magnet: 3.2,
   trample: { every: 0.35, r: 24, damage: 16 }, trail: { every: 0.22, r: 17, dur: 1.8 },
   shell: 0.5, claw: { every: 0.65, r: 62, damage: 15 }, feast: 0.04, along: { r: 220, pace: 1.6 }, coin: 7, roar: { every: 5, r: 125, damage: 14 }, glide: 2.4, star: { every: 1.3, r: 250, damage: 20 },
+  thunder: { every: 2, reach: 210, r: 34, damage: 26 }, gate: { every: 3, reach: 120, r: 46, damage: 20 }, glow: 260, broth: { every: 0.7, damage: 9 },
   /** Chance that a chest holds one, that a vault does, and after how many chests without one it is certain. */
   chest: 0.07, vault: 0.25, sure: 12,
 };
 
 // ---- outfits ----
 
-export type SkinId = 'plain' | 'bunny' | 'bubble' | 'shrimp' | 'egg' | 'lion' | 'neon' | 'cake' | 'peacock' | 'moon' | 'flame' | 'galaxy';
+export type SkinId = 'plain' | 'bunny' | 'bubble' | 'shrimp' | 'egg' | 'lion' | 'neon' | 'cake' | 'peacock' | 'moon' | 'flame' | 'galaxy'
+  | 'steamer' | 'shutter' | 'lantern' | 'well' | 'jade' | 'hawker' | 'weather' | 'arcade';
 /** Something a hero has done, and how often. */
-export type FeatId = 'kill' | 'boss' | 'chest' | 'mount' | 'fall' | 'down' | 'joke' | 'duel' | 'lost' | 'dig' | 'secret' | 'help' | 'dance' | 'buy' | 'seal' | 'clean' | 'level' | 'ride' | 'jump' | 'land';
+export type FeatId = 'kill' | 'boss' | 'chest' | 'mount' | 'fall' | 'down' | 'joke' | 'duel' | 'lost' | 'dig' | 'secret' | 'help' | 'dance' | 'buy' | 'seal' | 'clean' | 'level' | 'ride' | 'jump' | 'land'
+  | 'mix' | 'dodge' | 'ult' | 'feed' | 'gem' | 'keep' | 'craft' | 'named' | 'part' | 'charge' | 'duo' | 'wild' | 'play'
+  // Chapters of the old stories, sacred beasts won over, each of them, and the one with the cart.
+  | 'tale' | 'beast' | 'azure' | 'tiger' | 'scarlet' | 'deep' | 'qilin' | 'rover';
 export interface Goal { feat: FeatId; n: number }
 export interface Skin { name: string; about: string; /** Free without it. */ need?: Goal; colours: [string, string] }
 export const SKINS: Record<SkinId, Skin> = {
@@ -55,6 +68,14 @@ export const SKINS: Record<SkinId, Skin> = {
   peacock: { name: '孔雀華服', about: '開屏時請後退兩步', need: { feat: 'seal', n: 15 }, colours: ['#1f9a8a', '#5a5ae0'] },
   moon: { name: '九尾月狐', about: '月圓的晚上，尾巴會自己數一次', need: { feat: 'secret', n: 2 }, colours: ['#e8ecff', '#9ab0ff'] },
   galaxy: { name: '銀河禮服', about: '把七片大地的夜空縫在一起', need: { feat: 'land', n: 7 }, colours: ['#5a3ac0', '#ffd8ff'] },
+  steamer: { name: '蒸籠龍袍', about: '頭上頂著一籠，打開會見到自己', need: { feat: 'azure', n: 1 }, colours: ['#4ac8a0', '#f0d8a0'] },
+  shutter: { name: '鐵閘虎將', about: '拉下來就是盔甲，拉上去就是開工', need: { feat: 'tiger', n: 1 }, colours: ['#e8ecf4', '#5a6478'] },
+  lantern: { name: '燈籠朱衣', about: '走到哪裡，哪裡就是元宵', need: { feat: 'scarlet', n: 1 }, colours: ['#ff4a2a', '#ffd24a'] },
+  well: { name: '古井玄袍', about: '背著一口井，口渴不用問人', need: { feat: 'deep', n: 1 }, colours: ['#2a4a5a', '#8ad0c8'] },
+  jade: { name: '踏星麟裳', about: '走過的地方會開花，記得回頭看', need: { feat: 'qilin', n: 1 }, colours: ['#ffe08a', '#9af0c8'] },
+  hawker: { name: '走鬼檔主', about: '聽到「走呀」要識得跑', need: { feat: 'rover', n: 2 }, colours: ['#ffb04a', '#3a6ad0'] },
+  weather: { name: '天文台台長', about: '預測永遠準確，不過是昨天的', need: { feat: 'wild', n: 60 }, colours: ['#6ac0ff', '#fff0a0'] },
+  arcade: { name: '機舖波鞋王', about: '手心有個代幣的印，洗不掉', need: { feat: 'play', n: 6 }, colours: ['#a06aff', '#6affc0'] },
 };
 export const SKIN_IDS = Object.keys(SKINS) as SkinId[];
 
@@ -94,6 +115,36 @@ export const TITLES = {
   sleepless: { name: '不用睡覺的人', about: '等級 90', need: { feat: 'level', n: 90 }, gives: { hp: 40, mana: 30 }, colour: '#ff6a5a' },
   sky: { name: '飛天遁地', about: '走過全部十片大地', need: { feat: 'land', n: 10 }, gives: { speed: 5, luck: 15, hp: 25 }, colour: '#ff6a5a' },
   map: { name: '人形地圖', about: '走過七片大地', need: { feat: 'land', n: 7 }, gives: { speed: 3, luck: 10 }, colour: '#ffc14a' },
+  mixer: { name: '人手攪拌機', about: '引發屬性反應 60 次', need: { feat: 'mix', n: 60 }, gives: { magic: 3 }, colour: '#8ae0ff' },
+  chemist: { name: '夜市化學家', about: '引發屬性反應 600 次', need: { feat: 'mix', n: 600 }, gives: { magic: 7, mana: 15 }, colour: '#b0f050' },
+  eel: { name: '滑過鱔', about: '完美閃避 40 次', need: { feat: 'dodge', n: 40 }, gives: { stamina: 15 }, colour: '#8ad8c0' },
+  ghost: { name: '不在服務範圍', about: '完美閃避 400 次', need: { feat: 'dodge', n: 400 }, gives: { speed: 4, crit: 4 }, colour: '#d8d0ff' },
+  fireworks: { name: '天天過節', about: '放大招 50 次', need: { feat: 'ult', n: 50 }, gives: { power: 2, magic: 2 }, colour: '#ff9ad0' },
+  nanny: { name: '坐騎保母', about: '餵坐騎 25 次', need: { feat: 'feed', n: 25 }, gives: { heal: 8 }, colour: '#ffd0a0' },
+  gourmet: { name: '大胃王的經紀人', about: '餵坐騎 160 次', need: { feat: 'feed', n: 160 }, gives: { hp: 25, heal: 8 }, colour: '#ffa04a' },
+  jewel: { name: '閃到要戴墨鏡', about: '撿到 15 顆寶石', need: { feat: 'gem', n: 15 }, gives: { luck: 6, critdmg: 5 }, colour: '#a0f8ff' },
+  exes: { name: '遺物保管員', about: '得到 5 件 Boss 專屬裝備', need: { feat: 'keep', n: 5 }, gives: { power: 3, hp: 10 }, colour: '#d79bff' },
+  museum: { name: '一人博物館', about: '得到 18 件 Boss 專屬裝備', need: { feat: 'keep', n: 18 }, gives: { power: 5, magic: 5, hp: 15 }, colour: '#ffd24a' },
+  fitter: { name: '裝修師傅', about: '重鑄、強化或重洗裝備 40 次', need: { feat: 'craft', n: 40 }, gives: { armor: 3 }, colour: '#d0b090' },
+  namer: { name: '專打有名有姓', about: '打倒 30 隻有名字的怪', need: { feat: 'named', n: 30 }, gives: { critdmg: 10 }, colour: '#ffb04a' },
+  breaker: { name: '拆件工人', about: '打爛 25 個 Boss 部位', need: { feat: 'part', n: 25 }, gives: { power: 4 }, colour: '#ff8a6a' },
+  hog: { name: '馬路之虎', about: '騎著坐騎打倒 150 隻怪', need: { feat: 'charge', n: 150 }, gives: { speed: 3, power: 2 }, colour: '#ffc83a' },
+  twins: { name: '孖公仔', about: '兩個人合體放大招 5 次', need: { feat: 'duo', n: 5 }, gives: { haste: 3, cool: 3 }, colour: '#ffe8a0' },
+  butcher: { name: '殺到手軟', about: '擊倒 9000 隻怪', need: { feat: 'kill', n: 9000 }, gives: { power: 6, leech: 1 }, colour: '#ff4a5a' },
+  broke: { name: '月光族', about: '在商人那裡買 30 次', need: { feat: 'buy', n: 30 }, gives: { luck: 15 }, colour: '#e8e0b0' },
+  roadwork: { name: '掘路工程', about: '挖開 50 處閃光的土', need: { feat: 'dig', n: 50 }, gives: { luck: 10, stamina: 10 }, colour: '#ffb84a' },
+  immortal: { name: '時間去哪了', about: '等級 150', need: { feat: 'level', n: 150 }, gives: { hp: 50, power: 4, magic: 4 }, colour: '#ffffff' },
+  handrail: { name: '人肉扶手', about: '救起隊友 40 次', need: { feat: 'help', n: 40 }, gives: { heal: 20, armor: 2 }, colour: '#a0ffb0' },
+  hazard: { name: '地形殺手', about: '用草、雷、潮、沙這些地形傷到怪 25 次', need: { feat: 'wild', n: 25 }, gives: { area: 4 }, colour: '#8ae07a' },
+  disaster: { name: '天災代理人', about: '用地形傷到怪 250 次', need: { feat: 'wild', n: 250 }, gives: { area: 8, magic: 4 }, colour: '#6ac0ff' },
+  claw: { name: '夾公仔聖手', about: '玩贏攤位遊戲 2 次', need: { feat: 'play', n: 2 }, gives: { luck: 6 }, colour: '#ffa0e0' },
+  barred: { name: '攤主黑名單', about: '玩贏攤位遊戲 12 次', need: { feat: 'play', n: 12 }, gives: { luck: 12, crit: 3 }, colour: '#c08aff' },
+  listener: { name: '聽故事不付錢', about: '完成 3 章傳說', need: { feat: 'tale', n: 3 }, gives: { mana: 15 }, colour: '#d8c8a0' },
+  teller: { name: '說書人', about: '完成 10 章傳說', need: { feat: 'tale', n: 10 }, gives: { cool: 5, mana: 15 }, colour: '#ffd88a' },
+  tamed: { name: '神獸的朋友', about: '打贏 1 隻神獸', need: { feat: 'beast', n: 1 }, gives: { power: 3, magic: 3 }, colour: '#4ac8a0' },
+  five: { name: '五福臨門', about: '五隻神獸都打贏過', need: { feat: 'beast', n: 5 }, gives: { power: 6, magic: 6, luck: 20 }, colour: '#ffd86a' },
+  customer: { name: '熟客仔', about: '打贏走鬼大王 1 次', need: { feat: 'rover', n: 1 }, gives: { speed: 2 }, colour: '#ffb04a' },
+  menace: { name: '小販的惡夢', about: '打贏走鬼大王 8 次', need: { feat: 'rover', n: 8 }, gives: { speed: 4, power: 4 }, colour: '#ff6a3a' },
 } satisfies Record<string, Title>;
 export type TitleId = keyof typeof TITLES;
 export const TITLE_IDS = Object.keys(TITLES) as TitleId[];

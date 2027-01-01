@@ -271,7 +271,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
   ];
   /** What fills the holes of this land. */
   const fluidAt = (p: Point): FluidKind => (style === 'plates' ? (biomeAt(p) === 'frost' ? 'water' : 'lava')
-    : style === 'caves' ? (biomeAt(p) === 'blight' ? 'water' : 'pit') : (style === 'city' && biomeAt(p) === 'oasis') || style === 'market' ? 'water' : 'pit');
+    : style === 'caves' ? (biomeAt(p) === 'blight' ? 'water' : 'pit') : (style === 'city' && biomeAt(p) === 'oasis') || style === 'market' || style === 'maze' ? 'water' : 'pit');
   const near = plan.shrines[0];
   const shape = plains ? null : shapeLand({
     style, w, h, seed, roads: plan.roads, rivers: plan.rivers, lakes: plan.lakes, fluidAt,
@@ -524,7 +524,8 @@ function buildLand(plan: LandPlan, bare = false): Land {
     // Roads are for travelling. Whoever wants a fight leaves them.
     if (dens.within(p, (roadGap(p) < DENS.verge ? DENS.road : DENS.wild) * tight) || !reach(p)) continue;
     const biome = biomeAt(p);
-    const { packs: choices, level } = BIOME[biome];
+    const { level } = BIOME[biome];
+    const choices = plan.dwellers?.[biome] ?? BIOME[biome].packs;
     // Most packs bring a crowd of small ones. Some are nothing but small ones.
     const { crowd } = BIOME[biome];
     const small = (n: number) => Array.from({ length: n }, () => crowd[Math.floor(rand() * crowd.length)]);
@@ -606,7 +607,8 @@ function buildLand(plan: LandPlan, bare = false): Land {
   // Every cage has its own guards.
   for (const f of guard) {
     const biome = biomeAt(f);
-    const { packs: choices, level, crowd } = BIOME[biome];
+    const { level, crowd } = BIOME[biome];
+    const choices = plan.dwellers?.[biome] ?? BIOME[biome].packs;
     kept.push({ x: f.x, y: f.y + 40, kinds: [...choices[Math.floor(rand() * choices.length)], ...choices[Math.floor(rand() * choices.length)], ...Array.from({ length: 6 }, (_, i) => crowd[i % crowd.length])], level: level + EVENT.levels });
   }
   // A last look with the true width of a player: whatever hides behind too narrow a gap moves to the nearest open spot.

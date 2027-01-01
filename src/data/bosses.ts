@@ -387,12 +387,118 @@ export const BOSSES: Record<BossId, BossPlan> = {
         moves: [{ do: 'mix', with: [{ do: 'close', n: 4 }, { do: 'bounce', n: 8 }], name: '海底撈月' }, { do: 'mix', with: [{ do: 'board', n: 4 }, { do: 'burst', n: 4 }], name: '滿桌' }, { do: 'stop', n: 3, name: '時間到，亮牌' }, { do: 'mix', with: [{ do: 'mirror', time: 5 }, { do: 'march', arms: 6 }], name: '天翻地覆' }, { do: 'hop', n: 5, rings: 2, name: '拍桌' }, { do: 'split', name: '拆牌' }, { do: 'mix', with: [{ do: 'hands', n: 12, arms: 2 }, { do: 'marks', n: 3 }], name: '十三么' }] },
     ],
   },
+  // ---- the sacred beasts, and somebody with a cart ----
+  /** Comes out of a steamer and goes straight up. */
+  azure: {
+    id: 'azure', name: '青龍・蒸雲', title: '睡在蒸籠裡三百年，剛剛好熟', hp: 3600, damage: 24, radius: 24, speed: 62, gap: 70, colour: 0x4ac8a0, sky: 'water', block: 'coral',
+    forms: [
+      { name: '青龍・出籠', title: '蓋子頂不住了', radius: 26, speed: 70, colour: 0x3aa8e8 },
+      { name: '青龍・萬里', title: '整片天都是牠的點心紙', radius: 29, speed: 80, colour: 0xe8d04a },
+    ],
+    stages: [
+      { at: 1, quick: 1, pause: 0.85, moves: [{ do: 'drift', n: 4, name: '雲海' }, { do: 'dive', n: 2, name: '穿雲' }, { do: 'fan', n: 3 }, { do: 'curl', arms: 3, time: 2.6, name: '捲蒸氣' }] },
+      { at: 0.75, quick: 0.92, pause: 0.74, first: { do: 'gloom', time: 9, name: '滿場蒸氣' },
+        moves: [{ do: 'dive', n: 3, name: '穿雲' }, { do: 'march', arms: 4, name: '逐籠開' }, { do: 'seek', n: 5, name: '灌湯珠' }, { do: 'drift', n: 5, name: '雲海' }] },
+      { at: 0.5, form: 1, quick: 0.86, pause: 0.64, first: { do: 'comet', n: 3, name: '掟蒸籠' },
+        moves: [{ do: 'comet', n: 4, name: '掟蒸籠' }, { do: 'dive', n: 3, name: '穿雲' }, { do: 'walls', n: 4, name: '點心牆' }, { do: 'mix', with: [{ do: 'curl', arms: 3, time: 3 }, { do: 'rain', n: 5 }], name: '大風大雨' }] },
+      { at: 0.24, form: 2, grow: 0.15, twist: ['還未收市', '牠把剩下的蒸氣一口吸回去，血條變長了'], quick: 0.79, pause: 0.52,
+        moves: [{ do: 'dive', n: 4, name: '穿雲' }, { do: 'star', n: 4, name: '八方來風' }, { do: 'march', arms: 6, name: '逐籠開' }, { do: 'mix', with: [{ do: 'sweep', arms: 2, time: 3.4 }, { do: 'rain', n: 6 }], name: '龍吸水' }] },
+    ],
+  },
+  /** White as paint, and its stripes roll down like shop shutters. */
+  tiger: {
+    id: 'tiger', name: '白虎・鐵閘', title: '十點收舖，過時不候', hp: 4600, damage: 29, radius: 25, speed: 78, gap: 46, colour: 0xe8ecf4, sky: 'sword', block: 'anvil',
+    forms: [
+      { name: '白虎・通宵', title: '閘門只拉了一半', radius: 27, speed: 88, colour: 0x8ab0ff },
+      { name: '白虎・拆閘', title: '今晚誰都別想落閘', radius: 30, speed: 98, colour: 0xff8a3a },
+    ],
+    stages: [
+      { at: 1, quick: 1, pause: 0.75, moves: [{ do: 'charge', n: 2, name: '撲' }, { do: 'hop', n: 2, rings: 1, name: '震閘' }, { do: 'grid', n: 2, name: '鐵閘花' }, { do: 'discs', n: 3, name: '飛爪' }] },
+      { at: 0.76, quick: 0.9, pause: 0.64, first: { do: 'walls', n: 5, name: '落閘' },
+        moves: [{ do: 'charge', n: 3, name: '撲' }, { do: 'fence', n: 2, name: '半掩門' }, { do: 'blink', name: '閃身入閘' }, { do: 'grid', n: 3, name: '鐵閘花' }] },
+      { at: 0.5, form: 1, quick: 0.84, pause: 0.55, first: { do: 'army', kinds: ['horn', 'mite', 'mite', 'mite'], name: '街坊貓' },
+        moves: [{ do: 'discs', n: 6, name: '飛爪' }, { do: 'charge', n: 4, name: '撲' }, { do: 'mix', with: [{ do: 'grid', n: 3 }, { do: 'chase', n: 2 }], name: '夜市清場' }, { do: 'pound', rings: 2, name: '拍檯' }] },
+      { at: 0.22, form: 2, quick: 0.76, pause: 0.42, moves: [{ do: 'charge', n: 5, name: '撲' }, { do: 'close', name: '拉閘收舖' }, { do: 'mix', with: [{ do: 'star', n: 3 }, { do: 'marks', n: 2 }], name: '火花四濺' }, { do: 'blink', name: '閃身入閘' }] },
+    ],
+  },
+  /** Its tail is a street of lanterns. */
+  scarlet: {
+    id: 'scarlet', name: '朱雀・燈籠', title: '提著燈等了很久，等到自己著火', hp: 5000, damage: 30, radius: 23, speed: 66, gap: 90, colour: 0xff5a3a, sky: 'fire', block: 'thorn',
+    forms: [
+      { name: '朱雀・元宵', title: '燈謎猜錯要罰', radius: 25, speed: 72, colour: 0xffa03a },
+      { name: '朱雀・重燃', title: '灰還是熱的', radius: 28, speed: 80, colour: 0xff4a9a },
+    ],
+    stages: [
+      { at: 1, quick: 1, pause: 0.72, moves: [{ do: 'spiral', arms: 3, time: 2.6, name: '燈舞' }, { do: 'dive', n: 2, name: '俯衝' }, { do: 'rain', n: 6, field: 'fire', name: '灑金' }, { do: 'chase', n: 2, name: '火尾' }] },
+      { at: 0.78, quick: 0.91, pause: 0.62, first: { do: 'totems', n: 3, totem: 'gun', name: '掛燈籠' },
+        moves: [{ do: 'seek', n: 6, name: '燈引' }, { do: 'dive', n: 3, name: '俯衝' }, { do: 'spiral', arms: 4, time: 3, name: '燈舞' }, { do: 'safe', n: 2, name: '猜燈謎' }] },
+      { at: 0.55, form: 1, quick: 0.85, pause: 0.55, first: { do: 'chase', n: 4, name: '火尾' },
+        moves: [{ do: 'mix', with: [{ do: 'spiral', arms: 3, time: 3 }, { do: 'rain', n: 7, field: 'fire' }], name: '滿街花火' }, { do: 'comet', n: 4, field: 'fire', name: '燈落' }, { do: 'swap', name: '換燈' }, { do: 'dive', n: 3, name: '俯衝' }] },
+      { at: 0.04, form: 2, fake: true, refill: 0.8, soft: 1.5, twist: ['燈熄了……？', '灰裡還有一點紅。牠又燒起來了'], quick: 0.77, pause: 0.44,
+        moves: [{ do: 'mix', with: [{ do: 'curl', arms: 4, time: 3 }, { do: 'chase', n: 3 }], name: '浴火' }, { do: 'dive', n: 4, name: '俯衝' }, { do: 'march', arms: 6, name: '長街燈會' }, { do: 'rain', n: 9, field: 'fire', name: '灑金' }, { do: 'safe', n: 3, name: '猜燈謎' }] },
+    ],
+  },
+  /** An old well on the back of something older, and the snake that lives in it. */
+  deep: {
+    id: 'deep', name: '玄武・深井', title: '背著一口井，井裡有人回話', hp: 6000, damage: 32, radius: 29, speed: 40, gap: 50, colour: 0x3a6a8a, sky: 'ice', block: 'rock',
+    forms: [
+      { name: '玄武・蛇醒', title: '井裡那位自己爬出來了', radius: 31, speed: 48, colour: 0x6a4ac0 },
+      { name: '玄武・倒井', title: '把整口井倒過來，慢慢倒', radius: 34, speed: 54, colour: 0x3ae0d0 },
+    ],
+    stages: [
+      { at: 1, quick: 1, pause: 0.85, moves: [{ do: 'pound', rings: 2, name: '坐低' }, { do: 'shell', name: '縮殼' }, { do: 'burst', n: 3 }, { do: 'arms', n: 3, name: '蛇頭' }] },
+      { at: 0.78, quick: 0.92, pause: 0.74, first: { do: 'totems', n: 2, totem: 'guard', name: '井欄' },
+        moves: [{ do: 'pull', name: '落井' }, { do: 'arms', n: 4, name: '蛇頭' }, { do: 'discs', n: 4, name: '滾石磨' }, { do: 'pound', rings: 2, name: '坐低' }] },
+      { at: 0.55, form: 1, quick: 0.86, pause: 0.64, first: { do: 'eggs', kinds: ['puff', 'mite', 'mite'], n: 2, name: '蛇蛋' },
+        moves: [{ do: 'tether', n: 2, name: '蛇纏' }, { do: 'cage', n: 3, name: '蛇盤' }, { do: 'mix', with: [{ do: 'burst', n: 3 }, { do: 'marks', n: 2 }], name: '井水倒灌' }, { do: 'discs', n: 6, name: '滾石磨' }] },
+      { at: 0.25, form: 2, quick: 0.8, pause: 0.54, first: { do: 'sacrifice', name: '補殼' },
+        moves: [{ do: 'pull', name: '落井' }, { do: 'hop', n: 4, rings: 2, name: '翻身' }, { do: 'arms', n: 5, name: '蛇頭' }, { do: 'mix', with: [{ do: 'sweep', arms: 2, time: 4 }, { do: 'burst', n: 3 }], name: '井底看天' }, { do: 'shell', name: '縮殼' }] },
+    ],
+  },
+  /** Walks without stepping on anything. Until now. */
+  qilin: {
+    id: 'qilin', name: '麒麟・踏星', title: '牠走路從來不踩草，今天破例', hp: 7200, damage: 36, radius: 26, speed: 74, gap: 70, colour: 0xffd86a, sky: 'star', block: 'moon',
+    forms: [
+      { name: '麒麟・送子', title: '送你的，不准退', radius: 28, speed: 82, colour: 0x8ae0ff },
+      { name: '麒麟・四象', title: '四位朋友都借了一點給牠', radius: 31, speed: 90, colour: 0xff8ae0 },
+    ],
+    stages: [
+      { at: 1, quick: 0.96, pause: 0.68, moves: [{ do: 'hop', n: 3, rings: 1, name: '踏星' }, { do: 'charge', n: 3, name: '角' }, { do: 'star', n: 3, name: '玉書' }, { do: 'bounce', n: 5, name: '彩球' }] },
+      { at: 0.8, quick: 0.9, pause: 0.6, first: { do: 'board', n: 2, name: '天圓地方' },
+        moves: [{ do: 'board', n: 2, name: '天圓地方' }, { do: 'march', arms: 5, name: '百子千孫' }, { do: 'hop', n: 4, rings: 1, name: '踏星' }, { do: 'discs', n: 5, name: '金鱗' }] },
+      { at: 0.6, form: 1, quick: 0.84, pause: 0.54, first: { do: 'clones', n: 3, name: '哪隻才有影子' },
+        moves: [{ do: 'mix', with: [{ do: 'bounce', n: 6 }, { do: 'marks', n: 2 }], name: '撒喜糖' }, { do: 'charge', n: 4, name: '角' }, { do: 'clones', n: 3, name: '分身送禮' }, { do: 'cover', name: '天光' }] },
+      { at: 0.4, form: 1, quick: 0.79, pause: 0.48, first: { do: 'mirror', time: 6, name: '天地倒轉' },
+        moves: [{ do: 'star', n: 5, name: '玉書' }, { do: 'rewind', n: 2, name: '回頭路' }, { do: 'mix', with: [{ do: 'curl', arms: 4, time: 3 }, { do: 'comet', n: 3 }], name: '星塵' }, { do: 'hop', n: 5, rings: 1, name: '踏星' }] },
+      { at: 0.05, form: 2, fake: true, refill: 0.85, soft: 1.6, twist: ['牠跪下了……？', '牠只是在行禮。四位朋友把力氣借給了牠'], quick: 0.72, pause: 0.38,
+        moves: [{ do: 'dive', n: 3, name: '借青龍的雲' }, { do: 'discs', n: 7, name: '借白虎的爪' }, { do: 'mix', with: [{ do: 'chase', n: 3 }, { do: 'sweep', arms: 3, time: 3.6 }], name: '借朱雀的火' }, { do: 'arms', n: 5, name: '借玄武的蛇' }, { do: 'hop', n: 5, rings: 2, name: '踏星' }] },
+    ],
+  },
+  /** Never in the same place twice, and never forgets a face. */
+  rover: {
+    id: 'rover', name: '走鬼大王・阿走', title: '推著全部家當，逃了一輩子', hp: 4200, damage: 27, radius: 24, speed: 80, gap: 60, colour: 0xe0a050, sky: 'anvil', block: 'rock',
+    forms: [
+      { name: '走鬼大王・開檔', title: '架生全部拿出來了', radius: 26, speed: 86, colour: 0xff8a4a },
+      { name: '走鬼大王・冇得走', title: '後面是牆，前面是你', radius: 28, speed: 96, colour: 0xff4a4a },
+    ],
+    stages: [
+      { at: 1, quick: 1, pause: 0.75, moves: [{ do: 'charge', n: 3, name: '推車過來' }, { do: 'bounce', n: 4, name: '滾魚蛋' }, { do: 'drop', n: 3, name: '跌嘢' }, { do: 'fan', n: 3 }] },
+      { at: 0.75, quick: 0.9, pause: 0.64, first: { do: 'mines', n: 6, name: '滿地釘' },
+        moves: [{ do: 'mines', n: 6, name: '滿地釘' }, { do: 'swap', name: '調虎離山' }, { do: 'charge', n: 4, name: '推車過來' }, { do: 'comet', n: 3, field: 'fire', name: '潑熱油' }] },
+      { at: 0.5, form: 1, quick: 0.84, pause: 0.55, first: { do: 'echo', n: 1 },
+        moves: [{ do: 'echo', n: 1, name: '抄人哋招牌菜' }, { do: 'bounce', n: 7, name: '滾魚蛋' }, { do: 'eggs', kinds: ['mimic', 'puff', 'puff'], n: 2, name: '賣剩貨' }, { do: 'mix', with: [{ do: 'rain', n: 7, field: 'fire' }, { do: 'fan', n: 3 }], name: '爆鑊' }] },
+      { at: 0.22, form: 2, quick: 0.77, pause: 0.44, moves: [{ do: 'charge', n: 5, name: '推車過來' }, { do: 'echo', n: 2, name: '抄人哋招牌菜' }, { do: 'mix', with: [{ do: 'bounce', n: 6 }, { do: 'chase', n: 2 }], name: '執笠大平賣' }, { do: 'mines', n: 8, name: '滿地釘' }] },
+    ],
+  },
 };
 
 /** Three that stand or fall together: how long one lies before the others help it up, how often, and with how much health. */
 export const TRIO = { wait: 20, times: 2, back: 0.3, pause: [1, 1.25, 1.6] };
 /** Whoever remembers other bosses has never met these. */
-export const LATER: BossId[] = ['tick', 'neon', 'red', 'green', 'white', 'triad'];
+export const LATER: BossId[] = ['tick', 'neon', 'red', 'green', 'white', 'triad', 'azure', 'tiger', 'scarlet', 'deep', 'qilin', 'rover'];
+/** Wait somewhere off the road, and only for whoever has followed their trail. */
+export const BEAST_IDS = ['azure', 'tiger', 'scarlet', 'deep', 'qilin'] as const;
+export type BeastId = (typeof BEAST_IDS)[number];
 /** Bodies that the last one falls apart into. */
 export const PARTS: BossId[] = ['red', 'green', 'white'];
 

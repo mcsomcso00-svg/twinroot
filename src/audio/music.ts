@@ -1,6 +1,8 @@
 // Background music, written as short original loops and played by a small synthesiser. No sound files.
 
-export type Mood = 'title' | 'grass' | 'wood' | 'water' | 'sun' | 'moon' | 'fire' | 'dark' | 'time' | 'dream' | 'star' | 'fight' | 'boss' | 'rage' | 'dance' | 'victory';
+export type Mood = 'title' | 'grass' | 'wood' | 'water' | 'sun' | 'moon' | 'fire' | 'dark' | 'time' | 'dream' | 'star' | 'fight' | 'boss' | 'rage' | 'dance' | 'victory'
+  // Resting places, markets, chapters of a story, and fights that do not all sound the same.
+  | 'camp' | 'market' | 'tale' | 'guard' | 'quiz' | 'skirmish' | 'brawl' | 'captain' | 'duel' | 'beast' | 'myth' | 'rover' | 'crown' | 'nightmare';
 
 interface Song {
   /** Beats a minute. */
@@ -47,6 +49,26 @@ export const SONGS: Record<Mood, Song> = {
   rage: { pace: 178, root: 47, scale: MINOR, chords: [0, 5, 6, 0, 3, 5, 4, 4], tune: ['7.9.11.9.', '9-7.5.7.', '10.8.6.8.', '7.7.9.11.', '10.10.8.7.', '9.9.7.5.', '8.6.8.11.', '11-11-8-..'], lead: 'square', drums: 'xhksxhkkxhksxsss', bass: '0070077000700747', sparkle: true },
   dance: { pace: 128, root: 55, scale: MAJOR, chords: [0, 5, 3, 4], tune: ['7.7.9.7.', '5.5.7.4.', '3.5.7.8.', '9.8.6.4.'], lead: 'square', drums: 'k.h.s.h.k.hks.h.', bass: '0.7.0.7.', sparkle: true },
   victory: { pace: 100, root: 57, scale: MAJOR, chords: [0, 3, 4, 0], tune: ['4.4.4-7-', '9---7...', '8.7.6-8-', '11----...'], lead: 'triangle', drums: 'k...s...k.k.s...', bass: '0-4-7-4-', sparkle: true },
+  // By the fire, and where things are sold: a slow lullaby and a cha-cha with too much cowbell.
+  camp: { pace: 80, root: 55, scale: PENTA, chords: [0, 3, 2, 0], tune: ['2---4-3-', '5---4...', '3-2-1-2-', '0---....'], lead: 'sine', drums: '............h...', bass: '0---4---', sparkle: true },
+  market: { pace: 124, root: 53, scale: MAJOR, chords: [0, 0, 3, 4, 0, 5, 1, 4], tune: ['4.44.5.7', '..7.5.4.', '5.55.7.8', '..8.7.6.', '9.7.9.7.', '..5.7.5.', '3.33.5.3', '6.5.4...'], lead: 'square', drums: 'k.hhs.h.k.hhs.hs', bass: '0..4.70.', sparkle: true },
+  // Something sneaks around: short notes, long gaps.
+  tale: { pace: 116, root: 52, scale: DORIAN, chords: [0, 0, 5, 3], tune: ['0.2.4...', '4.3.2...', '5.4.5.7.', '6...4...'], lead: 'triangle', drums: 'k..h..k.h..hs..h', bass: '0..4..0.', sparkle: true },
+  guard: { pace: 134, root: 48, scale: MINOR, chords: [0, 0, 5, 5, 3, 3, 4, 4], tune: ['0.0.0.2.', '4.4.3.2.', '5.5.5.7.', '8-7-5...', '3.3.3.5.', '7.7.5.3.', '4.4.6.8.', '8-6-4...'], lead: 'square', drums: 'k.hhk.hhk.hhkshh', bass: '00700070', sparkle: false },
+  quiz: { pace: 108, root: 55, scale: LYDIAN, chords: [0, 1, 0, 4], tune: ['4.4.4.7.', '3.3.3.5.', '2.2.2.4.', '6...6...'], lead: 'sine', drums: 'h...h...h...h.h.', bass: '0...4...', sparkle: false },
+  // The same hurry in the middle lands and at the end of the sky.
+  skirmish: { pace: 146, root: 48, scale: DESERT, chords: [0, 0, 1, 1, 3, 3, 1, 0], tune: ['7.8.7.5.', '4-5-7...', '8.8.9.8.', '7.5.4...', '10.9.8.10.', '11-10-8...', '8.7.5.4.', '7---....'], lead: 'sawtooth', drums: 'x.hkshh.x.hks.hk', bass: '0070007000700470', sparkle: false },
+  brawl: { pace: 150, root: 52, scale: LYDIAN, chords: [0, 1, 4, 5, 0, 1, 2, 4], tune: ['7..9..11.', '10..8..7.', '11.11.9.7.', '9-11-9...', '7..9..11.', '11..10..8.', '9.9.7.9.', '11---8...'], lead: 'triangle', drums: 'x.h.shkhx.hks.hh', bass: '0.0070.00.007047', sparkle: true },
+  captain: { pace: 152, root: 50, scale: MINOR, chords: [0, 6, 5, 4], tune: ['7.7.77.9', '8-6-4...', '7.7.77.5', '4-6-8...'], lead: 'square', drums: 'x.ksx.ksx.ksxkss', bass: '0070070000700740', sparkle: false },
+  duel: { pace: 156, root: 52, scale: PENTA, chords: [0, 3, 0, 4], tune: ['7.8.7.5.', '8.10.8.7.', '7.8.10.11.', '9-7-5...'], lead: 'sawtooth', drums: 'x.hks.hkxkhks.ss', bass: '0070070700700707', sparkle: true },
+  // Drums like a festival for the sacred ones, higher with every body.
+  beast: { pace: 158, root: 50, scale: PENTA, chords: [0, 0, 3, 3, 4, 4, 3, 0], tune: ['7-8-9...', '11.9.8.7.', '10-9-8...', '8.7.5.4.', '9.9.11.9.', '8-9-11...', '10.9.8.7.', '7-----..'], lead: 'sawtooth', drums: 'xkkhskkhxkkhskss', bass: '0000700070007077', sparkle: true },
+  myth: { pace: 174, root: 52, scale: PENTA, chords: [0, 4, 3, 0, 1, 4, 3, 4], tune: ['11.11.9.11.', '9-8-7...', '10.10.8.10.', '9.8.7.5.', '8.9.11.9.', '11-9-11...', '10.9.8.10.', '11-----..'], lead: 'square', drums: 'xkshxkshxkshxsss', bass: '0070770000707707', sparkle: true },
+  // He runs. His wheels squeak. So does the melody.
+  rover: { pace: 168, root: 53, scale: MAJOR, chords: [0, 4, 0, 4, 3, 0, 4, 0], tune: ['7.9.7.9.', '8.6.4...', '7.9.11.9.', '8-6-....', '10.8.10.8.', '9.7.5...', '8.8.6.8.', '7.7.7...'], lead: 'square', drums: 'x.s.x.s.x.s.xsss', bass: '0.4.0.4.0.4.0.47', sparkle: true },
+  // The last bosses of the middle lands and beyond.
+  crown: { pace: 164, root: 43, scale: DESERT, chords: [0, 1, 0, 1, 3, 3, 1, 0], tune: ['7.8.9.8.', '7-5-4...', '7.8.9.11.', '8-9-8...', '10.9.8.7.', '8.10.11...', '9.8.7.5.', '7-----..'], lead: 'sawtooth', drums: 'xkhks.hkxkhks.ks', bass: '0077007000770747', sparkle: false },
+  nightmare: { pace: 168, root: 47, scale: DORIAN, chords: [0, 3, 6, 2, 5, 3, 1, 4], tune: ['11-9-7...', '10.9.8.10.', '9-8-6...', '9.11.9.7.', '8-7-5...', '10.10.8.7.', '8.9.10.11.', '11---9...'], lead: 'triangle', drums: 'x.hxs.hkx.xks.ss', bass: '0700070007000747', sparkle: true },
 };
 
 /** Reads one bar of a tune into eight entries: a number is a note, null a rest, '-' goes on. Steps of 10 and more have two digits. */
@@ -92,7 +114,13 @@ export class Music {
   /** From 0 to 1. */
   set volume(v: number) {
     this.level = v;
-    if (this.out) this.out.gain.value = v * LOUD;
+    if (this.out) this.out.gain.value = v * LOUD * (this.back ? 0.4 : 1);
+  }
+  private back = false;
+  /** Steps back while somebody speaks. */
+  duck(on: boolean) {
+    this.back = on;
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.level * LOUD * (on ? 0.4 : 1), this.ctx.currentTime, on ? 0.08 : 0.35);
   }
 
   /** Browsers only allow sound after a key press or a tap, so the effects hand over what they have opened. */

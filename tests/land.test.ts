@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '../src/data/bosses';
 import { CYCLE_LEVELS, LANDS, REWARD, RING } from '../src/data/land';
+import { BEAST_IDS } from '../src/data/tales';
 import { BIOMES, openLand } from '../src/sim/map';
 import { OpenWorld, readSave } from '../src/sim/openworld';
 import { idleCommand, type Command } from '../src/sim/types';
@@ -48,7 +49,9 @@ describe.each(LANDS.map((plan, index) => ({ plan, index, name: plan.name })))('$
 it('uses every region and every boss somewhere', () => {
   for (const b of BIOMES) expect(LANDS.some((l) => l.biomes[b]), b).toBe(true);
   const met = LANDS.flatMap((l) => l.sites.flatMap((s) => s.waves.flatMap((w) => w.bosses ?? [])));
-  expect(new Set(met)).toEqual(new Set(Object.keys(BOSSES)));
+  // The sacred ones and the one with the cart are met on the way, not at a root.
+  expect(met.some((b) => b === 'rover' || (BEAST_IDS as readonly string[]).includes(b))).toBe(false);
+  expect(new Set<string>([...met, ...BEAST_IDS, 'rover'])).toEqual(new Set(Object.keys(BOSSES)));
 });
 
 describe('exploring', () => {

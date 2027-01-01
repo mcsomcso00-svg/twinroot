@@ -78,7 +78,7 @@ export const WEAPONS: Record<WeaponKind, Melee | Shooter> = {
   },
   quad: {
     type: 'melee', name: '四刀流', about: '手上兩把，腳上兩把，打起來像風車',
-    time: [0.22, 0.22, 0.28, 0.28, 0.56], damage: [9, 9, 14, 14, 33], hits: [0.16, 0.66], range: 34, halfAngle: 1.2,
+    time: [0.23, 0.23, 0.29, 0.29, 0.58], damage: [8, 8, 11, 11, 26], hits: [0.16, 0.66], range: 34, halfAngle: 1.2,
     heavy: [4], cost: 5, comboWindow: 0.5, moveFactor: 0.56, lunge: 56, crit: 3,
     moves: ['right', 'left', 'kick', 'back', 'spin'], reach: [34, 34, 40, 40, 50], arc: [1.2, 1.2, 1, 1, Math.PI],
   },
@@ -97,15 +97,25 @@ export const WEAPONS: Record<WeaponKind, Melee | Shooter> = {
     time: [0.46, 0.46, 0.6], damage: [11, 11, 20], comboWindow: 0.7, speed: 285, life: 1.1, shot: 'orb', element: 'fire',
     count: 1, spread: 0, burst: [20, 36], pierce: [0, 0], home: 2.6, chain: 0, magic: 20, cost: 4, moveFactor: 0.7, crit: 0,
   },
+  tide: {
+    type: 'shoot', name: '水杖', about: '水泡把敵人打濕；第三發是大水球，炸開一圈',
+    time: [0.44, 0.44, 0.58], damage: [10, 10, 18], comboWindow: 0.7, speed: 265, life: 1.15, shot: 'drop', element: 'water',
+    count: 1, spread: 0, burst: [18, 34], pierce: [0, 0], home: 2.8, chain: 0, magic: 20, cost: 4, moveFactor: 0.74, crit: 0,
+  },
   frost: {
-    type: 'shoot', name: '冰杖', about: '冰錐會貫穿並讓敵人變慢，打久了會凍住',
-    time: [0.36, 0.36, 0.36, 0.5], damage: [8, 8, 8, 7], comboWindow: 0.6, speed: 340, life: 0.8, shot: 'ice', element: 'ice',
-    count: 1, spread: 0.2, burst: [0, 0], pierce: [1, 1], home: 2, chain: 0, magic: 20, cost: 4, moveFactor: 0.72, crit: 0,
+    type: 'shoot', name: '冰杖', about: '冰錐讓敵人變慢，打久了會凍住；第四發貫穿',
+    time: [0.38, 0.38, 0.38, 0.58], damage: [6.5, 6.5, 6.5, 4], comboWindow: 0.6, speed: 285, life: 0.8, shot: 'ice', element: 'ice',
+    count: 1, spread: 0.2, burst: [0, 0], pierce: [0, 1], home: 0.6, chain: 0, magic: 20, cost: 4, moveFactor: 0.55, crit: 0,
   },
   storm: {
     type: 'shoot', name: '雷杖', about: '閃電命中後會跳到旁邊的敵人身上',
     time: [0.42, 0.42, 0.56], damage: [12, 12, 20], comboWindow: 0.65, speed: 560, life: 0.5, shot: 'spark', element: 'storm',
     count: 1, spread: 0, burst: [0, 0], pierce: [0, 0], home: 4, chain: 2, magic: 20, cost: 4, moveFactor: 0.7, crit: 6,
+  },
+  gale: {
+    type: 'shoot', name: '風杖', about: '風刃又快又遠，貫穿好幾隻；第四發一次三把',
+    time: [0.34, 0.34, 0.34, 0.48], damage: [9, 9, 9, 8], comboWindow: 0.6, speed: 430, life: 0.75, shot: 'gust', element: 'wind',
+    count: 1, spread: 0.3, burst: [0, 0], pierce: [2, 3], home: 1.6, chain: 0, magic: 20, cost: 3.5, moveFactor: 0.82, crit: 4,
   },
   spirit: {
     type: 'shoot', name: '靈杖', about: '放出三顆會自己找敵人的靈光，傷害低但不用瞄準',
@@ -125,5 +135,5 @@ export const KICK = { time: 0.32, damage: 19, push: 330, r: 17, cost: 8, back: 1
 export const BURN = { time: 3, every: 0.5, damage: 3 };
 export const POISON = { time: 5, every: 0.5, damage: 2 };
 /** Slowed enemies walk at this share of their speed. Enough cold in a short time freezes them. */
-export const CHILL = { time: 2.6, slow: 0.5, boss: 0.82, full: 6, frozen: 1.3 };
+export const CHILL = { time: 2.6, slow: 0.92, boss: 0.95, full: 16, frozen: 1 };
 export const CRIT = 1.7;

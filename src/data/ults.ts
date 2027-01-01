@@ -3,8 +3,9 @@ import type { Perk, WeaponKind } from '../sim/types';
 
 export type UltId = 'blades' | 'rift' | 'skyfall' | 'faults' | 'shadow' | 'fans' | 'dragon' | 'forest' | 'arrows' | 'sunshot'
   | 'cross' | 'dance' | 'gate' | 'orbit' | 'wheel' | 'lotus' | 'sunfall' | 'serpent' | 'zero' | 'icicles' | 'wrath' | 'orb' | 'souls' | 'grove'
+  | 'flood' | 'maelstrom' | 'dragonrain' | 'tornadoes' | 'sickles' | 'eye'
   | 'verdict' | 'whirl' | 'nails' | 'moons' | 'steps' | 'kicks' | 'anchor' | 'crossbow' | 'procession' | 'snowball' | 'cage' | 'dolls';
-export type Infusion = 'none' | 'fire' | 'ice' | 'storm' | 'venom' | 'spirit';
+export type Infusion = 'none' | 'fire' | 'ice' | 'storm' | 'venom' | 'spirit' | 'water' | 'wind';
 
 export interface Ult { id: UltId; name: string; text: string }
 
@@ -54,6 +55,11 @@ export const ULTS: Record<WeaponKind, [Ult, Ult, Ult]> = {
     { id: 'serpent', name: '炎龍', text: '火龍繞著你盤旋，撞上什麼燒什麼' },
     { id: 'procession', name: '火雨行', text: '隕石排成一列往前走，走到哪裡砸到哪裡' },
   ],
+  tide: [
+    { id: 'flood', name: '大潮', text: '三道潮水從腳下往外推，一道比一道遠' },
+    { id: 'maelstrom', name: '大漩渦', text: '腳下轉出一個漩渦，把敵人一直往中間捲' },
+    { id: 'dragonrain', name: '水龍吟', text: '水柱追著敵人從地底衝上來，一共十二條' },
+  ],
   frost: [
     { id: 'zero', name: '絕對零度', text: '整個畫面結冰，敵人停住不動' },
     { id: 'icicles', name: '冰晶牢獄', text: '冰柱從天上落下，困住一大群' },
@@ -63,6 +69,11 @@ export const ULTS: Record<WeaponKind, [Ult, Ult, Ult]> = {
     { id: 'wrath', name: '雷神之怒', text: '十四道落雷，專挑血多的劈' },
     { id: 'orb', name: '雷球', text: '一顆雷球慢慢往前飄，不停放電' },
     { id: 'cage', name: '雷籠', text: '六根雷柱圍住敵人，柱子之間不停過電，最後往內收' },
+  ],
+  gale: [
+    { id: 'tornadoes', name: '三龍捲', text: '三道龍捲風自己找敵人，邊走邊捲' },
+    { id: 'sickles', name: '鐮鼬', text: '看不見的風刃在身邊亂切二十刀' },
+    { id: 'eye', name: '颱風眼', text: '你站在風眼裡，四周的敵人先被吸進來，再被拋出去' },
   ],
   spirit: [
     { id: 'souls', name: '百靈夜行', text: '十八隻靈體追著敵人跑，打中會補血' },
@@ -78,6 +89,8 @@ export const INFUSIONS: Record<Infusion, { name: string; text: string; colour: n
   storm: { name: '雷光', text: '電流跳到旁邊的敵人身上', colour: 0xffe860 },
   venom: { name: '劇毒', text: '讓敵人中毒', colour: 0xb0e050 },
   spirit: { name: '靈息', text: '打中敵人替兩個人補血', colour: 0xb0a0ff },
+  water: { name: '水氣', text: '把敵人弄濕，之後怕雷又怕冰', colour: 0x4ab8ff },
+  wind: { name: '風息', text: '把敵人吹開，碰到別的屬性會擴散', colour: 0xa8f0d8 },
 };
 /** Which special effects of a loadout turn into which element. */
 export const INFUSED_BY: [Perk, Infusion][] = [['ember', 'fire'], ['frostbite', 'ice'], ['static', 'storm'], ['venom', 'venom'], ['drain', 'spirit'], ['siphon', 'spirit']];

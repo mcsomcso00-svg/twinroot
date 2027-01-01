@@ -102,6 +102,7 @@ export class Hud {
   private quietUntil = 0;
   private landSeen = -1;
   private bannerUntil = 0;
+  private fightFrom = 0;
   private tipFrom = -1;
   private open = false;
   private lastKey = '';
@@ -565,6 +566,11 @@ export class Hud {
       this.bosses.append(row);
     }
     this.bosses.classList.toggle('many', w.lords.length > 2);
+    // On phones a fight has its own layout: small words at the side, nothing over the boss.
+    const fighting = w.phase === 'fight' || named.some((e) => e.boss);
+    if (!fighting) this.fightFrom = now;
+    this.root.classList.toggle('fighting', fighting);
+    this.root.classList.toggle('told', fighting && named.some((e) => e.boss) && now - this.fightFrom > 14000);
     named.forEach((e, i) => {
       const row = this.bosses.children[i] as HTMLElement;
       const [title, bar, cast, poise, limbs] = [...row.children] as HTMLElement[];

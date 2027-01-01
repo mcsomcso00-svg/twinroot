@@ -703,4 +703,4 @@ export function boss(id: BossId, pose: Pose, frame: number, form: number): Pix {
 export const bossFoot = (id: BossId, form: number, height: number) => (form ? (PAD.top + BOSS_FOOT[id] * (height - PAD.top)) / height : BOSS_FOOT[id]);
 /** Height of the feet inside each picture, as a share. The floating ones hang above it. */
 export const BOSS_FOOT: Record<BossId, number> = { mire: 0.957, bloom: 0.94, stump: 0.95, crown: 0.93, worm: 0.95, sun: 0.95, moon: 0.95, forge: 0.95, nameless: 0.95, spider: 0.95, kraken: 0.94, hare: 0.95, tick: 0.953, neon: 0.946, red: 0.948, green: 0.948, white: 0.948, triad: 0.954,
-  azure: 0.953, tiger: 0.953, scarlet: 0.954, deep: 0.955, qilin: 0.954, rover: 0.949 };
+  azure: 0.953, tiger: 0.953, scarlet: 0.954, deep: 0.955, qilin: 0.958, rover: 0.949 };

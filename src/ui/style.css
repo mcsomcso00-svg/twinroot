@@ -946,7 +946,7 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
   .half .keys { gap: 5px 7px; font-size: 13px; }
   .ending canvas { height: 30vh; }
 }
-@container half (max-height: 400px) {
+@container half (orientation: landscape) and (max-height: 400px) {
   .page.gear { --cell: clamp(34px, min(52cqw / 8 - 6px, 46px), 46px); grid-template: "stash detail" minmax(0, 1fr) / auto minmax(0, 1fr); }
   .stash { overflow: hidden auto; padding-right: 12px; }
   .grid.bag { max-height: none; overflow: visible; padding-right: 4px; }
@@ -990,7 +990,7 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
   .fingers .tab { padding: 9px 0; text-align: center; font-size: min(14px, 3.9cqw); }
   .fingers .seats { display: none; }
 }
-@container half (max-width: 520px) {
+@container half (orientation: portrait) and (max-width: 520px) {
   .page.gear { --cell: calc((100cqw - 70px) / 8); grid-template: "stash" auto "detail" minmax(110px, 1fr) / minmax(0, 1fr); overflow: auto; }
   .doll { display: none; }
   .split { grid-template-columns: 1fr; overflow: auto; }
@@ -1076,8 +1076,10 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
   .talelist { gap: 8px; margin-top: 8px; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
   .tale { grid-template-columns: 62px minmax(0, 1fr); padding: 8px; } .tale > img { width: 62px; height: 62px; }
 }
+.fingers .half .keys { flex-wrap: wrap; overflow: hidden auto; padding: 4px 3px 5px; gap: 8px; }
+.fingers .key.can { flex: 1 0 auto; min-height: 36px; display: grid; place-items: center; text-align: center; }
 /* Large words on a narrow screen: the whole page scrolls as one, and the keys stay in a single row below. */
-@container half (max-width: 520px) and (max-height: 690px) {
+@container half (orientation: portrait) and (max-width: 520px) and (max-height: 690px) {
   .page { overflow: hidden auto; }
   .page:not(.gear) { padding-right: 9px; }
   .page > * { flex: none; }
@@ -1089,26 +1091,26 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
   .nodes { min-height: 400px; }
   .branches b { font-size: 14px; white-space: nowrap; }
   .branches small { display: none; }
-  .half .keys { flex-wrap: nowrap; overflow: auto hidden; padding: 4px 3px 8px; }
-  .half .keys > * { flex: none; }
+  .fingers .half .keys { max-height: 33cqh; gap: 6px; font-size: 13px; }
+  .fingers .key.can { min-height: 32px; padding: 3px 7px; }
+  .half header { gap: 7px 10px; padding-bottom: 6px; }
+  .fingers .tab { padding: 7px 0; }
   /* What a choice does stays in sight while the choices scroll behind it. */
   .split > .side, .page.gear .detail { position: sticky; bottom: 0; z-index: 2; max-height: 34cqh; overflow: hidden auto; background: #1d1628; box-shadow: 0 -10px 14px rgba(18, 13, 28, .8); }
   .split > .nodes + .side .detail { order: 0; }
 }
 @container half (max-width: 310px) {
-  .page.gear { --cell: calc((100cqw - 66px) / 5); }
+  .page.gear { --cell: calc((100cqw - 88px) / 5); }
   .grid { grid-template-columns: repeat(5, var(--cell)); }
-  .grid.worn { grid-template-columns: repeat(4, var(--cell)); gap: 24px 16px; justify-content: center; }
+  .grid.worn { grid-template-columns: repeat(4, var(--cell)); gap: 24px 12px; justify-content: center; }
   .cell small { left: -10px; right: -10px; margin-top: 2px; }
 }
 .fingers .half .say.none { display: none; }
-@container half (max-width: 720px) and (max-height: 400px) {
+@container half (orientation: landscape) and (max-width: 720px) and (max-height: 400px) {
   .half header strong { display: none; }
   .half .words-size { margin-left: 0; }
   .half nav { flex: 1; min-width: 0; margin-left: 0; gap: 3px; }
   .fingers .tab { flex: 1; padding: 7px 0; text-align: center; }
-  .half .keys { flex-wrap: nowrap; overflow: auto hidden; padding: 4px 3px 6px; }
-  .half .keys > * { flex: none; }
   .line .points + span { display: none; }
   .page.gear { --cell: 38px; }
   .grid { grid-template-columns: repeat(6, var(--cell)); }
@@ -1125,3 +1127,102 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
 @media (orientation: portrait) and (max-width: 640px) {
   .rival button { grid-column: 1 / -1; margin: 0; }
 }
+
+/* ---- nothing out of reach of a finger ---- */
+
+/* The way back stays at the top, however far the page is scrolled. Lists only ever scroll up and down. */
+.leave { flex: none; margin: 0; padding: 5px 12px; min-height: 36px; font-weight: 900; white-space: nowrap; color: var(--ink); background: var(--gold); }
+.fingers .half header { flex: none; }
+.fingers .half footer { flex: none; min-height: 0; }
+.fingers .sheet > .headline { position: sticky; top: 0; z-index: 4; margin: 0 -8px; padding: 6px 8px; background: #31273d; }
+.fingers .pause:has(.sheet > .headline) { padding-top: 0; }
+.atlas .frame { position: relative; }
+.atlas .leave { display: none; }
+.fingers .atlas .leave { display: block; position: absolute; left: 10px; top: 8px; z-index: 3; }
+@container half (orientation: portrait) and (max-width: 520px) {
+  .half header { flex-wrap: wrap; }
+  .half nav { display: grid; grid-template-columns: repeat(7, minmax(0, auto)); gap: 3px; width: 100%; flex: none; }
+  .fingers .tab { padding: 7px 0; text-align: center; font-size: min(14px, 3.9cqw); }
+}
+@container half (max-width: 340px) {
+  .half header { gap: 6px 8px; }
+  .half header strong, .half .level { display: none; }
+  .half .words-size { margin: 0 auto 0 0; }
+  .half nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fingers .tab { padding: 4px 0; font-size: 13px; }
+  .fingers .half .keys { max-height: 23cqh; }
+  .split > .side, .page.gear .detail { max-height: 21cqh; }
+}
+@container half (orientation: landscape) and (max-height: 400px) {
+  .fingers .half .level { width: 64px; }
+  .fingers .half .keys { gap: 5px; padding: 3px; font-size: 12.5px; }
+  .fingers .key.can { min-height: 30px; padding: 2px 9px; }
+  .half footer { margin-top: 2px; }
+  .half .leave { order: 1; }
+}
+.fingers .enter { flex-wrap: wrap; }
+.fingers .enter > * { flex: 1 1 120px; min-width: 0; }
+.fingers .boards { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 14px; }
+.fingers .sheet { overflow-wrap: anywhere; }
+.fingers .landside { min-width: 0; }
+.fingers .landside .headline { flex-wrap: wrap; gap: 8px; }
+.fingers .landside .headline > div { flex: 1 1 200px; min-width: 0; }
+@media (max-width: 900px) and (orientation: portrait) { .fingers .landbody { grid-template-columns: minmax(0, 1fr); } }
+.fingers .pause { overflow-x: hidden; }
+
+/* ---- a fight on a phone: the middle belongs to the boss ---- */
+.fingers .fighting { --fy: 66px; }
+.fingers .fighting:has(.panel.p2:not(.empty)) { --fy: 130px; }
+.fingers .fighting .top { left: var(--left); right: auto; top: calc(env(safe-area-inset-top) + var(--fy)); transform: none; width: 176px; gap: 3px; justify-items: start; }
+.fingers .fighting .bosses { gap: 3px; justify-items: start; }
+.fingers .fighting .boss, .fingers .fighting .boss.great { width: 100%; font-size: 11px; line-height: 15px; letter-spacing: 0; text-align: left; white-space: nowrap; }
+.fingers .fighting .boss .bar, .fingers .fighting .boss.great .bar { height: 8px; }
+.fingers .fighting .boss.great .bar b { display: none; }
+/* The name of an attack takes the place of the boss's own for as long as it is shown. */
+.fingers .fighting .boss { position: relative; }
+.fingers .fighting .boss em, .fingers .fighting .boss.great em { position: absolute; left: 0; top: 0; right: auto; height: 15px; margin: 0; font-size: 13px; line-height: 15px; letter-spacing: .04em; }
+.fingers .fighting .boss:has(em.on) > span { visibility: hidden; }
+/* Several at once: only their bars. The ground's task is more urgent than any announcement. */
+.fingers .fighting .boss:has(~ .boss.great) .limbs, .fingers .fighting .boss.great ~ .boss .limbs { display: none; }
+.fingers .fighting .sealed:not([hidden]) ~ .banner { display: none; }
+.fingers .fighting .boss .poise { width: 100%; height: 3px; margin: 3px 0 0; }
+.fingers .fighting .boss .limbs { justify-content: flex-start; gap: 2px; margin-top: 3px; opacity: .85; }
+.fingers .fighting .boss .limbs span, .fingers .fighting .marks span { padding: 0 4px; font-size: 10px; line-height: 14px; }
+.fingers .fighting .marks { justify-content: flex-start; gap: 2px; margin: 0; opacity: .85; }
+.fingers .fighting.told .marks { display: none; }
+.fingers .fighting .meter { width: 176px; height: 17px; }
+.fingers .fighting .meter span { font-size: 11px; line-height: 16px; }
+.fingers .fighting .story { font-size: 11px; padding: 1px 7px; }
+.fingers .fighting .banner { left: 50%; right: auto; top: auto; bottom: calc(env(safe-area-inset-bottom) + 6px); width: max-content; max-width: 36vw; padding: 3px 10px 4px; transform: translateX(-50%); background: rgba(24, 16, 40, .78); }
+.fingers .fighting .banner h2 { font-size: 13px; letter-spacing: .04em; text-indent: 0; text-shadow: none; }
+.fingers .fighting .banner p { font-size: 11px; line-height: 1.35; max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fingers .fighting .toasts { bottom: calc(env(safe-area-inset-bottom) + 62px); gap: 4px; }
+.fingers .fighting .toasts p { font-size: 11px; padding: 2px 7px; gap: 5px; max-width: 34vw; }
+.fingers .fighting .toasts img { width: 16px; height: 16px; }
+.fingers .fighting .sealed { padding: 2px 9px 4px; font-size: 12px; }
+@media (orientation: portrait) and (max-width: 640px) {
+  .fingers .fighting { --fy: 100px; }
+  .fingers .fighting:has(.panel.p2:not(.empty)) { --fy: 164px; }
+  .fingers .fighting .top { width: 148px; }
+  .fingers .fighting .meter { width: 148px; }
+  .fingers .fighting .sealed, .fingers .fighting .banner, .fingers .fighting .toasts { left: var(--left); right: auto; top: auto; transform: none; max-width: 46vw; text-align: left; justify-items: start; }
+  .fingers .fighting .sealed { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168); }
+  .fingers .fighting .banner { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168); }
+  .fingers .fighting .toasts { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168 + 64px); }
+  .fingers .fighting .toasts p { max-width: 46vw; }
+}
+/* The friend's bars are only a reminder while there is a boss to watch. */
+.fingers .fighting .panel.mate .bust, .fingers .fighting .panel.mate .bust .face { width: 26px; height: 26px; }
+.fingers .fighting .panel.mate .bust .face img { width: 50px; left: -12px; top: -7px; }
+.fingers .fighting .panel.mate .lv, .fingers .fighting .panel.mate .bar:not(.hp), .fingers .fighting .panel.mate .below { display: none; }
+.fingers .fighting .panel.mate { width: 130px; }
+.fingers .fighting .panel.mate .bar.hp { height: 13px; }
+.fingers .fighting .panel.mate .bar.hp b { font-size: 10px; line-height: 13px; }
+.fingers .fighting .panel.mate:not(.empty) ~ .panel.p2 { top: calc(env(safe-area-inset-top) + 44px); }
+.fingers .fighting:has(.panel.mate:not(.empty)) { --fy: 106px; }
+@media (orientation: portrait) and (max-width: 640px) {
+  .fingers .fighting .panel.p2.mate { top: calc(env(safe-area-inset-top) + 102px); }
+  .fingers .fighting:has(.panel.mate:not(.empty)) { --fy: 138px; }
+}
+/* Very low screens: the three buttons stand side by side, clear of the round ones. */
+@media (orientation: landscape) and (max-height: 335px) { .tops { grid-auto-flow: column; } .tops button { min-width: 48px; } }

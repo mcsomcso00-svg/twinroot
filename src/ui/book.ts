@@ -28,7 +28,7 @@ import { beats, spareItems, type Give, type OrderArgs, type OrderName, type Orde
 import { infusions } from '../sim/ults';
 import { TWISTS, twistText } from '../data/twists';
 import type { World } from '../sim/world';
-import { el, picture } from './dom';
+import { button, el, picture } from './dom';
 import { isTouch } from '../input/touch';
 import { onSize, pinchSize, sizeButtons } from './size';
 import { BOOK, keyLabels, menuKeys, MOUNT_FROM, TEXT } from './strings';
@@ -487,7 +487,10 @@ export class Book {
     fill.style.width = `${Math.min(1, p.xp / GROWTH.xp(p.level)) * 100}%`;
     bar.append(fill);
     level.append(el('span', '', BOOK.level(p.level)), bar);
-    head.append(el('strong', '', TEXT.player[p.id]), level, ...(isTouch() ? [sizeButtons()] : []), tabs);
+    head.append(el('strong', '', TEXT.player[p.id]), level);
+    // With fingers the way back is always in sight. Otherwise it is the last of the keys below.
+    if (isTouch()) head.append(sizeButtons(), button(BOOK.back, () => this.leave(h), 'leave'));
+    head.append(tabs);
     return head;
   }
 
@@ -1178,6 +1181,12 @@ export class Book {
     return [stats, el('p', 'about', w.might(p) === p.level ? BOOK.growth(p.level, GROWTH.soft) : BOOK.visiting(p.level, w.might(p))), el('h4', '', BOOK.effects), perks, el('h4', '', BOOK.sets), sets];
   }
 
+  private leave(h: Half) {
+    h.done = true;
+    if (this.halves.every((x) => x.done)) this.hide();
+    else this.draw();
+  }
+
   private footer(p: Player, h: Half): HTMLElement {
     const foot = el('footer');
     foot.append(el('p', h.say ? 'say' : 'say none', h.say || '\u00a0'));
@@ -1196,10 +1205,10 @@ export class Book {
       const item = this.picked(p.id);
       key(k.ok, h.at < 2 ? BOOK.hold : BOOK.wear, () => this.ok(p.id));
       key(k.salvage, BOOK.salvage, () => this.salvage(p.id));
-      key(k.upgrade, item && item.plus < UPGRADE.max ? BOOK.upgradeFor(upgradeCost(item.rarity, item.level, item.plus)) : BOOK.upgrade, () => this.upgrade(p.id));
-      if (item && item.level < p.level) key(k.raise, BOOK.raise(p.level, raiseCost(item.level, p.level)), () => this.raise(p.id));
+      key(k.upgrade, item && item.plus < UPGRADE.max ? (device === 'touch' ? BOOK.upgradeShort : BOOK.upgradeFor)(upgradeCost(item.rarity, item.level, item.plus)) : BOOK.upgrade, () => this.upgrade(p.id));
+      if (item && item.level < p.level) key(k.raise, (device === 'touch' ? BOOK.raiseShort : BOOK.raise)(p.level, raiseCost(item.level, p.level)), () => this.raise(p.id));
       const { items, cost } = this.world.behind(p);
-      if (items.length) key(k.raiseAll, BOOK.raiseWorn(items.length, cost), () => this.raiseWorn(p.id));
+      if (items.length) key(k.raiseAll, (device === 'touch' ? BOOK.raiseWornShort : BOOK.raiseWorn)(items.length, cost), () => this.raiseWorn(p.id));
       [BOOK.best, BOOK.clear, BOOK.sort].forEach((name, n) => key(k.skills[n], name, () => this.special(p.id, n as 0 | 1 | 2)));
     } else if (h.tab === 'craft') {
       if (h.line) key(k.ok, h.line < 3 ? BOOK.craft.set : BOOK.craft.roll, () => this.ok(p.id));
@@ -1224,7 +1233,7 @@ export class Book {
     }
     const next = TABS[(TABS.indexOf(h.tab) + 1) % TABS.length];
     if (device !== 'touch') key(k.tab, BOOK.tabs[next], () => this.turn(h, next));
-    key(k.close, BOOK.close, () => { h.done = true; if (this.halves.every((x) => x.done)) this.hide(); });
+    if (!isTouch()) key(k.close, BOOK.close, () => this.leave(h));
     foot.append(row);
     return foot;
   }

@@ -48,6 +48,8 @@ const KEEP = 150;
 const VIEW = { w: 720, h: 405 };
 /** The same on a phone. */
 const POCKET = { w: 610, h: 290 };
+/** Small screens in a boss fight: how far the camera steps back, at most, and the room kept around the two. */
+const DUEL_VIEW = { back: 0.94, least: 0.72, x: 190, y: 210 };
 
 /** Swing colours by rarity. */
 const RARITY = RARITY_COLOURS.map((c) => parseInt(c.slice(1), 16));
@@ -669,6 +671,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private small() { return Math.min(document.documentElement.clientWidth, document.documentElement.clientHeight) < 600; }
+
+  /** The boss that is being fought, the nearest one if there are more. */
+  private rival(x: number, y: number) {
+    const far = (e: Enemy) => Math.hypot(e.x - x, e.y - y);
+    const all = this.world.enemies.filter((e) => e.boss && e.lord && e.awake && e.hp > 0 && far(e) < 520);
+    return all.length ? all.reduce((a, b) => (far(b) < far(a) ? b : a)) : null;
+  }
+
   private moveCamera(delta: number, blend: number) {
     const cam = this.cameras.main;
     const alive = this.world.players.filter((p) => p.active && (this.focus === null || p.id === this.focus));
@@ -683,16 +694,27 @@ export class GameScene extends Phaser.Scene {
     const fullH = map.h + map.pad * 2;
     const cover = Math.max(cam.width / fullW, cam.height / fullH);
     // Small screens are held close: show less, but large enough to see. Whichever way they are held, the same area fits.
-    const small = Math.min(document.documentElement.clientWidth, document.documentElement.clientHeight) < 600;
+    const small = this.small();
+    const foe = small ? this.rival(midX, midY) : null;
     const close = small ? Math.sqrt((cam.width * cam.height) / (POCKET.w * POCKET.h)) : Math.min(cam.width / VIEW.w, cam.height / VIEW.h);
     const joy = this.open?.party ? 1.3 : 1;
     const fit = joy * Math.min(cam.width / (Math.min(apartX, LEASH.x) + 170), cam.height / (Math.min(apartY, LEASH.y) + 140));
-    const zoom = Math.max(cover, Math.min(close * joy * settings.zoom, fit));
+    let zoom = Math.max(cover, Math.min(close * joy * settings.zoom, fit));
+    let [toX, toY] = [midX, midY];
+    if (foe) {
+      // A boss on a small screen: a step back, and both of them in the picture.
+      zoom = Math.max(cover, zoom * DUEL_VIEW.least, Math.min(zoom * DUEL_VIEW.back, cam.width / (Math.abs(foe.x - midX) + DUEL_VIEW.x), cam.height / (Math.abs(foe.y - midY) + DUEL_VIEW.y)));
+      const [reachX, reachY] = [(cam.width / zoom) * 0.2, (cam.height / zoom) * 0.17];
+      toX += Math.max(-reachX, Math.min(reachX, (foe.x - midX) * 0.45));
+      toY += Math.max(-reachY, Math.min(reachY, (foe.y - 30 - midY) * 0.45));
+      // Held upright, the buttons take the lower part.
+      if (cam.height > cam.width) toY += (cam.height / zoom) * 0.07;
+    }
     const ease = 1 - Math.exp(-delta * 6);
     // After returning to a shrine the camera jumps instead of sweeping across the land.
     if (Math.hypot(midX - this.view.x, midY - this.view.y) > 700) { this.view.x = midX; this.view.y = midY; }
-    this.view.x += (midX - this.view.x) * ease;
-    this.view.y += (midY - this.view.y) * ease;
+    this.view.x += (toX - this.view.x) * ease;
+    this.view.y += (toY - this.view.y) * ease;
     this.view.zoom += (zoom - this.view.zoom) * (1 - Math.exp(-delta * 8));
     this.view.zoom = Math.max(cover, this.view.zoom);
     const { x, y } = this.look();
@@ -1277,13 +1299,15 @@ export class GameScene extends Phaser.Scene {
     v.body.setOrigin(0.5, bossFoot(id, form, v.body.height));
     // Later bodies are larger, on the ground and in the picture alike.
     const large = 1.12 * (form ? plan.radius / BOSSES[id].radius : 1) * e.size * (1 + Math.sin(change * Math.PI) * 0.08);
-    // Seems to be beaten: it lies flat until it gets up again.
+    // Seems to be beaten, or has lost its footing: it sags to one side and keeps its shape.
     v.flat = (v.flat ?? 0) + ((e.furious ? 1 : 0) - (v.flat ?? 0)) * Math.min(1, delta * 7);
-    const rise = (e.state === 'spawn' ? Math.min(1, 1 - e.t / 1.6) : 1) * (1 - v.flat * 0.62);
+    const born = e.state === 'spawn' ? 0.3 + 0.7 * Math.min(1, 1 - e.t / 1.6) : 1;
+    const away = this.world.players[e.target].x < x - 4 ? 1 : -1;
+    const lean = v.flat * (e.open > 0 ? 0.17 + Math.sin(now * 5) * 0.03 : 0.42);
     const breath = Math.sin(now * 2.4) * 0.012;
     const lift = e.z + (id === 'crown' || (id === 'nameless' && plan.form < 3) || (plan.form === 2 && (id === 'worm' || id === 'spider' || id === 'neon' || id === 'triad')) ? 8 + Math.sin(now * 2) * 3 : 0);
     const shiver = e.state === 'wind' ? Math.sin(now * 55) * 0.9 : 0;
-    v.body.setPosition(x + shiver, y + 5 - lift).setScale(FINE * (large - breath), FINE * (large + breath) * rise)
+    v.body.setPosition(x + shiver, y + 5 - lift).setScale(FINE * (large - breath) * born, FINE * (large + breath) * born).setRotation(away * lean)
       .setDepth(y).setAlpha(copy ? (id === 'hare' ? 0.96 : 0.8) : 1);
     v.body.setFlipX(this.world.players[e.target].x < x - 4);
     v.shadow.setPosition(x, y + 3).setScale((size / 8) * (1 - e.z / 160));
@@ -1292,8 +1316,8 @@ export class GameScene extends Phaser.Scene {
     // A boss is hit so often that a full white flash would hide it.
     if (v.morph !== undefined) v.body.setTint(Phaser.Display.Color.GetColor(60 + change * 150, 60 + change * 140, 70 + change * 140)).setTintMode(Phaser.TintModes.ADD);
     else if (v.flash > 0) v.body.setTint(0x55505c).setTintMode(Phaser.TintModes.ADD);
-    else if (e.furious) v.body.setTint(0x8a8498).setTintMode(Phaser.TintModes.MULTIPLY);
     else if (e.open > 0) v.body.setTint(Math.floor(now * 8) % 2 ? 0xffe9a0 : 0xffffff).setTintMode(Phaser.TintModes.MULTIPLY);
+    else if (e.furious) v.body.setTint(0x8a8498).setTintMode(Phaser.TintModes.MULTIPLY);
     else if (e.state === 'wind') v.body.setTint(0xffb8ac).setTintMode(Phaser.TintModes.MULTIPLY);
     else v.body.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
     this.drawAilments(e, v, x, y - lift, size, v.body.height * FINE * 0.95, now);
@@ -1466,7 +1490,8 @@ export class GameScene extends Phaser.Scene {
         for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; this.puff(e.x + Math.cos(a) * e.r * 0.8, e.y + Math.sin(a) * e.r * 0.7, 2, 0xd8f4ff, 40, 0.8); }
         break;
       case 'cast':
-        this.say(e.x, e.y - (e.boss ? 74 : 40), e.name, '#' + blend(e.colour, 0xffffff, 0.35).toString(16).padStart(6, '0'), e.boss ? 1.5 : 1.05);
+        // On a small screen the name of a boss's attack stands at the side, not on the boss.
+        if (!e.boss || !this.small()) this.say(e.x, e.y - (e.boss ? 74 : 40), e.name, '#' + blend(e.colour, 0xffffff, 0.35).toString(16).padStart(6, '0'), e.boss ? 1.5 : 1.05);
         this.fx.burst(e.x, e.y - 8, e.boss ? 46 : 20, e.colour);
         break;
       case 'mend': this.number(e.x, e.y - 34, `+${Math.round(e.amount)}`, '#8ff0a0', 1.1); this.puff(e.x, e.y - 12, 8, 0x8ff0a0, 50, 0.7); break;
@@ -1672,7 +1697,7 @@ export class GameScene extends Phaser.Scene {
     if (!settings.numbers && /^[-+\d]/.test(label)) return;
     const text = this.add.text(x + (Math.random() - 0.5) * 8, y, label, {
       fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: '9px', fontStyle: 'bold', color: colour, stroke: '#1b1626', strokeThickness: 3, resolution: 4,
-    }).setOrigin(0.5).setDepth(SKY + 1).setScale(scale);
+    }).setOrigin(0.5).setDepth(SKY + 1).setScale(this.small() ? Math.min(0.85, scale * 0.75) : scale);
     this.numbers.push({ text, life: 0.7 });
   }
 
@@ -1709,7 +1734,7 @@ export class GameScene extends Phaser.Scene {
   private say(x: number, y: number, label: string, colour: string, scale: number) {
     const text = this.add.text(x, y, label, {
       fontFamily: '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif', fontSize: '9px', fontStyle: 'bold', color: colour, stroke: '#1b1626', strokeThickness: 3, resolution: 5,
-    }).setOrigin(0.5).setDepth(SKY + 2).setScale(scale);
+    }).setOrigin(0.5).setDepth(SKY + 2).setScale(this.small() ? Math.min(0.95, scale * 0.75) : scale);
     this.numbers.push({ text, life: 1.3 });
   }
 

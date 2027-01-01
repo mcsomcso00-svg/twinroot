@@ -98,35 +98,42 @@ export const BEASTS: Record<'azure' | 'tiger' | 'scarlet' | 'deep' | 'qilin' | '
     const crouch = pose === 'wind' ? 14 : 0;
     const reach = pose === 'act' ? 20 : 0;
     const step = Math.sin(t);
-    const by = foot - 62 + crouch;
+    const by = foot - 72 + crouch;
     // Tail like a chain with a handle at the end.
-    let [x, y] = [cx - 52, by - 4];
-    for (let i = 1; i < 12; i++) { const [nx, ny] = [cx - 52 - Math.sin(i * 0.24) * 26, by - 4 - i * 6 + Math.sin(t + i * 0.5) * 3]; p.limb(x, y, nx, ny, 6.4 - i * 0.28, 6.2 - i * 0.28, i % 3 === 0 ? dark : fur); [x, y] = [nx, ny]; }
+    let [x, y] = [cx - 44, by - 6];
+    for (let i = 1; i < 12; i++) { const [nx, ny] = [cx - 44 - Math.sin(i * 0.24) * 30, by - 6 - i * 5 + Math.sin(t + i * 0.5) * 3]; p.limb(x, y, nx, ny, 6.4 - i * 0.28, 6.2 - i * 0.28, i % 3 === 0 ? dark : fur); [x, y] = [nx, ny]; }
     for (let a = 0; a < TAU; a += 0.1) p.ball(x + Math.cos(a) * 8, y - 8 + Math.sin(a) * 7, 2.4, 2.4, steel);
-    const legs: [number, number, Ramp][] = [[-40, 0.9, steel], [36, -0.9, steel], [-26, -1, fur], [50, 1, fur]];
+    const legs: [number, number, Ramp][] = [[-36, 0.9, steel], [22, -0.9, steel], [-24, -1, fur], [36, 1, fur]];
     for (const [d, s, c] of legs) {
       const front = d > 0;
       const up = pose === 'move' ? Math.max(0, step * s) * 8 : 0;
       const fx = cx + d + (front ? reach + 4 : -reach * 0.4) + step * s * 5;
       const fy = foot - 5 - up - (front && pose === 'act' ? 30 : 0);
-      p.limb(cx + d, by + 8, (cx + d + fx) / 2 + (front ? -3 : -6), (by + fy) / 2 + 10, 13, 10, c);
-      p.limb((cx + d + fx) / 2 + (front ? -3 : -6), (by + fy) / 2 + 10, fx, fy - 3, 10, 9, c);
+      // A heavy thigh behind, a straight arm in front.
+      const [kx, ky] = [(cx + d + fx) / 2 + (front ? 1 : -8), (by + fy) / 2 + (front ? 8 : 12)];
+      p.limb(cx + d, by + 6, kx, ky, front ? 14 : 17, front ? 11 : 9, c);
+      p.limb(kx, ky, fx, fy - 3, front ? 11 : 9, 9.4, c);
       p.ball(fx + 5, fy, 13, 6.4, c);
       for (const k of [-3, 4, 11]) p.poly([[fx + k - 2, fy + 1], [fx + k + 3, fy + 1], [fx + k + 7, fy + 6]], dark);
     }
-    p.ball(cx - 26, by, 34, 27, fur);
-    p.ball(cx + 22, by - 3, 36, 30, fur);
-    p.poly([[cx - 34, by - 25], [cx + 30, by - 31], [cx + 30, by + 20], [cx - 34, by + 22]], fur, (_, b) => 0.84 - (b - by + 30) * 0.008);
+    // Deep in the chest, narrow in the waist, high at the shoulder.
+    p.ball(cx - 27, by, 25, 23, fur);
+    p.ball(cx + 24, by - 5, 28, 29, fur);
+    p.limb(cx - 24, by - 1, cx + 22, by - 6, 22, 27, fur);
     // The shutter: slats over the ribs, a box that holds the rest.
     for (let i = 0; i < 6; i++) {
-      const sx = cx - 46 + i * 15;
-      const long = 26 + ((i * 5) % 9) + (pose === 'wind' ? 8 : 0);
-      p.poly([[sx, by - 26 - i * 0.8], [sx + 8, by - 26.6 - i * 0.8], [sx + 6, by - 26 + long], [sx + 1, by - 26 + long]], i % 2 ? steel : dark, (_, b) => ((b - Math.round(by)) % 4 === 0 ? 0.9 : 0.46));
+      const sx = cx - 42 + i * 12;
+      const top = by - 20 - i * 1.8;
+      const long = 22 + ((i * 5) % 9) + (pose === 'wind' ? 7 : 0);
+      // Each one follows the round of the ribs and ends in a point.
+      const slat = (_: number, b: number) => ((b - Math.round(by)) % 4 === 0 ? 0.9 : 0.46);
+      p.poly([[sx, top], [sx + 7, top - 0.6], [sx + 3.6, top + long * 0.55], [sx - 2.4, top + long * 0.55]], i % 2 ? steel : dark, slat);
+      p.poly([[sx - 2.4, top + long * 0.55], [sx + 3.6, top + long * 0.55], [sx + 1.6, top + long]], i % 2 ? steel : dark, slat);
     }
-    p.limb(cx - 44, by - 27, cx + 34, by - 33, 6.4, 6.4, steel, (a) => (a % 9 === 0 ? -0.3 : 0));
-    for (const k of [-44, 34]) p.ball(cx + k, by - 27 - (k > 0 ? 6 : 0), 7.6, 7.6, dark);
-    const [hx, hy] = [cx + 62 + reach, by - 26 + (pose === 'wind' ? 10 : 0) + step];
-    p.limb(cx + 38, by - 12, hx - 8, hy + 2, 23, 21, fur);
+    p.limb(cx - 36, by - 22, cx + 26, by - 34, 5.4, 5.4, steel, (a) => (a % 9 === 0 ? -0.3 : 0));
+    for (const [k, h] of [[-36, 22], [26, 34]]) p.ball(cx + k, by - h, 6.6, 6.6, dark);
+    const [hx, hy] = [cx + 52 + reach, by - 30 + (pose === 'wind' ? 10 : 0) + step];
+    p.limb(cx + 28, by - 14, hx - 8, hy + 4, 24, 21, fur);
     for (const s of [-1, 1]) { p.ball(hx - 2 + s * 18, hy - 22, 9, 10, fur); p.ball(hx - 1 + s * 18, hy - 21, 4.6, 5.4, ramp('#ff9ab0')); }
     p.ball(hx, hy, 29, 26, fur);
     for (const s of [-1, 1]) for (const k of [0, 1, 2]) p.poly([[hx + s * 29, hy - 6 + k * 9], [hx + s * 29, hy - 2 + k * 9], [hx + s * (14 - k), hy - 2 + k * 8]], dark);
@@ -248,8 +255,8 @@ export const BEASTS: Record<'azure' | 'tiger' | 'scarlet' | 'deep' | 'qilin' | '
 
   /** Scales of gold, hooves that touch nothing. */
   qilin(pose, t, late) {
-    const p = new Pix(206, 196);
-    const [cx, foot] = [88, 187];
+    const p = new Pix(206, 212);
+    const [cx, foot] = [88, 203];
     const gold = ramp(late ? '#7ac8ff' : '#f0bc4a');
     const mane = ramp(late ? '#ff8ae0' : '#4ad0c0');
     const pale = ramp('#fff4d8', 0.7);
@@ -257,32 +264,35 @@ export const BEASTS: Record<'azure' | 'tiger' | 'scarlet' | 'deep' | 'qilin' | '
     const rear = pose === 'wind' ? 1 : 0;
     const dash = pose === 'act' ? 14 : 0;
     const step = Math.sin(t);
-    const by = foot - 74 - rear * 6;
+    const by = foot - 84 - rear * 6;
     const scales = (a: number, b: number) => (((a + (Math.floor(b / 4) % 2) * 3) % 6 === 0 || b % 4 === 0) ? -0.16 : 0.04);
     // The tail is a flame that forgot to be hot.
-    for (let i = 0; i < 7; i++) { const a = Math.PI + 0.75 - i * 0.2 + Math.sin(t + i) * 0.06; p.limb(cx - 44, by + 2, cx - 44 + Math.cos(a) * (40 + (i % 3) * 8), by - 2 + Math.sin(a) * (40 + (i % 3) * 8) - 8, 6, 1.4, i % 2 ? mane : star); }
-    const legs: [number, number, boolean][] = [[-36, 1, true], [34, -1, true], [-26, -1, false], [44, 1, false]];
+    for (let i = 0; i < 7; i++) { const a = Math.PI + 0.75 - i * 0.2 + Math.sin(t + i) * 0.06; p.limb(cx - 34, by - 2, cx - 36 + Math.cos(a) * (42 + (i % 3) * 8), by - 4 + Math.sin(a) * (42 + (i % 3) * 8) - 8, 6, 1.4, i % 2 ? mane : star); }
+    const legs: [number, number, boolean][] = [[-30, 1, true], [20, -1, true], [-20, -1, false], [30, 1, false]];
     for (const [d, s, back] of legs) {
       const front = d > 0;
       const lift = front && rear ? 40 : pose === 'move' ? Math.max(0, step * s) * 12 : 0;
       const fx = cx + d + step * s * 7 + (front ? dash + rear * 14 : -dash);
       const fy = foot - 12 - lift;
       const c = back ? gold.map((_, i) => gold[Math.max(0, i - 1)]) : gold;
-      p.limb(cx + d, by + 12, (cx + d + fx) / 2 + (front ? 6 : -7), (by + fy) / 2 + 8, 11, 7, c, scales);
-      p.limb((cx + d + fx) / 2 + (front ? 6 : -7), (by + fy) / 2 + 8, fx, fy, 6.4, 4.6, c);
+      // Thin below the knee, like everything that is meant to run.
+      const [kx, ky] = [(cx + d + fx) / 2 + (front ? 4 : -8), (by + fy) / 2 + 6];
+      p.limb(cx + d, by + 8, kx, ky, front ? 11 : 14, 6, c, scales);
+      p.limb(kx, ky, fx, fy, 5.8, 4.4, c);
       for (const k of [-1, 1]) p.poly([[fx - 3, fy - 10], [fx + 3, fy - 10], [fx + k * 11, fy - 15]], mane);
       p.ball(fx + 1, fy + 2, 7, 4, ramp('#5a4a6a'));
       // A small star under every hoof.
       for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; const r = i % 2 ? 4 : 11; p.line(fx + 1, fy + 8, fx + 1 + Math.cos(a) * r, fy + 8 + Math.sin(a) * r * 0.45, star[4]); }
     }
-    p.ball(cx - 24, by + 2, 29, 24, gold, { bump: scales });
-    p.ball(cx + 26, by - 3, 30, 27, gold, { bump: scales });
-    p.poly([[cx - 28, by - 21], [cx + 26, by - 29], [cx + 26, by + 20], [cx - 28, by + 24]], gold, (a, b) => 0.84 - (b - by + 28) * 0.009 + scales(a, b));
-    p.ball(cx + 4, by + 17, 40, 9, pale, { bump: (a) => (a % 7 === 0 ? -0.24 : 0) });
-    for (let i = 0; i < 6; i++) p.ball(cx - 40 + i * 13, by - 24 - i * 1.2 + Math.sin(t + i) * 1, 5.6, 5, mane);
-    const [hx, hy] = [cx + 62 + dash, by - 52 - rear * 10 + (pose === 'act' ? 22 : 0) + step * 1.4];
-    p.limb(cx + 36, by - 10, hx - 8, hy + 8, 20, 14, gold, scales);
-    for (let i = 0; i < 8; i++) { const k = i / 7; const [mx, my] = [cx + 28 + (hx - 16 - cx - 28) * k, by - 26 + (hy - 8 - by + 26) * k]; p.limb(mx, my, mx - 20 - Math.sin(t + i) * 3, my - 2 + (i % 2) * 5, 7, 1.6, i % 2 ? mane : ramp('#8af0e0')); }
+    p.ball(cx - 22, by, 22, 20, gold, { bump: scales });
+    p.ball(cx + 20, by - 5, 24, 24, gold, { bump: scales });
+    p.limb(cx - 20, by - 1, cx + 19, by - 6, 18, 22, gold, scales);
+    p.limb(cx - 12, by + 14, cx + 18, by + 13, 4, 6.4, pale, (a) => (a % 7 === 0 ? -0.24 : 0));
+    for (let i = 0; i < 6; i++) p.ball(cx - 34 + i * 10, by - 18 - i * 1.9 + Math.sin(t + i) * 1, 5.6, 5, mane);
+    const [hx, hy] = [cx + 52 + dash, by - 56 - rear * 6 + (pose === 'act' ? 22 : 0) + step * 1.4];
+    p.limb(cx + 28, by - 12, hx - 12, by - 36 + (hy - by + 56) * 0.5, 19, 14, gold, scales);
+    p.limb(hx - 12, by - 36 + (hy - by + 56) * 0.5, hx - 4, hy + 5, 14, 12, gold, scales);
+    for (let i = 0; i < 8; i++) { const k = i / 7; const [mx, my] = [cx + 20 + (hx - 14 - cx - 20) * k, by - 24 + (hy - 8 - by + 24) * k]; p.limb(mx, my, mx - 20 - Math.sin(t + i) * 3, my - 2 + (i % 2) * 5, 7, 1.6, i % 2 ? mane : ramp('#8af0e0')); }
     p.ball(hx, hy, 18, 16, gold);
     p.ball(hx + 17, hy + 5, 14, 9.4, gold);
     p.ball(hx + 27, hy + 4, 5, 4.4, pale);

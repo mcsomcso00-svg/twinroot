@@ -120,7 +120,8 @@ export const BODIES: Record<BossId, Body[]> = {
     {
       dye: { hue: 0.06, pull: 0.85, sat: 1.35, val: 0.86 },
       behind: (p, { cx, foot, t }) => { for (let i = 0; i < 9; i++) flame(p, cx - 60 + i * 14, foot - 84 + Math.abs(i - 4) * 2, 40 + (i % 2) * 12, 10, t + i, ramp('#ff6a2a'), ramp('#ffe07a')); },
-      before: (p, { cx, foot, t }) => each((s) => { for (let i = 0; i < 3; i++) spike(p, cx + s * (34 + i * 9), foot - 94 + i * 8, s > 0 ? -0.9 : Math.PI + 0.9, 26 + Math.sin(t + i) * 2, 5, ramp('#39405a')); }),
+      // Blades on the hips and the shoulders. The face stays free.
+      before: (p, { cx, foot, t }) => { for (const [x, y, a] of [[-50, 88, -2.5], [-42, 94, -2.2], [-33, 97, -1.95], [0, 104, -1.75], [9, 107, -1.5]]) spike(p, cx + x, foot - y, a, 24 + Math.sin(t + x) * 2, 5, ramp('#39405a')); },
     },
   ],
   scarlet: [

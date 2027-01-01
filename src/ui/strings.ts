@@ -294,7 +294,7 @@ export const BOOK = {
   clear: '分解較差的', sureClear: (n: number) => (n ? `要分解 ${n} 件普通和精良裝備，再按一次` : '沒有可以分解的'), cleared: (n: number, got: number) => `分解 ${n} 件，得到 ${got} 精華`,
   sort: '整理', sorted: '整理好了',
   respec: '全部重置', sureRespec: '確定重置所有技能？再按一次', respecDone: '技能點已全部退回',
-  close: '完成', waiting: '已完成，等待隊友',
+  close: '完成', back: '✕ 返回', raiseShort: (level: number, cost: number) => `重鑄 ${level} 級（${cost}）`, raiseWornShort: (n: number, cost: number) => `全身 ${n} 件重鑄（${cost}）`, upgradeShort: (cost: number) => `強化（${cost}）`, waiting: '已完成，等待隊友',
   points: (n: number) => `可用技能點 ${n}`, perLevel: '每升一級 1 點，每兩級再多 1 點；星露每四顆 1 點',
   noPoints: '技能點不夠', full: '已經學滿', or: '或',
   needs: (names: string) => `要先學${names}`,
@@ -322,7 +322,7 @@ export const ATLAS = {
   marks: { you: '你們', shrine: '神龕（可傳送）', site: '古根', gate: '大門', chest: '寶箱', altar: '祭壇', merchant: '商人', task: '目標', feature: '可以互動', folk: '村民・鐵匠', tale: '傳說・走鬼大王' },
   go: (name: string) => `傳送到${name}`, here: '你們在這裡', far: '站到神龕旁邊才能傳送',
   apart: '兩人都要站在神龕旁邊', me: '我在哪',
-  pick: '選神龕', close: '關閉', explored: (n: number) => `已看過 ${n}%`,
+  pick: '選神龕', close: '關閉', back: '✕ 返回', explored: (n: number) => `已看過 ${n}%`,
 };
 
 /** On the buttons of a touch screen. */

@@ -10,7 +10,7 @@ import type { OpenWorld } from '../sim/openworld';
 import type { Point } from '../sim/map';
 import { button, el, picture, put } from './dom';
 import { ATLAS, TALE_TEXT, TEXT } from './strings';
-import { settings } from './settings';
+import { sizeNow } from './size';
 import { found, roverAt } from '../sim/tales';
 import { nookOf } from '../sim/secrets';
 
@@ -58,7 +58,7 @@ export class Minimap {
     main.append(this.title, this.chart, sizes);
     this.goButton = button('', () => this.go(), 'first');
     this.side.append();
-    frame.append(main, this.side);
+    frame.append(main, this.side, button(ATLAS.back, () => this.hide(), 'leave'));
     this.root.append(frame);
     parent.append(this.canvas, this.root);
     this.chart.addEventListener('mousemove', (e) => { if (fromFinger()) return; const i = this.under(e); if (i >= 0 && i !== this.at) { this.at = i; this.fill(); } });
@@ -377,7 +377,7 @@ export class Minimap {
   /** Where names already stand in this picture. */
   private written: { x: number; y: number; wide: number }[] = [];
   private label(g: CanvasRenderingContext2D, text: string, x: number, y: number) {
-    const tall = Math.round(13 * settings.size);
+    const tall = Math.round(13 * sizeNow());
     g.font = `700 ${tall}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
     g.textAlign = 'center';
     // Whole words, also at the sides, and never one over another.

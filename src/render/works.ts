@@ -11,7 +11,7 @@ const GOLD = ramp('#f0b84a');
 const WHITE = pack([255, 255, 255]);
 const pitted = (x: number, y: number) => (hash(x >> 1, y >> 1, 12) - 0.5) * 0.22;
 
-type WallKind = 'hedge' | 'cliff' | 'brick' | 'ice' | 'plank' | 'sand' | 'coral' | 'basalt' | 'spire' | 'crystal';
+type WallKind = 'hedge' | 'cliff' | 'brick' | 'ice' | 'plank' | 'sand' | 'coral' | 'basalt' | 'spire' | 'crystal' | 'wheels' | 'shop' | 'pillow';
 const WALLS: Record<Biome, { kind: WallKind; body: string; top: string }> = {
   meadow: { kind: 'hedge', body: '#4c8a4a', top: '#9cc65a' },
   amber: { kind: 'hedge', body: '#b0602e', top: '#f0a84a' },
@@ -31,6 +31,12 @@ const WALLS: Record<Biome, { kind: WallKind; body: string; top: string }> = {
   gloam: { kind: 'hedge', body: '#3a4a8a', top: '#a8a4f0' },
   dark: { kind: 'spire', body: '#4a3a60', top: '#7a5c96' },
   blight: { kind: 'spire', body: '#6a3468', top: '#c85aa0' },
+  clock: { kind: 'wheels', body: '#a8743c', top: '#ffd078' },
+  rust: { kind: 'wheels', body: '#7a4a40', top: '#c88050' },
+  neon: { kind: 'shop', body: '#4c4668', top: '#8a84b0' },
+  cotton: { kind: 'pillow', body: '#d8a8d4', top: '#fff2fa' },
+  comet: { kind: 'crystal', body: '#6a7cc8', top: '#f0f6ff' },
+  abyss: { kind: 'crystal', body: '#4a3c98', top: '#c8b4ff' },
 };
 
 /** One piece of wall. Pieces stand close enough to grow into each other. */
@@ -54,6 +60,51 @@ export function wall(biome: Biome, n: number): Pix {
     if (n === 1) for (let i = 0; i < 18; i++) p.ball(12 + rand() * 14, foot - tall + i * 1.6, 3, 2, MOSS);
     if (n === 3) { p.ball(30, foot - 34, 9, 9, c, { lift: 0.12 }); p.ball(31, foot - 34, 5, 5, [c[0], c[1]]); }
     return p.outline();
+  }
+  if (kind === 'wheels') {
+    // A case of metal with its wheels showing.
+    const tall = 46 + (n % 2) * 6;
+    for (let y = foot - tall; y <= foot; y++) for (let x = 5; x < 55; x++) p.tone(x, y, c, 0.7 - (x - 5) * 0.005 - ((y - foot + tall) / tall) * 0.26 + pitted(x, y) * 0.6 - ((y - foot + tall) % 23 === 0 ? 0.3 : 0));
+    p.rect(3, foot - tall - 6, 54, 8, cap[3]);
+    p.rect(3, foot - tall - 6, 54, 2, cap[5]);
+    for (let x = 8; x < 54; x += 9) p.ball(x, foot - tall - 1, 1.6, 1.6, cap);
+    const wheel = (x: number, y: number, size: number, m: Ramp) => { for (let i = 0; i < 10; i++) { const a = i * 0.628 + n; p.ball(x + Math.cos(a) * size, y + Math.sin(a) * size, 2.4, 2.4, m); } p.ball(x, y, size, size, m); p.ball(x, y, size * 0.62, size * 0.62, [m[0], m[1], m[2]]); for (let i = 0; i < 4; i++) { const a = i * 1.571 + n; p.limb(x, y, x + Math.cos(a) * size * 0.7, y + Math.sin(a) * size * 0.7, 1.5, 1.5, m); } p.ball(x, y, 2.6, 2.6, ramp('#fff0c8')); };
+    if (n !== 2) wheel(20 + n * 6, foot - 24, 12, cap); else for (let i = 0; i < 4; i++) p.limb(12 + i * 12, foot - 4, 12 + i * 12, foot - 38, 3, 3, ramp(i % 2 ? top : '#8a8494'));
+    if (n % 2) wheel(43, foot - 15, 8, ramp('#8a8494'));
+    return p.outline();
+  }
+  if (kind === 'shop') {
+    // A shutter, an awning, or a window with the light on. One in four has a sign.
+    const tall = 62;
+    for (let y = foot - tall; y <= foot; y++) for (let x = 4; x < 56; x++) p.tone(x, y, c, 0.66 - ((y - foot + tall) / tall) * 0.18 + pitted(x, y) * 0.5 - (x % 26 === 4 ? 0.2 : 0));
+    p.rect(2, foot - tall - 5, 56, 7, cap[2]);
+    p.rect(2, foot - tall - 5, 56, 2, cap[4]);
+    const lit = [[255, 226, 140], [120, 236, 255], [255, 150, 210], [255, 226, 140]][n] as RGB;
+    if (n % 2) {
+      for (let y = foot - 34; y < foot - 2; y++) p.rect(10, y, 40, 1, pack([116, 110, 142], y % 4 ? 0.9 : 0.6));
+      p.rect(14, foot - 54, 12, 12, pack(lit)); p.rect(34, foot - 54, 12, 12, pack([44, 38, 66]));
+      p.rect(19, foot - 54, 1, 12, c[0]);
+    } else {
+      p.rect(9, foot - 32, 42, 30, pack(lit, 0.9));
+      p.rect(9, foot - 32, 42, 5, pack(lit, 1.2));
+      for (let i = 0; i < 6; i++) p.ball(14 + i * 6.4, foot - 8 - rand() * 4, 3.4, 4, ramp(['#e85a4a', '#5ab0a0', '#f0c04a', '#c86ab8'][(i + n) % 4]));
+      p.rect(9, foot - 5, 42, 4, c[1]);
+      for (let y = 0; y < 9; y++) for (let x = -y * 0.4; x < 46 + y * 0.8; x++) p.set(7 + x, foot - 42 + y, ramp(Math.floor((x + 40) / 7) % 2 ? '#f4ecf0' : n ? '#3a9ab0' : '#d8485a')[y > 6 ? 1 : 3]);
+    }
+    if (n === 3 || n === 0) {
+      const glow = ramp(n ? '#ff5ac0' : '#5af0ff', 0.5);
+      p.rect(n ? 6 : 30, foot - 78, 24, 17, glow[3]);
+      p.rect(n ? 8 : 32, foot - 76, 20, 13, pack([30, 24, 50]));
+      for (let i = 0; i < 5; i++) { const x = (n ? 10 : 34) + rand() * 12; const y = foot - 74 + rand() * 8; p.rect(x, y, i % 2 ? 5 : 1, i % 2 ? 1 : 5, glow[5]); }
+    }
+    return p.outline();
+  }
+  if (kind === 'pillow') {
+    for (let i = 0; i < 8; i++) p.ball(9 + ((i * 17) % 44), foot - 9 - (i >> 1) * 10 - rand() * 4, 13 + rand() * 4, 11 + rand() * 2, i > 4 ? cap : c, { bump: (x, y) => (hash(x >> 1, y >> 1, n) - 0.5) * 0.1 });
+    p.ball(30, foot - 44, 19, 11, cap);
+    if (n === 1) { for (const x of [23, 34]) p.line(x, foot - 24, x + 5, foot - 24, INK); p.ball(31, foot - 18, 2, 1.4, ramp('#ff8ab0')); }
+    if (n === 3) for (const [x, y] of [[14, 30], [44, 38]]) p.stamp(['..y..', 'yyyyy', '.yyy.', '.y.y.'], { y: ramp('#ffe27a')[4] }, x, foot - y);
+    return p.outline(0.6);
   }
   if (kind === 'plank') {
     // Living trunks grown side by side.

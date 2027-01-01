@@ -76,6 +76,9 @@ export const ENEMIES: Record<EnemyKind, EnemyStats> = {
   moth: { hp: 48, radius: 9, speed: 60, damage: 11, push: 1, staggers: true, wind: 0.7, recover: 0.6, cool: 1.8 },
   imp: { hp: 46, radius: 7, speed: 62, damage: 14, push: 1, staggers: true, wind: 0.5, recover: 0.5, cool: 1.5 },
   gaze: { hp: 78, radius: 10, speed: 40, damage: 15, push: 0.5, staggers: true, wind: 0.8, recover: 0.7, cool: 1.5 },
+  cog: { hp: 88, radius: 10, speed: 40, damage: 16, push: 0.3, staggers: true, wind: 0.6, recover: 1.1, cool: 1.5 },
+  sign: { hp: 80, radius: 11, speed: 30, damage: 15, push: 0.2, staggers: false, wind: 1.0, recover: 1.4, cool: 1.4 },
+  ray: { hp: 76, radius: 11, speed: 58, damage: 15, push: 0.6, staggers: true, wind: 0.65, recover: 0.8, cool: 1.6 },
   // Small ones that come in crowds.
   mite: { hp: 15, radius: 5, speed: 60, damage: 7, push: 1.2, staggers: true, wind: 0.42, recover: 0.5, cool: 1.0 },
   puff: { hp: 11, radius: 6, speed: 36, damage: 11, push: 1.3, staggers: true, wind: 0.75, recover: 0.5, cool: 0.4 },
@@ -100,6 +103,10 @@ export const ATTACKS = {
   horn: { trigger: 165, charge: 0.5, speed: 380, width: 11 },
   wisp: { near: 95, far: 150, range: 200, radius: 21 },
   sentry: { trigger: 105, reach: 150, speed: 150 },
+  /** Runs straight, then turns like the hand of a clock. */
+  cog: { trigger: 190, dash: 0.42, speed: 400, width: 11, times: 3 },
+  sign: { len: 175, turn: 1.15 },
+  ray: { trigger: 210, glide: 0.75, speed: 300, every: 0.15, radius: 21, wait: 0.75 },
   shade: { trigger: 95, dash: 0.2, speed: 470, width: 9, times: 3 },
   mite: { trigger: 46, leap: 0.24, radius: 12 },
   puff: { trigger: 30, radius: 27 },

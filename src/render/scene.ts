@@ -1,6 +1,6 @@
 // Draws the world. It reads the simulation and its events but never changes the rules.
 import Phaser from 'phaser';
-import { bodyOf, BOSSES } from '../data/bosses';
+import { bodyOf, BOSSES, TRIO } from '../data/bosses';
 import { DAY, RING } from '../data/land';
 import { RARITY_COLOURS } from '../data/gear';
 import { FLOWER, WHIRL } from '../data/skills';
@@ -49,7 +49,7 @@ const SKILL_GLOW: Record<SkillId, number> = {
 /** The light at the tip of each staff, and what trails behind its shots. */
 const CAST = { arrow: 0xf6ead2, orb: 0xff9a40, ice: 0xa8e8ff, spark: 0xffe86a, spirit: 0xa8f0c0, seed: 0xa6e06a, star: 0xc8a8ff, wave: 0xfff2c4 } as const;
 const SPLASH = { heart: 0xff8a9a, mana: 0x7ab8ff, essence: 0xd8a0ff };
-const FLOATS = new Set<EnemyKind>(['wisp', 'prism', 'moth', 'gaze', 'bat']);
+const FLOATS = new Set<EnemyKind>(['wisp', 'prism', 'moth', 'gaze', 'bat', 'sign', 'ray']);
 
 export interface SceneHooks {
   /** Called once per frame before the simulation runs. */
@@ -77,7 +77,7 @@ const LIGHT: [number, number, number, number][] = [
 ];
 const FOE_DUST: Record<EnemyKind, number> = {
   moss: 0x9ccc66, thorn: 0xe0688f, stump: 0xc79a6a, horn: 0x7ac0a0, wisp: 0xb8ffe0, sentry: 0xb8a890, shade: 0x8a5a78, mimic: 0xc8905a,
-  crab: 0xff8a6a, prism: 0xffe08a, moth: 0xdfe4ff, imp: 0xff8a30, gaze: 0xd07ae8, boss: 0xffe08a,
+  crab: 0xff8a6a, prism: 0xffe08a, moth: 0xdfe4ff, imp: 0xff8a30, gaze: 0xd07ae8, cog: 0xffd078, sign: 0xff7ad0, ray: 0xa8b8ff, boss: 0xffe08a,
   mite: 0xb8c890, puff: 0xffb0c0, bat: 0x9a90c0, thief: 0xe6e4f4, nest: 0xc0a078, furnace: 0xff8a30, egg: 0xe8dcc8, totem: 0xb89a7a, arm: 0xc8a0d8,
 };
 /** Seconds of a boss changing its body, a little less than it stays safe. */
@@ -88,7 +88,7 @@ const PROP_DUST = { pot: 0xd88a5a, crate: 0xb8804c, crystal: 0x8fe8ff, bomb: 0xf
 /** Rocks take on the colour of their region. */
 const ROCK_TINT: Partial<Record<Biome, number>> = {
   dune: 0xffcf98, oasis: 0xffe0b0, ruin: 0xf0d4a8, ash: 0x9a909c, ember: 0xb87a78, frost: 0xd4eaff, timber: 0xd8a878, tide: 0xdce8dc, coral: 0xffc0c0,
-  lunar: 0xd8defc, gloam: 0xa8aef0, dark: 0x8a74a8, blight: 0xb880b8,
+  lunar: 0xd8defc, gloam: 0xa8aef0, dark: 0x8a74a8, blight: 0xb880b8, clock: 0xf0c890, rust: 0xc89078, neon: 0x9a94c8, cotton: 0xffd8f0, comet: 0xc8d4ff, abyss: 0x9a88e0,
 };
 /** What drifts through the air of each kind of land: bubbles, sand, ash, stars. */
 const AIR: Record<Style, { vx: number; vy: number; w: number; h: number; steady?: number; beams?: number; both?: boolean }> = {
@@ -99,6 +99,9 @@ const AIR: Record<Style, { vx: number; vy: number; w: number; h: number; steady?
   islands: { vx: -14, vy: 5, w: 1.2, h: 1.2, beams: 0 },
   plates: { vx: -16, vy: 34, w: 1.4, h: 1.4, steady: 0.6, beams: 0, both: true },
   caves: { vx: 0, vy: 12, w: 1.2, h: 1.2, beams: 0 },
+  gears: { vx: 5, vy: -14, w: 1.2, h: 1.2, steady: 0.4, beams: 0.6 },
+  market: { vx: -70, vy: 430, w: 0.45, h: 6.5, steady: 0.3, beams: 0 },
+  spiral: { vx: -46, vy: 24, w: 1.5, h: 1.2, beams: 0 },
 };
 const diamond = (x: number, y: number, r: number) => [new Phaser.Math.Vector2(x, y - r), new Phaser.Math.Vector2(x + r * 0.75, y), new Phaser.Math.Vector2(x, y + r), new Phaser.Math.Vector2(x - r * 0.75, y)];
 const wrap = (v: number, from: number, span: number) => from + ((((v - from) % span) + span) % span);
@@ -624,7 +627,7 @@ export class GameScene extends Phaser.Scene {
         const fade = (1 - Math.abs(along)) * 0.75;
         const [px, py] = [f.x + (cos * along - sin * across) * f.r, f.y + (sin * along + cos * across) * f.r];
         if (fade < 0.12) continue;
-        const c = ink(0xd8fbff, fade);
+        const c = ink(w.map.style === 'gears' ? 0xffe6a8 : 0xd8fbff, fade);
         this.fx.floor.line(px, py, px + cos * 14, py + sin * 14, c);
         for (const k of [-1, 1]) this.fx.floor.line(px + cos * 15, py + sin * 15, px + cos * 10 - sin * 4 * k, py + sin * 10 + cos * 4 * k, c);
       }
@@ -667,13 +670,13 @@ export class GameScene extends Phaser.Scene {
     const close = small ? Math.sqrt((cam.width * cam.height) / (POCKET.w * POCKET.h)) : Math.min(cam.width / VIEW.w, cam.height / VIEW.h);
     const joy = this.open?.party ? 1.3 : 1;
     const fit = joy * Math.min(cam.width / (Math.min(apartX, LEASH.x) + 170), cam.height / (Math.min(apartY, LEASH.y) + 140));
-    const zoom = Math.max(cover, Math.min(close * joy, fit));
+    const zoom = Math.max(cover, Math.min(close * joy * settings.zoom, fit));
     const ease = 1 - Math.exp(-delta * 6);
     // After returning to a shrine the camera jumps instead of sweeping across the land.
     if (Math.hypot(midX - this.view.x, midY - this.view.y) > 700) { this.view.x = midX; this.view.y = midY; }
     this.view.x += (midX - this.view.x) * ease;
     this.view.y += (midY - this.view.y) * ease;
-    this.view.zoom += (zoom - this.view.zoom) * (1 - Math.exp(-delta * 4));
+    this.view.zoom += (zoom - this.view.zoom) * (1 - Math.exp(-delta * 8));
     this.view.zoom = Math.max(cover, this.view.zoom);
     const { x, y } = this.look();
     this.shake = settings.shake ? Math.max(0, this.shake - delta * 14) : 0;
@@ -1201,7 +1204,7 @@ export class GameScene extends Phaser.Scene {
     v.flat = (v.flat ?? 0) + ((e.furious ? 1 : 0) - (v.flat ?? 0)) * Math.min(1, delta * 7);
     const rise = (e.state === 'spawn' ? Math.min(1, 1 - e.t / 1.6) : 1) * (1 - v.flat * 0.62);
     const breath = Math.sin(now * 2.4) * 0.012;
-    const lift = e.z + (id === 'crown' || (id === 'nameless' && plan.form < 3) || (plan.form === 2 && (id === 'worm' || id === 'spider')) ? 8 + Math.sin(now * 2) * 3 : 0);
+    const lift = e.z + (id === 'crown' || (id === 'nameless' && plan.form < 3) || (plan.form === 2 && (id === 'worm' || id === 'spider' || id === 'neon' || id === 'triad')) ? 8 + Math.sin(now * 2) * 3 : 0);
     const shiver = e.state === 'wind' ? Math.sin(now * 55) * 0.9 : 0;
     v.body.setPosition(x + shiver, y + 5 - lift).setScale(FINE * (large - breath), FINE * (large + breath) * rise)
       .setDepth(y).setAlpha(copy ? (id === 'hare' ? 0.96 : 0.8) : 1);
@@ -1219,6 +1222,8 @@ export class GameScene extends Phaser.Scene {
     this.drawAilments(e, v, x, y - lift, size, v.body.height * FINE * 0.95, now);
     if (e.guard > 0 && !e.furious) this.fx.bubble(x, y - size, size * 1.7, size * 1.8, plan.colour, 0.8, now);
     if (e.shell > 0) this.fx.shell(x, y - size - lift, size * 1.8, e.shell / e.shellMax, plan.colour, now);
+    // Whoever lies on the ground is helped up when this has run out.
+    if (e.down > 0) { const k = e.down / TRIO.wait; this.over.fillStyle(0x1a1028, 0.8).fillRect(x - 24, y - size * 1.5 - 8, 48, 5); this.over.fillStyle(k < 0.3 ? 0xff5a4a : 0xffe07a, 1).fillRect(x - 23, y - size * 1.5 - 7, 46 * k, 3); }
     if (e.role === 'twin' && !e.hidden) this.drawTag(e, v, x, y - lift - v.body.height * FINE * large * 0.95 - 4, size * 2);
   }
 

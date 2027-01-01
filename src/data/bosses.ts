@@ -3,7 +3,8 @@ import type { BlockKind, BossId, EnemyKind, FieldKind, SkyKind } from '../sim/ty
 
 export type MoveName = 'hop' | 'pound' | 'fan' | 'spiral' | 'burst' | 'rain' | 'charge' | 'sweep' | 'summon' | 'burrow' | 'walls' | 'grid' | 'marks' | 'pull' | 'blink' | 'chase' | 'star' | 'cage' | 'comet' | 'mix'
   | 'clones' | 'twin' | 'shell' | 'sacrifice' | 'eggs' | 'totems' | 'arms' | 'drop' | 'cover' | 'safe' | 'drift' | 'gloom' | 'mines' | 'fence' | 'march'
-  | 'discs' | 'seek' | 'curl' | 'dive' | 'swap' | 'feast' | 'echo' | 'army';
+  | 'discs' | 'seek' | 'curl' | 'dive' | 'swap' | 'feast' | 'echo' | 'army'
+  | 'rewind' | 'stop' | 'hands' | 'tether' | 'bounce' | 'mirror' | 'board' | 'link' | 'close' | 'split';
 export interface Move {
   do: MoveName;
   /** Called out when it is used. */
@@ -56,6 +57,8 @@ export interface BossPlan {
   sky: SkyKind; block: BlockKind;
   /** Stays where it is. */
   rooted?: boolean;
+  /** Fights together with others that help it up when it falls. */
+  trio?: boolean;
   /** The bodies after the first one. */
   forms: Form[];
   stages: Stage[];
@@ -270,7 +273,7 @@ export const BOSSES: Record<BossId, BossPlan> = {
     id: 'nameless', name: '第三顆種子', title: '沒有人替它取過名字', hp: 6000, damage: 30, radius: 22, speed: 62, gap: 80, colour: 0xc77af0, sky: 'star', block: 'root',
     forms: [
       { name: '第三顆種子・萌芽', title: '它學會了你們的樣子', radius: 25, speed: 66, colour: 0x7affa0 },
-      { name: '第三顆種子・盛開', title: '七片大地的顏色，它全都要', radius: 28, speed: 70, colour: 0xffc04a },
+      { name: '第三顆種子・盛開', title: '路過的每片大地，它都要一點顏色', radius: 28, speed: 70, colour: 0xffc04a },
       { name: '無名之樹', title: '那麼，就讓它成為第一棵', radius: 33, speed: 58, gap: 60, colour: 0xff4a8a },
     ],
     stages: [
@@ -288,7 +291,110 @@ export const BOSSES: Record<BossId, BossPlan> = {
         moves: [{ do: 'hop', n: 4, rings: 2, name: '第一棵樹的腳步' }, { do: 'echo', n: 3 }, { do: 'star', n: 5, field: 'void', name: '虛無生根' }, { do: 'mix', with: [{ do: 'sweep', arms: 3, time: 4 }, { do: 'comet', n: 4 }], name: '開天' }, { do: 'march', arms: 6, name: '星落成林' }, { do: 'mix', with: [{ do: 'curl', arms: 4, time: 3.2 }, { do: 'chase', n: 3 }], name: '落地' }] },
     ],
   },
+  // ---- the city whose clock stopped ----
+  /** Everything it does has to do with time: it runs back, stands still, or strikes the hour. */
+  tick: {
+    id: 'tick', name: '守鐘人・遲遲', title: '它說時間還沒到，已經說了一百年', hp: 5300, damage: 32, radius: 23, speed: 54, gap: 60, colour: 0xffc860, sky: 'anvil', block: 'anvil',
+    forms: [
+      { name: '守鐘人・脫班', title: '發條鬆了，它也不裝了', radius: 26, speed: 64, colour: 0xff8a4a },
+      { name: '守鐘人・零時', title: '十二點整。誰都不准走', radius: 29, speed: 60, colour: 0x8ab0ff },
+    ],
+    stages: [
+      { at: 1, quick: 0.98, pause: 0.75, moves: [{ do: 'hands', n: 9, arms: 1, name: '走針' }, { do: 'fan', n: 3 }, { do: 'charge', n: 2, name: '趕時間' }, { do: 'discs', n: 4, name: '飛齒輪' }] },
+      { at: 0.82, quick: 0.92, pause: 0.66, first: { do: 'rewind', n: 1, name: '時光倒流・別站在走過的路上' },
+        moves: [{ do: 'rewind', n: 2, name: '時光倒流' }, { do: 'hands', n: 11, arms: 1, name: '走針' }, { do: 'march', arms: 4, name: '整點報時' }, { do: 'hop', n: 3, rings: 1 }] },
+      { at: 0.62, form: 1, quick: 0.86, pause: 0.58, first: { do: 'stop', n: 1, name: '時間停止・它們會再動起來' },
+        moves: [{ do: 'stop', n: 2, name: '時間停止' }, { do: 'charge', n: 4, name: '趕時間' }, { do: 'rewind', n: 2, name: '時光倒流' }, { do: 'drop', n: 4, name: '掉零件' }, { do: 'army', kinds: ['cog', 'mite', 'mite', 'mite'], name: '發條兵，起立' }] },
+      { at: 0.4, form: 1, quick: 0.8, pause: 0.52, first: { do: 'sacrifice', name: '拆自己的零件' },
+        moves: [{ do: 'mix', with: [{ do: 'hands', n: 10, arms: 1 }, { do: 'rain', n: 7 }], name: '趕點' }, { do: 'stop', n: 2, name: '時間停止' }, { do: 'safe', n: 2, name: '下課鐘' }, { do: 'hop', n: 4, rings: 1 }, { do: 'fence', n: 2, name: '齒輪牆' }] },
+      { at: 0.05, form: 2, fake: true, refill: 0.75, soft: 1.6, twist: ['鐘停了……？', '它把自己撥回一小時前，血量又回來了'], quick: 0.74, pause: 0.42,
+        moves: [{ do: 'rewind', n: 3, name: '時光倒流' }, { do: 'mix', with: [{ do: 'hands', n: 12, arms: 2 }, { do: 'marks', n: 2 }], name: '十二點整' }, { do: 'stop', n: 3, name: '時間停止' }, { do: 'march', arms: 6, name: '整點報時' }, { do: 'dive', n: 3, name: '鐘擺墜落' }] },
+    ],
+  },
+  // ---- the market that never sleeps ----
+  /** Eats dreams and sells them again. */
+  neon: {
+    id: 'neon', name: '食夢貘・霓霓', title: '你的夢，它收現金', hp: 5900, damage: 33, radius: 25, speed: 58, gap: 55, colour: 0xff5ac0, sky: 'star', block: 'moon',
+    forms: [
+      { name: '食夢貘・加班', title: '全部招牌一起亮了', radius: 28, speed: 68, colour: 0x5af0ff },
+      { name: '食夢貘・醒不來', title: '你以為你已經醒了', radius: 31, speed: 74, colour: 0xb06aff },
+    ],
+    stages: [
+      { at: 1, quick: 0.95, pause: 0.7, moves: [{ do: 'bounce', n: 5, name: '彈彈燈' }, { do: 'pound', rings: 1, name: '壓枕頭' }, { do: 'seek', n: 5, name: '追夢' }, { do: 'fan', n: 4 }] },
+      { at: 0.82, quick: 0.9, pause: 0.62, first: { do: 'tether', n: 1, name: '電線纏身・快跑，把它扯斷' },
+        moves: [{ do: 'tether', n: 2, name: '電線纏身' }, { do: 'bounce', n: 7, name: '彈彈燈' }, { do: 'charge', n: 3, name: '夢遊' }, { do: 'pull', name: '吸走你的夢' }] },
+      { at: 0.62, form: 1, quick: 0.84, pause: 0.56, first: { do: 'mirror', time: 6, name: '左右不分・方向全部相反' },
+        moves: [{ do: 'mirror', time: 6, name: '左右不分' }, { do: 'curl', arms: 4, time: 3, name: '跑馬燈' }, { do: 'tether', n: 2, name: '電線纏身' }, { do: 'comet', n: 4, name: '招牌掉下來' }, { do: 'clones', n: 3, name: '數羊' }] },
+      { at: 0.4, form: 1, quick: 0.79, pause: 0.5, first: { do: 'gloom', time: 12, name: '停電' },
+        moves: [{ do: 'mix', with: [{ do: 'bounce', n: 6 }, { do: 'rain', n: 7 }], name: '大減價' }, { do: 'cover', name: '全場燈光' }, { do: 'swap', name: '換你做夢' }, { do: 'eggs', kinds: ['sign', 'puff', 'puff'], n: 3, name: '孵夢' }, { do: 'sweep', arms: 3, time: 3.6, name: '霓虹管' }] },
+      { at: 0.05, form: 2, fake: true, refill: 0.85, soft: 1.6, twist: ['睡著了……？', '你們才剛睡著。這是第二個夢，牠的血又滿了'], quick: 0.72, pause: 0.4,
+        moves: [{ do: 'mix', with: [{ do: 'mirror', time: 5 }, { do: 'hop', n: 4, rings: 1 }], name: '顛倒夢' }, { do: 'mix', with: [{ do: 'tether', n: 2 }, { do: 'burst', n: 3 }], name: '電線纏身' }, { do: 'bounce', n: 10, name: '彈彈燈' }, { do: 'march', arms: 6, name: '跑馬燈' }, { do: 'star', n: 4, field: 'void', name: '鬧鐘響了' }] },
+    ],
+  },
+  // ---- three missing one: the very last fight ----
+  /** The one that rushes. */
+  red: {
+    id: 'red', name: '紅中・赤翼', title: '三缺一，就缺你', hp: 2000, damage: 25, radius: 20, speed: 70, gap: 50, colour: 0xff4a3a, sky: 'fire', block: 'bone', trio: true,
+    forms: [{ name: '紅中・上火', title: '輸了三圈，它開始認真', radius: 23, speed: 80, colour: 0xff8a2a }],
+    stages: [
+      { at: 1, quick: 0.92, pause: 0.7, moves: [{ do: 'charge', n: 2, name: '碰！' }, { do: 'fan', n: 3 }, { do: 'link', n: 2, name: '三角光牢' }, { do: 'hop', n: 2, rings: 1 }] },
+      { at: 0.66, quick: 0.86, pause: 0.62, moves: [{ do: 'charge', n: 4, field: 'fire', name: '碰！碰！' }, { do: 'chase', n: 2, field: 'fire' }, { do: 'link', n: 3, name: '三角光牢' }, { do: 'comet', n: 3, field: 'fire', name: '火牌' }] },
+      { at: 0.33, form: 1, quick: 0.8, pause: 0.55, first: { do: 'star', n: 3, field: 'fire', name: '滿堂紅' }, moves: [{ do: 'star', n: 3, field: 'fire', name: '滿堂紅' }, { do: 'charge', n: 5, field: 'fire', name: '碰！碰！碰！' }, { do: 'link', n: 3, name: '三角光牢' }, { do: 'hop', n: 4, rings: 1 }] },
+    ],
+  },
+  /** The one that keeps the money, and its friends alive. */
+  green: {
+    id: 'green', name: '青發・金牙', title: '發財了，但不是你', hp: 2150, damage: 23, radius: 21, speed: 52, gap: 110, colour: 0x3ad07a, sky: 'rock', block: 'moon', trio: true,
+    forms: [{ name: '青發・暴富', title: '它連骰子都買下來了', radius: 24, speed: 58, colour: 0xc8e04a }],
+    stages: [
+      { at: 1, quick: 0.95, pause: 0.8, moves: [{ do: 'bounce', n: 5, name: '擲骰子' }, { do: 'rain', n: 6 }, { do: 'link', n: 2, name: '三角光牢' }, { do: 'seek', n: 4 }] },
+      { at: 0.66, quick: 0.9, pause: 0.7, moves: [{ do: 'bounce', n: 7, name: '擲骰子' }, { do: 'comet', n: 3, name: '金元寶' }, { do: 'march', arms: 4, name: '發發發' }, { do: 'army', kinds: ['ray', 'mite', 'mite'], name: '請人代打' }] },
+      { at: 0.33, form: 1, quick: 0.82, pause: 0.6, first: { do: 'drop', n: 5, name: '砸錢' }, moves: [{ do: 'drop', n: 5, name: '砸錢' }, { do: 'bounce', n: 9, name: '擲骰子' }, { do: 'march', arms: 6, name: '發發發' }, { do: 'rain', n: 8 }, { do: 'link', n: 3, name: '三角光牢' }] },
+    ],
+  },
+  /** Has no face of its own, and turns the floor into a table. */
+  white: {
+    id: 'white', name: '白板・無字', title: '上面什麼都沒寫，因為還沒輪到你', hp: 2050, damage: 24, radius: 20, speed: 58, gap: 85, colour: 0x7ab8ff, sky: 'star', block: 'ice', trio: true,
+    forms: [{ name: '白板・有字', title: '寫上了你們的名字', radius: 23, speed: 66, colour: 0xb89aff }],
+    stages: [
+      { at: 1, quick: 0.95, pause: 0.78, moves: [{ do: 'board', n: 2, name: '牌桌・站在沒亮的格子' }, { do: 'burst', n: 2 }, { do: 'link', n: 2, name: '三角光牢' }, { do: 'comet', n: 2 }] },
+      { at: 0.66, quick: 0.9, pause: 0.68, moves: [{ do: 'board', n: 3, name: '牌桌' }, { do: 'clones', n: 2, name: '同花' }, { do: 'curl', arms: 3, time: 2.6 }, { do: 'burst', n: 3 }] },
+      { at: 0.33, form: 1, quick: 0.82, pause: 0.58, first: { do: 'board', n: 4, name: '牌桌' }, moves: [{ do: 'board', n: 4, name: '牌桌' }, { do: 'swap', name: '換位子' }, { do: 'burst', n: 4 }, { do: 'link', n: 3, name: '三角光牢' }, { do: 'stop', n: 1, name: '暗牌' }] },
+    ],
+  },
+  /** All three in one body. It comes apart and grows together again, and knows what nobody before it knew. */
+  triad: {
+    id: 'triad', name: '大三元', title: '三隻合成一隻，三個頭吵成一團', hp: 6800, damage: 30, radius: 32, speed: 60, gap: 65, colour: 0xffe07a, sky: 'star', block: 'bone',
+    forms: [
+      { name: '大三元・槓上開花', title: '六隻手，每隻都在摸牌', radius: 34, speed: 66, colour: 0xff7ab0 },
+      { name: '字一色', title: '桌子翻了，天也翻了', radius: 36, speed: 70, colour: 0x6a7aff },
+      { name: '十三么・終局', title: '最後一張牌，是你們', radius: 39, speed: 74, colour: 0xff3a5a },
+    ],
+    stages: [
+      { at: 1, quick: 0.92, pause: 0.66, first: { do: 'close', n: 2, name: '收桌・從外往內的波，跳！' },
+        moves: [{ do: 'close', n: 3, name: '收桌' }, { do: 'board', n: 3, name: '牌桌' }, { do: 'charge', n: 3, name: '三頭衝撞' }, { do: 'bounce', n: 7, name: '擲骰子' }, { do: 'fan', n: 4 }] },
+      { at: 0.86, quick: 0.87, pause: 0.6, first: { do: 'split', name: '拆牌・趕快打散三個分身' },
+        moves: [{ do: 'split', name: '拆牌' }, { do: 'stop', n: 2, name: '暗牌' }, { do: 'march', arms: 5, name: '發發發' }, { do: 'hop', n: 4, rings: 1, name: '拍桌' }, { do: 'rewind', n: 2, name: '悔棋' }] },
+      { at: 0.7, form: 1, quick: 0.83, pause: 0.54, first: { do: 'mix', with: [{ do: 'close', n: 3 }, { do: 'rain', n: 8 }], name: '槓！' },
+        moves: [{ do: 'mix', with: [{ do: 'close', n: 3 }, { do: 'rain', n: 8 }], name: '槓！' }, { do: 'tether', n: 2, name: '牽牌' }, { do: 'board', n: 4, name: '牌桌' }, { do: 'comet', n: 5, field: 'fire', name: '火牌' }, { do: 'split', name: '拆牌' }] },
+      { at: 0.55, form: 1, quick: 0.79, pause: 0.5, first: { do: 'mirror', time: 6, name: '反手牌・方向全部相反' },
+        moves: [{ do: 'mix', with: [{ do: 'mirror', time: 6 }, { do: 'board', n: 2 }], name: '反手牌' }, { do: 'hands', n: 12, arms: 2, name: '輪莊' }, { do: 'totems', n: 3, totem: 'guard', name: '莊家的籌碼・先打碎' }, { do: 'sweep', arms: 4, time: 4 }, { do: 'dive', n: 4, name: '天胡' }] },
+      { at: 0.4, form: 2, quick: 0.75, pause: 0.45, first: { do: 'split', name: '拆牌' },
+        moves: [{ do: 'mix', with: [{ do: 'stop', n: 2 }, { do: 'marks', n: 2 }], name: '暗槓' }, { do: 'split', name: '拆牌' }, { do: 'safe', n: 3, name: '流局' }, { do: 'star', n: 5, field: 'void', name: '字字誅心' }, { do: 'close', n: 5, name: '收桌' }, { do: 'rewind', n: 3, name: '悔棋' }] },
+      { at: 0.24, form: 2, quick: 0.72, pause: 0.41, first: { do: 'gloom', time: 12, name: '熄燈' },
+        moves: [{ do: 'mix', with: [{ do: 'hands', n: 12, arms: 2 }, { do: 'comet', n: 4 }], name: '翻桌' }, { do: 'cover', name: '亮牌' }, { do: 'mix', with: [{ do: 'tether', n: 2 }, { do: 'curl', arms: 3, time: 3 }], name: '牽牌' }, { do: 'board', n: 5, name: '牌桌' }, { do: 'echo', n: 2 }] },
+      { at: 0.05, form: 3, fake: true, refill: 1, soft: 1.9, grow: 0.25, twist: ['流局……？', '它摸到了最後一張牌：十三么。血條補滿，還變長了'], quick: 0.68, pause: 0.36, first: { do: 'split', name: '最後一次拆牌' },
+        moves: [{ do: 'mix', with: [{ do: 'close', n: 4 }, { do: 'bounce', n: 8 }], name: '海底撈月' }, { do: 'mix', with: [{ do: 'board', n: 4 }, { do: 'burst', n: 4 }], name: '滿桌' }, { do: 'stop', n: 3, name: '時間到，亮牌' }, { do: 'mix', with: [{ do: 'mirror', time: 5 }, { do: 'march', arms: 6 }], name: '天翻地覆' }, { do: 'hop', n: 5, rings: 2, name: '拍桌' }, { do: 'split', name: '拆牌' }, { do: 'mix', with: [{ do: 'hands', n: 12, arms: 2 }, { do: 'marks', n: 3 }], name: '十三么' }] },
+    ],
+  },
 };
+
+/** Three that stand or fall together: how long one lies before the others help it up, how often, and with how much health. */
+export const TRIO = { wait: 20, times: 2, back: 0.3, pause: [1, 1.25, 1.6] };
+/** Whoever remembers other bosses has never met these. */
+export const LATER: BossId[] = ['tick', 'neon', 'red', 'green', 'white', 'triad'];
+/** Bodies that the last one falls apart into. */
+export const PARTS: BossId[] = ['red', 'green', 'white'];
 
 /** What a boss does differently when it is fought again. The first wins bring one more each. */
 export type MarkId = 'haste' | 'clone' | 'guard' | 'mines' | 'stars' | 'walls' | 'leech' | 'dark' | 'broke' | 'again';

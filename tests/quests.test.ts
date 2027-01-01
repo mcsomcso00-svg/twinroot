@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { GROWTH, grown, LAGGING } from '../src/data/gear';
-import { HOLD, LANDS, ROAM, SPRING } from '../src/data/land';
+import { CLOCK, HOLD, LANDS, ROAM, SPRING } from '../src/data/land';
 import { pointsAt } from '../src/data/skills';
 import { LEASH, PLAYER } from '../src/data/tuning';
 import { openLand } from '../src/sim/map';
 import { OpenWorld } from '../src/sim/openworld';
-import { notches } from '../src/sim/quests';
+import { handOf, notches, notchOf } from '../src/sim/quests';
 import { idleCommand, type Command } from '../src/sim/types';
 import { flowTo } from './paths';
 
@@ -77,7 +77,10 @@ describe('the task of each land', () => {
     steps(w, 60 * 3);
     expect(w.quest.hold[0]).toBeGreaterThan(2);
     put(w, w.land.map.start.x, w.land.map.start.y);
-    steps(w, 60 * 4);
+    const left = w.quest.hold[0];
+    steps(w, 60);
+    expect(w.quest.hold[0]).toBeCloseTo(left - HOLD.fade, 1);
+    steps(w, 60 * (3 / HOLD.fade + 2));
     expect(w.quest.hold[0]).toBe(0);
     expect(w.tasks[0]).toBe(false);
     put(w, t.x, t.y + 28);
@@ -134,6 +137,67 @@ describe('the task of each land', () => {
       w.enemies.length = 0;
     });
     expect(w.open(last(w))).toBe(true);
+  });
+
+  it('stops a clock only while the hand is in the notch, and starts over after a miss', () => {
+    const w = at('clocks');
+    const off = (i: number) => { const d = handOf(w, i) - notchOf(w, i); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
+    const press = (i: number, right: boolean) => {
+      for (let n = 0; n < 900 && (w.quest.wait > 0 || (right ? off(i) > 0.2 : off(i) < 1)); n++) { w.enemies.length = 0; steps(w, 1); }
+      use(w);
+    };
+    put(w, w.land.tasks[0].x, w.land.tasks[0].y + 30);
+    press(0, true);
+    press(0, true);
+    expect(w.quest.count[0]).toBe(2);
+    press(0, false);
+    expect(w.quest.count[0]).toBe(0);
+    expect(w.enemies.some((e) => e.kind === 'cog')).toBe(true);
+    w.land.tasks.forEach((t, i) => { put(w, t.x, t.y + 30); for (let n = 0; n < CLOCK.hits; n++) press(i, true); expect(w.tasks[i], `clock ${i}`).toBe(true); });
+    expect(w.open(last(w))).toBe(true);
+  });
+
+  it('leads several sheep home, and loses the last one to a blow', () => {
+    const w = at('sheep');
+    const [p] = w.players;
+    const reach = (i: number) => { put(w, w.quest.lights[i].x + 10, w.quest.lights[i].y); w.players[1].x += 200; steps(w, 2); w.enemies.length = 0; };
+    [0, 1, 2].forEach(reach);
+    expect(w.quest.flock.filter((f) => f.by === 0).length).toBe(3);
+    p.invuln = 0;
+    p.hp -= 30;
+    w.step([idleCommand(), idleCommand()]);
+    expect(w.quest.flock[2].by).toBe(-1);
+    expect(w.quest.flock[1].by).toBe(0);
+    const bring = () => { put(w, w.land.home.x, w.land.home.y); for (let i = 0; i < 60 * 40 && w.quest.flock.some((f, n) => f.by >= 0 && !w.tasks[n]); i++) { w.enemies.length = 0; steps(w, 1); } };
+    bring();
+    expect(w.tasks.slice(0, 2)).toEqual([true, true]);
+    steps(w, 90);
+    [2, 3, 4].forEach(reach);
+    bring();
+    expect(w.tasks.every(Boolean)).toBe(true);
+    expect(w.open(last(w))).toBe(true);
+  });
+
+  it('catches falling stars, and stops when everybody leaves', () => {
+    const w = at('stars');
+    const [t] = w.land.tasks;
+    put(w, t.x, t.y + 30);
+    use(w);
+    expect(w.quest.sky).toBe(0);
+    for (let i = 0; i < 60 * 90 && !w.tasks[0]; i++) {
+      const f = w.quest.falls.filter((o) => o.good).sort((a, b) => b.t - a.t)[0];
+      if (f) put(w, f.x, f.y);
+      w.enemies.length = 0;
+      steps(w, 1);
+    }
+    expect(w.tasks[0]).toBe(true);
+    const [, u] = w.land.tasks;
+    put(w, u.x, u.y + 30);
+    use(w);
+    expect(w.quest.sky).toBe(1);
+    put(w, t.x, t.y);
+    steps(w, 2);
+    expect(w.quest.sky).toBe(-1);
   });
 });
 

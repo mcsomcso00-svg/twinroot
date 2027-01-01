@@ -1,7 +1,7 @@
 // Health bars, the current task and messages. Plain HTML over the canvas, so text stays sharp at any zoom.
 import { bodyOf, BOSSES, MARKS, type MarkId } from '../data/bosses';
-import { GROWTH, RARITY_COLOURS } from '../data/gear';
-import { EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, TOTEM, WISH, smithPrice } from '../data/land';
+import { gains, GROWTH, RARITY_COLOURS } from '../data/gear';
+import { CLOCK, EVENT, FEAST, FEATURES, HOLD, LANDS, RACE, RING, SITE_REST, STARFALL, TOTEM, WISH, smithPrice } from '../data/land';
 import { ACTIVES, NODE_OF, pointsAt } from '../data/skills';
 import { REST_TIME } from '../data/tuning';
 import { INFUSIONS, ULT } from '../data/ults';
@@ -197,7 +197,7 @@ export class Hud {
       case 'refill': this.toast(TEXT.refill, 'chest', 5); break;
       case 'mount': {
         const device = this.slots[e.player];
-        if (device) this.announce(TEXT.newMount(MOUNTS[e.mount].name), TEXT.mountSub(MOUNTS[e.mount].power, keyLabels(device).ride), 5.5);
+        if (device) this.announce(TEXT.newMount(MOUNTS[e.mount].name), TEXT.mountSub(MOUNTS[e.mount].power, gains(MOUNTS[e.mount].gives).join('、'), keyLabels(device).ride), 5.5);
         else this.news(e.player, TEXT.newMount(MOUNTS[e.mount].name), MOUNTS[e.mount].colour, mountIcon(e.mount));
         break;
       }
@@ -380,7 +380,7 @@ export class Hud {
     v.ult.classList.toggle('ready', full);
     v.ult.style.setProperty('--glow', `#${INFUSIONS[infusions(p)[0]].colour.toString(16).padStart(6, '0')}`);
     source(v.ultIcon, skillIcon(`u-${ultOf(p.hero, p.weapon).id}`));
-    put(v.ultText, ultName(p));
+    put(v.ultText, ultName(p, true));
     put(v.ultKey, keys.ult);
     put(v.potions, String(p.potions));
     v.potions.parentElement!.classList.toggle('none', p.potions === 0);
@@ -494,6 +494,7 @@ export class Hud {
       row.append(el('span'), bar, el('em'));
       this.bosses.append(row);
     }
+    this.bosses.classList.toggle('many', w.lords.length > 2);
     named.forEach((e, i) => {
       const row = this.bosses.children[i] as HTMLElement;
       const [title, bar, cast] = [...row.children] as HTMLElement[];
@@ -508,6 +509,7 @@ export class Hud {
       if (saying) put(cast, said.name);
       cast.classList.toggle('on', saying);
       row.classList.toggle('guard', e.guard > 0);
+      row.classList.toggle('fallen', e.down > 0);
       // Notches show where the next stage begins, and broad ones where the body changes.
       const marks = plan ? plan.stages.map((s, i) => ({ at: s.at * 100, big: (s.form ?? 0) !== (plan.stages[i - 1]?.form ?? 0) })).filter((s, i) => i && s.at).map(({ at, big }) => `linear-gradient(90deg, transparent calc(${at}% - ${big ? 2 : 1}px), ${big ? '#ff5c74' : '#fff3d6'} calc(${at}% - ${big ? 2 : 1}px) calc(${at}% + ${big ? 2 : 1}px), transparent calc(${at}% + ${big ? 2 : 1}px))`).join() : 'none';
       const [lag, fill, line, points, shell] = [...bar.children] as HTMLElement[];
@@ -607,6 +609,8 @@ export class Hud {
         if (plan.quest.kind === 'dial') return say.use(key, '觸碰石柱', `上面有${'一二三四'[notches(w)[thing.index] - 1]}道刻痕，已經碰對 ${w.quest.turned} 根`);
         if (plan.quest.kind === 'beacons') return say.use(key, '點燃潮燈', TEXT.holdHint);
         if (plan.quest.kind === 'trail') return say.use(key, '割開繭', '裡面的東西會跑出來');
+        if (plan.quest.kind === 'clocks') return say.use(key, '停住指針', `等指針轉到金色缺口再按，已經對準 ${w.quest.count[thing.index]} / ${CLOCK.hits}`);
+        if (plan.quest.kind === 'stars') return say.use(key, '啟動觀星台', `接住 ${STARFALL.need} 顆金色流星，避開紅色隕石`);
         return say.use(key, '拿起餘光', '帶到最後的神龕前的火盆');
       case 'feature': {
         const f = w.land.features[thing.index];

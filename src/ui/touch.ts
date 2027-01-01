@@ -85,7 +85,8 @@ export class Touch {
     FINGERS.my = far ? (y / far) * push : 0;
   }
 
-  private letGo() {
+  /** Also when two fingers turn out to want something else. */
+  letGo() {
     this.stick = -1;
     this.base.classList.remove('on');
     this.base.style.left = this.base.style.top = '';

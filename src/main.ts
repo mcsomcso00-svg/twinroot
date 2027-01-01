@@ -4,6 +4,7 @@ import { Sound } from './audio/sound';
 import { Tip } from './ui/tip';
 import { Input } from './input/input';
 import { KEYS } from './input/keys';
+import { onPinch } from './input/pinch';
 import { holdStill, isTouch } from './input/touch';
 import { cleanCode, Room } from './net/room';
 import { GameScene } from './render/scene';
@@ -19,8 +20,8 @@ import { idleCommand, type Command } from './sim/types';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Minimap } from './ui/minimap';
-import { settings } from './ui/settings';
-import { NET, TOUCH } from './ui/strings';
+import { clampZoom, keepSettings, settings } from './ui/settings';
+import { NET, TEXT, TOUCH } from './ui/strings';
 import { Touch } from './ui/touch';
 import './ui/style.css';
 
@@ -191,6 +192,33 @@ const touch = new Touch(hudRoot, [
 
 if (fingers) holdStill([surface, ...hudRoot.querySelectorAll<HTMLElement>('.touch .zone, .tk')]);
 
+// ---- how close the view is ----
+
+const scope = document.createElement('div');
+scope.className = 'scope';
+hudRoot.append(scope);
+let scopeOff = 0;
+function zoomBy(by: number) {
+  settings.zoom = clampZoom(settings.zoom * by);
+  // A full view is easy to find again.
+  scope.textContent = TEXT.zoom(Math.round(settings.zoom * 100));
+  scope.classList.add('on');
+  clearTimeout(scopeOff);
+  scopeOff = window.setTimeout(() => { scope.classList.remove('on'); keepSettings(); }, 900);
+}
+onPinch(document.body, {
+  zoom: zoomBy,
+  begin: () => touch.letGo(),
+  ready: () => !menu.open && !book.open && !minimap?.big && world.phase !== 'lobby',
+}, 'button, input, .tk, .minimap, .lobby, .atlas, .book, .pause');
+addEventListener('keydown', (e) => {
+  const by = { Equal: 1.15, NumpadAdd: 1.15, Minus: 1 / 1.15, NumpadSubtract: 1 / 1.15 }[e.code];
+  if (!by || e.ctrlKey || e.metaKey || menu.open || book.open || (e.target as Element).matches?.('input')) return;
+  if (Object.values(KEYS.binds).some((b) => Object.values(b).some((codes) => codes.includes(e.code)))) return;
+  if (minimap?.big) minimap.zoom(by);
+  else if (world.phase !== 'lobby') zoomBy(by);
+});
+
 const curtain = document.getElementById('loading')!;
 let joke = '';
 /** Building a land keeps the page busy for some seconds. This says why. */
@@ -202,7 +230,7 @@ function drawCurtain() {
   curtain.lastElementChild!.textContent = `${go.to === open!.landIndex ? '根在等你…' : `正在前往${LANDS[go.to].name}…`}　${joke}`;
 }
 
-const TUNE_OF: Record<string, Mood> = { '草': 'grass', '木': 'wood', '水': 'water', '日': 'sun', '月': 'moon', '火': 'fire', '暗': 'dark' };
+const TUNE_OF: Record<string, Mood> = { '草': 'grass', '木': 'wood', '水': 'water', '日': 'sun', '月': 'moon', '火': 'fire', '暗': 'dark', '時': 'time', '夢': 'dream', '星': 'star' };
 let battle = 0;
 /** What the music should be like right now. */
 function mood(): Mood {

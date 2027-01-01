@@ -22,6 +22,71 @@ const teeth = (p: Pix, x: number, y: number, half: number, step: number, tall: n
   for (let i = -half; i <= half; i += step) p.poly([[x + i - step / 2, y], [x + i + step / 2, y], [x + i, y + tall]], c);
 };
 
+/** The three tiles, written by hand. */
+const GLYPHS: Record<'red' | 'green' | 'white', string[]> = {
+  red: ['.....#.....', '.....#.....', '###########', '#....#....#', '#....#....#', '#....#....#', '###########', '.....#.....', '.....#.....', '.....#.....', '.....#.....'],
+  green: ['.#######..#...', '.#...#..##..#.', '..#.#....#.#..', '...##.....##..', '######..######', '.....#..#..#..', '..####..#..##.', '..#....#......', '..#....######.', '..####.##..#..', '.....#...##...', '.....#...#.##.', '.####.###....#'],
+  white: ['###########', '#.........#', '#.#######.#', '#.#.....#.#', '#.#.....#.#', '#.#.....#.#', '#.#.....#.#', '#.#.....#.#', '#.#######.#', '#.........#', '###########'],
+};
+const TILE = { red: '#e0382c', green: '#1f9a54', white: '#3f7ad0' };
+type Tile = keyof typeof GLYPHS;
+const glyph = (p: Pix, x: number, y: number, kind: Tile, wide: number, colour = ramp(TILE[kind]), size = Math.max(1, Math.round((wide * 11) / GLYPHS[kind][0].length))) => GLYPHS[kind].forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') p.rect(x + (i - row.length / 2) * size, y + (j - GLYPHS[kind].length / 2) * size, size, size, colour[j < 4 ? 3 : 2]); }));
+
+/** A tile standing up: ivory in front, green behind. */
+function slab(p: Pix, x: number, y: number, w: number, h: number, lean: number, ivory = ramp('#f4ecd8')) {
+  const back = ramp('#2f9a62');
+  p.poly([[x - w + 9 + lean, y - 5], [x + w + 9 + lean, y - 5], [x + w + 9, y + h - 4], [x - w + 9, y + h - 4]], back, () => 0.5);
+  p.poly([[x - w + lean, y], [x + w + lean, y], [x + w, y + h], [x - w, y + h]], ivory, (px, py) => 0.8 - (px - x + w) * 0.0022 - (py - y) * 0.0016 + (px < x - w + 3 + lean || py < y + 3 ? 0.2 : 0));
+}
+
+/** The head of a dragon from the side, looking right unless told otherwise. */
+function dragon(p: Pix, x: number, y: number, side: number, skin: Ramp, mane: Ramp, pose: Pose, t: number, k = 1) {
+  const at = (dx: number, dy: number): [number, number] => [x + side * dx * k, y + dy * k];
+  const open = pose === 'act' ? 9 : pose === 'wind' ? 2 : 4;
+  for (let i = 0; i < 6; i++) p.poly([at(-6 - i * 2, -12 + i * 6), at(-27 - (i % 2) * 6, -20 + i * 8 + Math.sin(t + i) * 2), at(-4 - i, -2 + i * 5)], mane);
+  for (const d of [0, 7]) { p.limb(...at(-4 + d, -12), ...at(-13 + d, -27), 3.2 * k, 2 * k, ramp('#f0dca8')); p.limb(...at(-13 + d, -27), ...at(-9 + d, -36), 2 * k, 1 * k, ramp('#f0dca8')); p.limb(...at(-13 + d, -27), ...at(-21 + d, -31), 1.6 * k, 0.8 * k, ramp('#f0dca8')); }
+  p.ball(...at(16, 10 + open), 14 * k, 5 * k, skin);
+  p.ball(...at(15, 5 + open * 0.5), 13 * k, (4 + open) * k * 0.7, [INK, pack([110, 20, 40])]);
+  p.ball(x, y, 17 * k, 15 * k, skin, { bump: (px, py) => ((px >> 1) + (py >> 1)) % 4 === 0 ? -0.12 : 0 });
+  p.ball(...at(18, 0), 13 * k, 7.5 * k, skin);
+  for (let i = 0; i < 4; i++) p.poly([at(10 + i * 5, 5), at(14 + i * 5, 5), at(12 + i * 5, 11)], [WHITE, WHITE]);
+  p.ball(...at(28, -3), 3.4 * k, 3 * k, skin, { lift: 0.2 });
+  p.ball(...at(29, -3), 1.2 * k, 1.2 * k, [INK, INK]);
+  p.ball(...at(5, -6), 6 * k, 5.6 * k, [WHITE, WHITE]);
+  p.ball(...at(7, -6), (pose === 'move' ? 2.6 : 3.4) * k, 3 * k, pose === 'move' ? [INK, INK] : [ANGER, ANGER]);
+  p.limb(...at(-1, -13), ...at(12, -9), 2.4 * k, 1.8 * k, mane);
+  let [wx, wy] = at(27, 1);
+  for (let i = 1; i < 7; i++) { const [nx, ny] = at(27 + i * 3.4, 1 + Math.sin(t + i * 0.8) * 4 + i); p.limb(wx, wy, nx, ny, 1.4, 1.1, mane); [wx, wy] = [nx, ny]; }
+  p.poly([at(6, 14 + open), at(16, 15 + open), at(9, 27 + open)], mane);
+}
+
+/** One of the three: a tile that has grown a dragon. */
+function tileDragon(kind: Tile, pose: Pose, t: number, late: boolean): Pix {
+  const p = new Pix(160, 172);
+  const [cx, foot] = [74, 163];
+  const skin = ramp(kind === 'white' ? '#c8d8f0' : TILE[kind]);
+  const mane = ramp(kind === 'red' ? '#ffb03a' : kind === 'green' ? '#ffe07a' : '#5a7ad8');
+  const lean = pose === 'wind' ? -6 : pose === 'act' ? 8 : Math.sin(t) * 2;
+  // A tail that never lies still.
+  let [x, y] = [cx - 24, foot - 22];
+  for (let i = 1; i < 11; i++) { const [nx, ny] = [cx - 24 - i * 4.2, foot - 22 + Math.sin(t + i * 0.55) * 6 - i * i * 0.45]; p.limb(x, y, nx, ny, 7.4 - i * 0.6, 7 - i * 0.6, skin); if (i % 2) p.poly([[nx - 4, ny - 3], [nx + 4, ny - 3], [nx - 2, ny - 12]], mane); [x, y] = [nx, ny]; }
+  p.ball(x, y, 6, 7, mane);
+  for (const s of [-1, 1]) { const up = pose === 'move' ? Math.max(0, Math.sin(t) * s) * 6 : 0; p.limb(cx + s * 15, foot - 24, cx + s * 19, foot - 6 - up, 7.5, 6, skin); p.ball(cx + s * 19 + 4, foot - 4 - up, 10, 4.6, skin); for (const d of [-3, 3, 9]) p.poly([[cx + s * 19 + d, foot - 6 - up], [cx + s * 19 + d + 4, foot - 5 - up], [cx + s * 19 + d + 4, foot - up]], ramp('#fff0d0')); }
+  slab(p, cx, foot - 92, 29, 72, lean);
+  glyph(p, cx + lean * 0.4, foot - 52, kind, 4, late ? ramp(kind === 'white' ? '#8a4ae0' : TILE[kind]) : undefined);
+  p.limb(cx + 4 + lean, foot - 92, cx + 10 + lean, foot - 108, 12, 11, skin);
+  dragon(p, cx + 12 + lean, foot - 118, 1, skin, mane, pose, t);
+  for (const s of [-1, 1]) {
+    const [hx, hy] = pose === 'wind' ? [cx + s * 44, foot - 108] : pose === 'act' ? [cx + s * 50 + 5, foot - 62] : [cx + s * 42, foot - 54 + Math.sin(t) * s * 4];
+    p.limb(cx + s * 28 + lean, foot - 78, hx, hy, 6.4, 5.4, skin);
+    p.ball(hx, hy, 7, 6.6, skin);
+    if (kind === 'red') { for (let i = 0; i < 5; i++) p.poly([[hx - 7 + i * 3, hy - 3], [hx - 3 + i * 3, hy - 3], [hx - 6 + i * 3 + Math.sin(t * 2 + i) * 3, hy - 15 - (i % 2) * 6]], ramp(i % 2 ? '#ffe07a' : '#ff8a2a', 0.6)); }
+    else if (kind === 'green') { if (s > 0) { p.poly([[hx - 9, hy - 14], [hx + 13, hy - 14], [hx + 9, hy - 3], [hx - 5, hy - 3]], ramp('#ffd84a')); p.ball(hx + 2, hy - 14, 8, 5, ramp('#fff0a0')); } else { p.rect(hx - 8, hy - 17, 14, 14, ramp('#fff6e6')[4]); for (const [a, b] of [[-5, -14], [1, -8], [-5, -8], [1, -14], [-2, -11]]) p.rect(hx + a, hy + b, 3, 3, ramp('#e0382c')[2]); } }
+    else if (s > 0) { slab(p, hx + 3, hy - 22, 9, 26, 0); p.rect(hx - 3, hy - 18, 12, 1, ramp('#3f7ad0')[3]); p.rect(hx - 3, hy, 12, 1, ramp('#3f7ad0')[3]); }
+  }
+  return p.outline();
+}
+
 const PAINT: Record<BossId, Painter> = {
   /** A swamp in the shape of a toad, with everything it has eaten floating inside. */
   mire(pose, t, late) {
@@ -451,6 +516,138 @@ const PAINT: Record<BossId, Painter> = {
     else p.rect(cx - 2, cy + 7, 6, 1, INK);
     return p.outline();
   },
+
+  /** A clock on two legs. It still wears the hat it was hired in. */
+  tick(pose, t, late) {
+    const p = new Pix(168, 190);
+    const [cx, foot] = [84, 181];
+    const wood = ramp(late ? '#6a4a5a' : '#8f5c34');
+    const gold = ramp('#ffcb58');
+    const lean = pose === 'wind' ? -5 : pose === 'act' ? 7 : Math.sin(t) * 2;
+    for (const s of [-1, 1]) { const up = Math.max(0, Math.sin(t) * s) * (pose === 'move' ? 7 : 0); p.limb(cx + s * 15, foot - 28, cx + s * 17, foot - 8 - up, 5, 4.4, gold); p.ball(cx + s * 17 + 4, foot - 5 - up, 12, 5.4, [INK, pack([60, 40, 60]), pack([92, 66, 88])]); }
+    p.poly([[cx - 29 + lean, foot - 112], [cx + 29 + lean, foot - 112], [cx + 25, foot - 22], [cx - 25, foot - 22]], wood, (x, y) => 0.72 - (x - cx + 28) * 0.006 + rough(x, y));
+    p.poly([[cx - 16 + lean * 0.7, foot - 90], [cx + 16 + lean * 0.7, foot - 90], [cx + 14, foot - 34], [cx - 14, foot - 34]], [INK, pack([52, 32, 48])]);
+    const swing = Math.sin(t) * 11;
+    p.limb(cx + lean * 0.6, foot - 90, cx + swing, foot - 50, 1.6, 1.6, gold);
+    p.ball(cx + swing, foot - 47, 8.5, 8.5, gold);
+    p.ball(cx + swing - 1, foot - 48, 4, 4, ramp('#fff2c0'));
+    for (const y of [-26, -108]) p.rect(cx - 31 + (y < -99 ? lean : 0), foot + y, 62, 6, gold[3]);
+    const [hx, hy] = [cx + lean * 1.3, foot - 126];
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + t * 0.1; p.ball(hx + Math.cos(a) * 36, hy + Math.sin(a) * 36, 4.6, 4.6, gold); }
+    p.ball(hx, hy, 36, 36, gold);
+    p.ball(hx, hy, 29, 29, ramp('#fff4dc', 0.5));
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; p.limb(hx + Math.cos(a) * 24, hy + Math.sin(a) * 24, hx + Math.cos(a) * 27.5, hy + Math.sin(a) * 27.5, i % 3 ? 0.8 : 1.6, i % 3 ? 0.8 : 1.6, [INK, INK]); }
+    for (const x of [-9, 12]) eye(p, hx + x, hy - 6, 5, late || pose !== 'move' ? ANGER : pack([110, 190, 255]), pose === 'wind' ? 0.5 : 1);
+    // Its moustache shows ten past ten, like every clock in a shop.
+    const mo = pose === 'act' ? 0.5 : Math.sin(t) * 0.12;
+    for (const s of [-1, 1]) { const a = -Math.PI / 2 + s * (1.02 + mo); p.limb(hx + 1, hy + 6, hx + 1 + Math.cos(a) * 20, hy + 6 + Math.sin(a) * 20 + 6, 3.4, 0.8, [INK, pack([70, 50, 84])]); }
+    p.ball(hx + 1, hy + 6, 3.4, 3.4, gold);
+    if (pose === 'act') p.ball(hx + 1, hy + 16, 6, 5, [INK, pack([110, 24, 50])]); else p.rect(hx - 3, hy + 15, 8, 2, INK);
+    p.poly([[hx - 26, hy - 30], [hx + 26, hy - 30], [hx + 22, hy - 36], [hx - 22, hy - 36]], ramp('#3c3058'));
+    p.poly([[hx - 15, hy - 35], [hx + 15, hy - 35], [hx + 17, hy - 54], [hx - 17, hy - 54]], ramp('#3c3058'));
+    p.rect(hx - 15, hy - 41, 31, 4, ramp('#e0503a')[3]);
+    for (const s of [-1, 1]) {
+      const [ax, ay] = pose === 'wind' ? [cx + s * 50, foot - 128] : pose === 'act' ? [cx + s * 56, foot - 70] : [cx + s * 45, foot - 64 + Math.sin(t) * s * 3];
+      p.limb(cx + s * 28 + lean, foot - 98, ax, ay, 5, 4.4, gold);
+      p.ball(ax, ay, 6.4, 6.4, ramp('#fff4e4'));
+      const [a, far] = s > 0 ? [pose === 'act' ? 0.5 : -1.2, 46] : [pose === 'act' ? 2.7 : -1.9, 28];
+      const [tx, ty] = [ax + Math.cos(a) * far, ay + Math.sin(a) * far];
+      p.limb(ax - Math.cos(a) * 10, ay - Math.sin(a) * 10, tx, ty, 2.6, 2.2, [INK, pack([60, 48, 84]), pack([98, 84, 130])]);
+      p.poly([[tx + Math.cos(a) * 17, ty + Math.sin(a) * 17], [tx + Math.cos(a + 1.57) * 9, ty + Math.sin(a + 1.57) * 9], [tx - Math.cos(a) * 5, ty - Math.sin(a) * 5], [tx + Math.cos(a - 1.57) * 9, ty + Math.sin(a - 1.57) * 9]], [pack([60, 48, 84]), pack([98, 84, 130]), pack([150, 136, 190])]);
+    }
+    return p.outline();
+  },
+
+  /** An eater of dreams with a whole street of signs on its back. */
+  neon(pose, t, late) {
+    const p = new Pix(196, 168);
+    const foot = 159;
+    const [cx, cy] = [90, foot - 58];
+    const dark = ramp(late ? '#3a3a78' : '#4a3a70');
+    const light = ramp(late ? '#d0f4ff' : '#f4dcf0');
+    const pink = ramp('#ff5ac0', 0.5);
+    const cyan = ramp('#5af0ff', 0.5);
+    const dip = pose === 'wind' ? 5 : pose === 'act' ? -6 : Math.sin(t) * 2;
+    const walk = pose === 'move' ? Math.sin(t) * 6 : 0;
+    for (const [x, s] of [[-42, 1], [-22, -1], [24, 1], [42, -1]]) { p.limb(cx + x, cy + 24, cx + x + walk * s, foot - 7, 11, 9, dark); p.ball(cx + x + walk * s + 2, foot - 5, 12, 5.6, dark); for (const d of [-5, 2, 8]) p.ball(cx + x + walk * s + d, foot - 3, 2.6, 2, light); }
+    // Shops sleep on its back.
+    for (const [x, w, h, c, r] of [[-38, 20, 28, pink, 1], [-12, 24, 40, cyan, 2], [16, 18, 26, ramp('#ffe45a', 0.5), 3]] as const) {
+      const y = cy - 32 + dip - (x === -12 ? 5 : 0);
+      p.limb(cx + x, y + 6, cx + x, y - 6, 2.4, 2.4, dark);
+      p.rect(cx + x - w / 2 - 2, y - h - 4, w + 4, h + 4, c[3]);
+      p.rect(cx + x - w / 2, y - h - 2, w, h, pack([30, 24, 50]));
+      for (let i = 0; i < 8; i++) { const [a, b] = [cx + x - w / 2 + 3 + hash(i, r, 3) * (w - 9), y - h + 2 + hash(i, r, 4) * (h - 9)]; if (hash(i, Math.floor(t), 5) > 0.12) p.rect(a, b, i % 2 ? 6 : 1.6, i % 2 ? 1.6 : 6, c[5]); }
+    }
+    p.ball(cx, cy + dip, 60, 36, dark, { bump: (x, y) => (hash(x >> 1, y >> 1, 9) > 0.985 ? 0.9 : 0) });
+    p.ball(cx - 8, cy + 4 + dip, 33, 33, light, { keep: (x) => Math.abs(x - cx + 8) < 27, bump: pitted });
+    // Glass tubes run along its body.
+    for (const [r, c] of [[0.9, pink], [0.66, cyan]] as const) for (let a = -2.7; a < -0.4; a += 0.02) p.rect(cx + Math.cos(a) * 60 * r, cy + dip + Math.sin(a) * 36 * r, 2, 2, c[(Math.floor(a * 9 + t * 1.6) & 3) === 0 ? 5 : 4]);
+    const [hx, hy] = [cx + 56 + (pose === 'act' ? 8 : 0), cy - 13 + dip];
+    for (const x of [-14, 2]) { p.ball(hx + x, hy - 21, 8, 10, dark); p.ball(hx + x + 1, hy - 20, 4, 6, pink); }
+    p.ball(hx, hy, 25, 22, dark);
+    // The trunk drinks what others dream.
+    let [x, y] = [hx + 17, hy + 6];
+    const curl = pose === 'wind' ? -1.1 : pose === 'act' ? -0.1 : 0.9 + Math.sin(t) * 0.1;
+    for (let i = 1; i < 9; i++) { const a = 0.35 + curl * i * 0.17; const [nx, ny] = [x + Math.cos(a) * 5, y + Math.sin(a) * 5]; p.limb(x, y, nx, ny, 9.4 - i * 0.55, 9 - i * 0.55, i % 3 === 2 ? light : dark); [x, y] = [nx, ny]; }
+    p.ball(x, y, 5, 5, pink);
+    if (pose === 'act') for (let i = 0; i < 6; i++) p.ball(x + 6 + i * 3, y + Math.sin(i * 2 + t) * 6, 2.4, 2.4, i % 2 ? cyan : pink);
+    // Half asleep, until it is not.
+    const wide = pose === 'move' && !late ? 0.45 : 1;
+    eye(p, hx + 5, hy - 5, 6.4, late || pose !== 'move' ? pack([90, 240, 255]) : pack([255, 226, 130]), wide);
+    if (wide < 1) p.ball(hx + 5, hy - 10, 10, 4.4, dark);
+    // A sleeping cap.
+    p.poly([[hx - 21, hy - 14], [hx + 14, hy - 19], [hx - 14, hy - 48 - dip]], ramp('#6a7ae0'), (px, py) => (Math.floor((px + py) / 7) % 2 ? 0.7 : 0.4));
+    p.limb(hx - 21, hy - 13, hx + 15, hy - 18, 4, 4, ramp('#fff4fa'));
+    p.ball(hx - 15 + Math.sin(t) * 2, hy - 49 - dip, 6, 6, ramp('#fff4fa'));
+    return p.outline();
+  },
+
+  red: (pose, t, late) => tileDragon('red', pose, t, late),
+  green: (pose, t, late) => tileDragon('green', pose, t, late),
+  white: (pose, t, late) => tileDragon('white', pose, t, late),
+
+  /** Three tiles grown into one, and three heads that want to go different ways. */
+  triad(pose, t, late) {
+    const p = new Pix(236, 218);
+    const [cx, foot] = [118, 208];
+    const lean = pose === 'wind' ? -4 : pose === 'act' ? 6 : Math.sin(t) * 2;
+    const kinds: Tile[] = ['red', 'green', 'white'];
+    const skins = [ramp(TILE.red), ramp(TILE.green), ramp('#c8d8f0')];
+    const manes = [ramp('#ffb03a'), ramp('#ffe07a'), ramp('#5a7ad8')];
+    for (const s of [-1, 1]) { let [x, y] = [cx + s * 34, foot - 24]; for (let i = 1; i < 12; i++) { const [nx, ny] = [cx + s * (34 + i * 5), foot - 24 + Math.sin(t + i * 0.5 + s) * 6 - i * i * 0.4]; p.limb(x, y, nx, ny, 9 - i * 0.7, 8.4 - i * 0.7, skins[s < 0 ? 0 : 1]); [x, y] = [nx, ny]; } p.ball(x, y, 7, 8, manes[s < 0 ? 0 : 1]); }
+    for (const s of [-1, 1]) { const up = pose === 'move' ? Math.max(0, Math.sin(t) * s) * 7 : 0; p.limb(cx + s * 24, foot - 32, cx + s * 30, foot - 8 - up, 11, 9, ramp('#e8b83a')); p.ball(cx + s * 32, foot - 5 - up, 15, 6, ramp('#e8b83a')); for (const d of [-8, 0, 8]) p.poly([[cx + s * 32 + d - 3, foot - 6 - up], [cx + s * 32 + d + 3, foot - 6 - up], [cx + s * 32 + d, foot + 1 - up]], ramp('#fff0d0')); }
+    // Six arms, two for each.
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const from: [number, number] = [cx + s * 40 + lean, foot - 98 + i * 22];
+      const a = (pose === 'wind' ? -1.2 : pose === 'act' ? 0.15 : -0.35) + i * 0.42 + Math.sin(t + i * 2 + s) * 0.1;
+      const [ex, ey] = [from[0] + s * Math.cos(a - 0.5) * 22, from[1] + Math.sin(a - 0.5) * 22 + 6];
+      const [hx, hy] = [ex + s * Math.cos(a) * 25, ey + Math.sin(a) * 25];
+      const c = skins[(i + (s > 0 ? 1 : 0)) % 3];
+      p.limb(...from, ex, ey, 7, 6, c);
+      p.limb(ex, ey, hx, hy, 6, 5, c);
+      p.ball(hx, hy, 7, 6.6, c);
+      if (i === 1) { slab(p, hx + s * 2, hy - 23, 9, 25, 0); glyph(p, hx + s * 2, hy - 11, kinds[s > 0 ? 2 : 0], 1.4); }
+      else if (i === 0) for (let k = 0; k < 4; k++) p.poly([[hx - 6 + k * 3, hy - 3], [hx - 2 + k * 3, hy - 3], [hx - 4 + k * 3 + Math.sin(t * 2 + k) * 3, hy - 17 - (k % 2) * 6]], ramp(s < 0 ? (k % 2 ? '#ffe07a' : '#ff8a2a') : k % 2 ? '#d8fbff' : '#5a9aff', 0.6));
+    }
+    slab(p, cx, foot - 122, 43, 104, lean);
+    p.rect(cx - 41 + lean * 0.6, foot - 74, 84, 1.6, ramp('#c8b890')[3]);
+    p.rect(cx - 41 + lean * 0.3, foot - 43, 84, 1.6, ramp('#c8b890')[3]);
+    kinds.forEach((k, i) => glyph(p, cx + lean * (0.8 - i * 0.3) - 14, foot - 89 + i * 31, k, 2.5));
+    // One eye and a mouth between the signs belong to all three.
+    p.ball(cx + 22, foot - 84, 11, 9, [INK, INK]);
+    p.ball(cx + 22, foot - 84, 7.4, pose === 'wind' ? 3 : 7, late || pose !== 'move' ? [ANGER, ANGER] : [pack([255, 214, 90]), pack([255, 214, 90])]);
+    p.rect(cx + 21, foot - 88, 3, 9, INK);
+    p.ball(cx + 21, foot - 52, 13, pose === 'act' ? 12 : 6, [INK, pack([110, 20, 44])]);
+    teeth(p, cx + 21, foot - 52 - (pose === 'act' ? 10 : 5), 9, 6, 5, ramp('#fff0d0'));
+    // Tall in the middle, one on each side.
+    p.limb(cx - 22 + lean, foot - 120, cx - 48 + lean, foot - 143, 12, 10, skins[0]);
+    dragon(p, cx - 52 + lean, foot - 150, -1, skins[0], manes[0], pose, t, 0.9);
+    p.limb(cx + 22 + lean, foot - 120, cx + 48 + lean, foot - 143, 12, 10, skins[1]);
+    dragon(p, cx + 52 + lean, foot - 150, 1, skins[1], manes[1], pose, t + 2, 0.9);
+    p.limb(cx + lean, foot - 118, cx + lean, foot - 152, 13, 12, skins[2]);
+    dragon(p, cx + lean, foot - 166, 1, skins[2], manes[2], pose, t + 4, 1.05);
+    return p.outline();
+  },
 };
 
 /** The two gatekeepers share a suit of armour and nothing else. */
@@ -503,4 +700,4 @@ export function boss(id: BossId, pose: Pose, frame: number, form: number): Pix {
 /** Where the feet are in a picture of this height. */
 export const bossFoot = (id: BossId, form: number, height: number) => (form ? (PAD.top + BOSS_FOOT[id] * (height - PAD.top)) / height : BOSS_FOOT[id]);
 /** Height of the feet inside each picture, as a share. The floating ones hang above it. */
-export const BOSS_FOOT: Record<BossId, number> = { mire: 0.957, bloom: 0.94, stump: 0.95, crown: 0.93, worm: 0.95, sun: 0.95, moon: 0.95, forge: 0.95, nameless: 0.95, spider: 0.95, kraken: 0.94, hare: 0.95 };
+export const BOSS_FOOT: Record<BossId, number> = { mire: 0.957, bloom: 0.94, stump: 0.95, crown: 0.93, worm: 0.95, sun: 0.95, moon: 0.95, forge: 0.95, nameless: 0.95, spider: 0.95, kraken: 0.94, hare: 0.95, tick: 0.953, neon: 0.946, red: 0.948, green: 0.948, white: 0.948, triad: 0.954 };

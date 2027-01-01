@@ -15,7 +15,7 @@ import { isTouch } from '../input/touch';
 import { cleanCode, type Room } from '../net/room';
 import type { OrderArgs, OrderName } from '../sim/orders';
 import { ACT_NAMES, BACKUP, HELP, MENU, NET, TEXT } from './strings';
-import { keepSettings, settings } from './settings';
+import { clampZoom, keepSettings, settings, ZOOM } from './settings';
 
 export interface MenuActions { resume(): void; restart(): void; leave(slot: 0 | 1): void; switchMode(): void; newGame(): void; newCycle(): void; volume(): void; keysChanged(): void; visit(land: number, site: number): void; room: Room | null; openRoom(): void; joinRoom(code: string, back?: boolean): void; keep(): void; reload(): void; leaveRoom(): void; pick(n: number): void; give<K extends OrderName>(name: K, args: OrderArgs<K>): void }
 type Page = 'main' | 'controls' | 'help' | 'lands' | 'online' | 'backup';
@@ -116,6 +116,12 @@ export class Menu {
       slider.addEventListener('input', () => { settings[key] = Number(slider.value) / 100; keepSettings(); this.actions.volume(); });
       row(name, slider);
     }
+    const view = document.createElement('input');
+    const size = el('b', 'much', `${Math.round(settings.zoom * 100)}%`);
+    Object.assign(view, { type: 'range', min: String(ZOOM.least * 100), max: String(ZOOM.most * 100), value: String(Math.round(settings.zoom * 100)) });
+    view.setAttribute('aria-label', MENU.zoom);
+    view.addEventListener('input', () => { settings.zoom = clampZoom(Number(view.value) / 100); size.textContent = `${Math.round(settings.zoom * 100)}%`; keepSettings(); });
+    row(MENU.zoom, view, size);
     for (const key of ['shake', 'numbers'] as const) {
       const b = button(settings[key] ? MENU.on : MENU.off, () => { settings[key] = !settings[key]; keepSettings(); b.textContent = settings[key] ? MENU.on : MENU.off; b.classList.toggle('on', settings[key]); }, settings[key] ? 'on' : '');
       row(MENU[key], b);

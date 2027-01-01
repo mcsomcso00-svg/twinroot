@@ -2,10 +2,10 @@
 // Also what the players call up: rain, meteors, snares, helpers and lightning.
 import { grain, ink } from './layer';
 import type Phaser from 'phaser';
-import { HOLD, RACE, TOTEM } from '../data/land';
+import { CLOCK, HOLD, RACE, STARFALL, TOTEM } from '../data/land';
 import type { Feature } from '../sim/map';
 import type { OpenWorld } from '../sim/openworld';
-import { notches } from '../sim/quests';
+import { handOf, notches, notchOf } from '../sim/quests';
 import { hash } from '../sim/noise';
 import type { World } from '../sim/world';
 import { FINE } from './art';
@@ -39,6 +39,9 @@ export class Sights {
       this.bowl = s.stand(land.home.x, land.home.y, 'brazier00', 1.4);
       this.lights = land.tasks.map((t) => s.stand(t.x, t.y, 'glimmer0', 0.5));
     }
+    if (kind === 'clocks') this.tasks = land.tasks.map((t) => s.stand(t.x, t.y, 'bigclock0', 1.6));
+    if (kind === 'stars') this.tasks = land.tasks.map((t) => s.lay(t.x, t.y, 'starfloor0').setDepth(s.floor.depth - 0.1));
+    if (kind === 'sheep') { this.bowl = s.lay(land.home.x, land.home.y, 'fold'); this.lights = land.tasks.map((t, i) => s.stand(t.x, t.y, `sheep${i % 5}0`, 0.7)); }
     if (kind === 'beacons' || kind === 'lights') this.glow = land.tasks.map((t) => s.lit(3, t.x, t.y - 30, kind === 'lights' ? 0xc8a0ff : 0x7fe0ff));
   }
 
@@ -188,6 +191,59 @@ export class Sights {
         this.tasks[i].setTexture(`pillar${this.marks[i]}${+lit}`);
         if (lit && Math.random() < 0.1) s.puff(t.x, t.y - 44, 1, 0xffe27a, 24, 0.8);
       });
+    } else if (kind === 'clocks') {
+      tasks.forEach((t, i) => {
+        if (!near(t)) return;
+        this.tasks[i].setTexture(`bigclock${+w.tasks[i]}`);
+        const [x, y] = [t.x, t.y - 54];
+        const hand = w.tasks[i] ? now * 0.5 : handOf(w, i);
+        if (!w.tasks[i]) {
+          const notch = notchOf(w, i);
+          s.over.lineStyle(6, 0xffb020, 0.95).beginPath();
+          s.over.arc(x, y, 17.5, notch - CLOCK.near, notch + CLOCK.near);
+          s.over.strokePath();
+          for (let k = 0; k < CLOCK.hits; k++) s.over.fillStyle(k < w.quest.count[i] ? 0xffd23a : 0x4a3a50, 1).fillCircle(x - 9 + k * 9, y + 33, 3);
+          s.floor.lineStyle(2, 0xffd070, 0.4).strokeCircle(t.x, t.y, 62);
+        }
+        s.over.lineStyle(2.6, 0x2a1a34, 1).lineBetween(x, y, x + Math.cos(hand) * 19, y + Math.sin(hand) * 19);
+        s.over.fillStyle(0x2a1a34, 1).fillCircle(x, y, 2.6);
+      });
+    } else if (kind === 'sheep') {
+      const pace = Math.floor(now * 7);
+      this.lights.forEach((img, i) => {
+        const at = w.quest.lights[i];
+        // Those that are home hop over the fence in their sleep.
+        const spot = w.tasks[i] ? { x: home.x + Math.cos(i * 1.26) * 38, y: home.y + Math.sin(i * 1.26) * 18 } : at;
+        const { by, fear } = w.quest.flock[i];
+        const goes = !w.tasks[i] && (by >= 0 || fear > 0);
+        const lead = by >= 0 ? w.players[by as 0 | 1] : null;
+        const up = goes ? Math.abs(Math.sin(now * 11 + i)) * 5 : w.tasks[i] ? Math.max(0, Math.sin(now * 1.6 - i * 1.26)) * 13 : 0;
+        img.setPosition(spot.x, spot.y - up).setDepth(spot.y).setTexture(`sheep${i % 5}${goes ? pace % 2 : 0}`);
+        if (lead) img.setFlipX(lead.x < spot.x);
+        if (goes || w.tasks[i] || !near(at)) return;
+        s.floor.lineStyle(2, 0xffb0e0, 0.5 + Math.sin(now * 4 + i) * 0.25).strokeEllipse(at.x, at.y + 1, 34, 16);
+        if (Math.random() < 0.03) s.puff(at.x + 10, at.y - 22, 1, 0xffffff, 14, 1.4);
+      });
+      if (w.quest.flock.some((f) => f.by >= 0) && near(home, 900)) s.floor.lineStyle(2, 0xffb0e0, 0.5 + Math.sin(now * 4) * 0.2).strokeCircle(home.x, home.y, 72);
+    } else if (kind === 'stars') {
+      tasks.forEach((t, i) => {
+        if (!near(t)) return;
+        this.tasks[i].setTexture(`starfloor${+(w.tasks[i] || w.quest.sky === i)}`);
+        const n = w.quest.count[i];
+        if (!w.tasks[i]) for (let k = 0; k < STARFALL.need; k++) s.over.fillStyle(k < n ? 0xffe27a : 0x3a3a68, 1).fillCircle(t.x - 25 + k * 10, t.y + 54, 3.2);
+      });
+      for (const f of w.quest.falls) {
+        const k = Math.min(1, f.t / STARFALL.fall);
+        const colour = f.good ? 0xffd84a : 0xff4a3a;
+        s.floor.fillStyle(colour, 0.12 + k * 0.2).fillCircle(f.x, f.y, STARFALL.r);
+        s.floor.lineStyle(2, colour, 0.95).strokeCircle(f.x, f.y, STARFALL.r);
+        s.floor.lineStyle(2, colour, 0.7).strokeCircle(f.x, f.y, Math.max(1, STARFALL.r * (1 - k)));
+        const [x, y] = [f.x + (1 - k) * 90, f.y - (1 - k) * 260 - 6];
+        s.over.lineStyle(4, colour, 0.5).lineBetween(x, y, x + 16, y - 44);
+        s.over.fillStyle(colour, 1).fillCircle(x, y, f.good ? 6 : 9);
+        s.over.fillStyle(f.good ? 0xffffff : 0x5a1a20, 1).fillCircle(x, y, f.good ? 3 : 5);
+        s.puff(x + 3, y - 8, 1, colour, 26, 0.5);
+      }
     } else if (kind === 'lights') {
       this.bowl!.setTexture(`brazier${w.tasks.filter(Boolean).length}${beat(8, 0)}`);
       if (w.quest.carry && near(home, 900)) s.floor.lineStyle(2, 0xc8a0ff, 0.5 + Math.sin(now * 4) * 0.2).strokeCircle(home.x, home.y, 62);

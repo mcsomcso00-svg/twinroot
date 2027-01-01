@@ -1,4 +1,5 @@
 // The map: a small window that follows the players, and a full screen one where shrines can be chosen.
+import { onPinch } from '../input/pinch';
 import { fromFinger } from '../input/touch';
 import { FOG, LANDS } from '../data/land';
 import type { Nav } from '../input/input';
@@ -12,8 +13,10 @@ import { ATLAS, TEXT } from './strings';
 import { nookOf } from '../sim/secrets';
 
 const SMALL = 176;
-/** World units shown across the small map. */
-const WINDOW = 1900;
+/** World units shown across the small map: at first, at least and at most. */
+const WINDOW = { first: 1900, least: 900, most: 4600 };
+/** How much larger than the whole land the big map gets. */
+const CLOSEST = 7;
 const COLOURS = ['#ffb04a', '#4fd6c4'];
 const FEATURE_GLYPH: Partial<Record<string, Glyph>> = { folk: 'folk', smith: 'smith', fire: 'flame', bath: 'drop', spark: 'star' };
 
@@ -33,6 +36,12 @@ export class Minimap {
   private built = '';
   private at = 0;
   private scale = 1;
+  /** World units across the small map right now. */
+  private window = WINDOW.first;
+  /** The big map: how much larger than the whole land, and the middle of what is shown. */
+  private near = 1;
+  private mid = { x: 0, y: 0 };
+  private corner = { left: 0, top: 0 };
 
   /** The player of this device, when the other one has their own. */
   only: 0 | 1 | null = null;
@@ -42,19 +51,26 @@ export class Minimap {
     this.root.hidden = true;
     const frame = el('div', 'frame');
     const main = el('div', 'main');
-    main.append(this.title, this.chart);
+    const sizes = el('div', 'sizes');
+    sizes.append(button('＋', () => this.zoom(1.5)), button('－', () => this.zoom(1 / 1.5)), button(ATLAS.me, () => this.find()));
+    main.append(this.title, this.chart, sizes);
     this.goButton = button('', () => this.go(), 'first');
     this.side.append();
     frame.append(main, this.side);
     this.root.append(frame);
     parent.append(this.canvas, this.root);
     this.chart.addEventListener('mousemove', (e) => { if (fromFinger()) return; const i = this.under(e); if (i >= 0 && i !== this.at) { this.at = i; this.fill(); } });
-    this.chart.addEventListener('mousedown', (e) => {
-      const i = this.under(e);
-      if (i < 0) return;
-      // The first tap of a finger only chooses.
-      if (fromFinger() && i !== this.at) { this.at = i; this.fill(); } else this.go();
+    onPinch(this.chart, {
+      zoom: (by, x, y) => { const box = this.chart.getBoundingClientRect(); this.zoom(by, x - box.left, y - box.top); },
+      drag: (dx, dy) => { this.mid.x -= dx / this.scale; this.mid.y -= dy / this.scale; },
+      tap: (e) => {
+        const i = this.under(e);
+        if (i < 0) return;
+        // The first tap of a finger only chooses.
+        if (e.pointerType !== 'mouse' && i !== this.at) { this.at = i; this.fill(); } else this.go();
+      },
     });
+    onPinch(this.canvas, { zoom: (by) => { this.window = Math.max(WINDOW.least, Math.min(WINDOW.most, this.window / by)); }, drag: () => {}, tap: () => this.show() });
   }
 
   /** The players may have walked into another land. */
@@ -78,6 +94,7 @@ export class Minimap {
     const p = this.mine();
     const lit = this.world.land.shrines.map((s, i) => ({ i, d: Math.hypot(s.x - p.x, s.y - p.y) })).filter(({ i }) => this.world.shrines[i]).sort((a, b) => a.d - b.d);
     this.at = lit[0]?.i ?? 0;
+    this.near = 1;
     this.fill();
     this.draw();
   }
@@ -87,6 +104,29 @@ export class Minimap {
     this.big = false;
     this.root.hidden = true;
     this.closed();
+  }
+
+  /** Larger or smaller. What lies under the given point of the picture stays there. */
+  zoom(by: number, x = this.chart.clientWidth / 2, y = this.chart.clientHeight / 2) {
+    const near = Math.max(1, Math.min(CLOSEST, this.near * by));
+    const at = { x: this.corner.left + x / this.scale, y: this.corner.top + y / this.scale };
+    this.scale *= near / this.near;
+    this.near = near;
+    const [w, h] = this.frame();
+    this.mid = { x: at.x + (w / 2 - x) / this.scale, y: at.y + (h / 2 - y) / this.scale };
+    this.draw();
+  }
+
+  /** Looks at where the player is. */
+  private find() {
+    this.near = Math.max(this.near, 2.6);
+    this.mid = { x: this.mine().x, y: this.mine().y };
+  }
+
+  /** The room there is for the big map, in points of the page. */
+  private frame() {
+    const box = this.chart.parentElement!.getBoundingClientRect();
+    return [Math.max(80, box.width - 30), Math.max(80, box.height - this.title.offsetHeight - 30)];
   }
 
   /** One frame of menu keys from both players. */
@@ -106,7 +146,7 @@ export class Minimap {
         const cost = along + across * 1.6;
         if (along > 0 && cost < best) { best = cost; pick = i; }
       });
-      if (pick !== this.at) { this.at = pick; this.fill(); }
+      if (pick !== this.at) { this.at = pick; this.mid = { x: shrines[pick].x, y: shrines[pick].y }; this.fill(); }
     }
   }
 
@@ -128,10 +168,11 @@ export class Minimap {
 
   private mine() { return this.world.players.find((q) => q.active && (this.only === null || q.id === this.only)) ?? this.world.players[0]; }
 
+  /** The shrine under the mouse or a finger, or -1. */
   private under(e: MouseEvent): number {
     const box = this.chart.getBoundingClientRect();
     const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-    return this.world.land.shrines.findIndex((s, i) => this.world.shrines[i] && Math.hypot(s.x * this.scale - x, s.y * this.scale - y) < 16);
+    return this.world.land.shrines.findIndex((s, i) => this.world.shrines[i] && Math.hypot((s.x - this.corner.left) * this.scale - x, (s.y - this.corner.top) * this.scale - y) < (fromFinger() ? 24 : 16));
   }
 
   /** Everything beside the map. */
@@ -183,17 +224,23 @@ export class Minimap {
     this.drawFog();
     const { plan } = w;
     if (this.big) {
-      const box = this.chart.parentElement!.getBoundingClientRect();
-      this.scale = Math.min((box.width - 30) / plan.w, (box.height - this.title.offsetHeight - 30) / plan.h);
-      this.paint(this.chart, plan.w * this.scale, plan.h * this.scale, this.scale, 0, 0);
+      const [fw, fh] = this.frame();
+      this.scale = Math.min(fw / plan.w, fh / plan.h) * this.near;
+      // The picture grows until it fills the frame, and from then on shows a part of the land.
+      const [cw, ch] = [Math.min(fw, plan.w * this.scale), Math.min(fh, plan.h * this.scale)];
+      const [w2, h2] = [cw / this.scale / 2, ch / this.scale / 2];
+      this.mid = { x: Math.max(w2, Math.min(plan.w - w2, this.mid.x)), y: Math.max(h2, Math.min(plan.h - h2, this.mid.y)) };
+      this.corner = { left: this.mid.x - w2, top: this.mid.y - h2 };
+      this.paint(this.chart, cw, ch, this.scale, this.corner.left, this.corner.top);
       return;
     }
     const here = w.players.filter((p) => p.active);
     if (!here.length) return;
     const mid = (k: 'x' | 'y') => here.reduce((s, p) => s + p[k], 0) / here.length;
-    const left = Math.max(0, Math.min(plan.w - WINDOW, mid('x') - WINDOW / 2));
-    const top = Math.max(0, Math.min(plan.h - WINDOW, mid('y') - WINDOW / 2));
-    this.paint(this.canvas, SMALL, SMALL, SMALL / WINDOW, left, top);
+    const wide = this.window;
+    const left = Math.max(0, Math.min(plan.w - wide, mid('x') - wide / 2));
+    const top = Math.max(0, Math.min(plan.h - wide, mid('y') - wide / 2));
+    this.paint(this.canvas, SMALL, SMALL, SMALL / wide, left, top);
   }
 
   private paint(canvas: HTMLCanvasElement, cssW: number, cssH: number, scale: number, left: number, top: number) {
@@ -317,6 +364,9 @@ export class Minimap {
   private label(g: CanvasRenderingContext2D, text: string, x: number, y: number) {
     g.font = '700 12px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
     g.textAlign = 'center';
+    // Names of places near the lower edge move up a little, so they can be read.
+    const end = g.canvas.height / g.getTransform().d;
+    if (y > end - 5 && y < end + 21) y = end - 5;
     g.lineWidth = 4;
     g.lineJoin = 'round';
     g.strokeStyle = '#1b1626';

@@ -105,7 +105,7 @@ describe('seals', () => {
   });
 
   it('every boss has at least two, and a trick that suits it', () => {
-    for (const id of Object.keys(BOSSES) as BossId[]) expect(BOSS_SEALS[id].filter(Boolean).length, id).toBeGreaterThanOrEqual(2);
+    for (const id of Object.keys(BOSSES) as BossId[]) if (!BOSSES[id].trio) expect(BOSS_SEALS[id].filter(Boolean).length, id).toBeGreaterThanOrEqual(2);
   });
 });
 

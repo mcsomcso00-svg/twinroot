@@ -1,6 +1,5 @@
 // The layout and rules of the open world. Distances are in world units; a player walks about 98 a second.
-import { cos, hypot, sin, sq } from '../sim/exact';
-import { rng } from '../sim/noise';
+import { hypot, sq } from '../sim/exact';
 import type { Biome, FeatureKind, FluidKind } from '../sim/map';
 import type { Style } from '../sim/shape';
 import type { BossId, EnemyKind } from '../sim/types';
@@ -14,7 +13,7 @@ export interface Site extends Trial { id: string }
 export interface Gate extends Spot { to: number; /** Opens once the last root of this land is cleansed. */ locked: boolean }
 
 /** How the way to a land's last root is found. Every land asks for something else. */
-export type QuestKind = 'roots' | 'trail' | 'beacons' | 'dial' | 'hare' | 'furnaces' | 'lights';
+export type QuestKind = 'roots' | 'trail' | 'beacons' | 'dial' | 'hare' | 'furnaces' | 'lights' | 'clocks' | 'sheep' | 'stars';
 export interface Quest {
   kind: QuestKind;
   /** What to do, in a few words, and how it works. */
@@ -33,7 +32,7 @@ export interface Village { name: string; folk: { name: string; text: string }[] 
 
 export interface LandPlan {
   id: string;
-  /** One word for its style: grass, wood, water, sun, moon, fire or dark. */
+  /** One word for its style: grass, wood, water, sun, moon, fire, dark, time, dream or star. */
   element: string;
   name: string;
   about: string;
@@ -49,7 +48,7 @@ export interface LandPlan {
   /** Each biome grows outward from these points. */
   biomes: Partial<Record<Biome, Spot[]>>;
   /** The first shrine is the starting camp. */
-  shrines: (Spot & { name: string; /** Added along the roads when the lands grew. */ lantern?: boolean })[];
+  shrines: (Spot & { name: string })[];
   roads: Spot[][];
   lakes: [number, number, number][];
   /** Streams, lava and chasms. Wherever a road crosses one there is a bridge. */
@@ -88,6 +87,12 @@ export const BIOME: Record<Biome, BiomeRules> = {
   frost: { level: 20, trees: 0.5, rocks: 0.4, walls: 0.6, wobble: 40, crowd: ['bat', 'mite'], packs: [['sentry', 'wisp', 'wisp'], ['shade', 'shade', 'horn'], ['stump', 'thorn', 'thorn']] },
   ember: { level: 22, trees: 0.2, rocks: 0.6, walls: 0.7, wobble: 40, crowd: ['puff', 'bat'], packs: [['imp', 'imp', 'stump'], ['sentry', 'imp', 'horn'], ['imp', 'imp', 'wisp']] },
   dark: { level: 24, trees: 0.35, rocks: 0.3, walls: 0.75, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['gaze', 'gaze'], ['gaze', 'shade', 'shade'], ['gaze', 'mimic', 'imp'], ['sentry', 'gaze', 'moth']] },
+  clock: { level: 29, trees: 0.55, rocks: 0.05, walls: 0.5, wobble: 0, crowd: ['mite', 'bat'], packs: [['cog', 'cog'], ['cog', 'imp', 'imp'], ['sentry', 'cog'], ['prism', 'cog', 'mimic']] },
+  rust: { level: 30, trees: 0.45, rocks: 0.3, walls: 0.5, wobble: 10, crowd: ['mite', 'puff'], packs: [['cog', 'stump'], ['cog', 'cog', 'shade'], ['horn', 'horn', 'cog'], ['gaze', 'cog']] },
+  neon: { level: 33, trees: 0.6, rocks: 0.04, walls: 0.9, wobble: 0, crowd: ['bat', 'mite'], packs: [['sign', 'sign'], ['sign', 'shade', 'shade'], ['mimic', 'mimic', 'sign'], ['crab', 'crab', 'sign']] },
+  cotton: { level: 34, trees: 0.7, rocks: 0.05, walls: 0.5, wobble: 30, crowd: ['puff', 'puff', 'bat'], packs: [['moth', 'moth', 'sign'], ['moss', 'moss', 'moss', 'sign'], ['gaze', 'moth'], ['wisp', 'wisp', 'sign']] },
+  comet: { level: 37, trees: 0.5, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'puff'], packs: [['ray', 'ray'], ['ray', 'cog'], ['prism', 'ray', 'shade'], ['ray', 'imp', 'imp', 'sentry']] },
+  abyss: { level: 38, trees: 0.55, rocks: 0.2, walls: 0.5, wobble: 60, crowd: ['bat', 'mite', 'puff'], packs: [['ray', 'gaze', 'gaze'], ['ray', 'sign', 'cog'], ['ray', 'ray', 'shade'], ['stump', 'stump', 'ray']] },
   blight: { level: 25, trees: 0.8, rocks: 0.2, walls: 0.5, wobble: 80, crowd: ['puff', 'mite'], packs: [['gaze', 'thorn', 'thorn', 'wisp'], ['stump', 'gaze'], ['prism', 'gaze', 'moss', 'moss']] },
 };
 
@@ -357,7 +362,7 @@ const PLANS: LandPlan[] = [
       { id: 'dark', name: '源根', ...at(1800, 460), level: 28, waves: [{ foes: { gaze: 1, prism: 1, shade: 1 } }, { bosses: ['nameless'] }] },
     ],
     altars: [{ name: '無光祭壇', ...at(3150, 2350), level: 27, waves: [{ foes: { gaze: 2, crab: 2 } }, { elites: [{ kind: 'mimic', name: '最後的寶箱' }, { kind: 'moth', name: '最後的光' }] }] }],
-    gates: [{ ...at(1640, 2600), to: 5, locked: false }],
+    gates: [{ ...at(1640, 2600), to: 5, locked: false }, { ...at(1960, 1130), to: 7, locked: true }],
     merchant: at(1930, 2590),
     stones: [{ ...at(1900, 2410), text: '它看著你，是因為它不知道還能看什麼。' }, { ...at(990, 1620), text: '一顆種子長成森林，一顆長成你們，一顆留在這裡。' }, { ...at(1890, 970), text: '第三顆種子沒有發芽。它一直在聽你們長大。' }],
     quest: { kind: 'lights', title: '把三朵餘光帶回來', about: '餘光散落在很遠的地方。拿起來，一路護送到最後的神龕前的火盆。拿著光的人走得比較慢，黑影也會追著光。', item: '餘光', shut: '源根藏在黑暗裡，火盆要有三朵光才照得到', spots: [at(620, 1180), at(3080, 1080), at(1480, 2330)], home: at(1800, 1140) },
@@ -367,58 +372,125 @@ const PLANS: LandPlan[] = [
     ],
     counts: { chests: 13, vaults: 4, traps: 60, props: 120, bombs: 26, springs: 8, hunts: ['無光・一', '無光・二', '無光・三'] },
   },
+  {
+    id: 'clock', element: '時', name: '停擺鐘城', about: '所有的鐘都停在同一分鐘，齒輪還浮在空中', style: 'gears', w: 3900, h: 2900, seed: 24601, room: 260, light: [1, 0.9, 0.76], motes: 0xffd98a,
+    biomes: { clock: [at(700, 900), at(2000, 700), at(3300, 1200), at(1800, 1600)], rust: [at(900, 2300), at(2300, 2400), at(3300, 2300), at(2750, 1500)] },
+    shrines: [
+      { ...at(430, 1450), name: '發條營地' }, { ...at(1250, 850), name: '秒針神龕' }, { ...at(1350, 2150), name: '分針神龕' },
+      { ...at(2350, 1450), name: '時針神龕' }, { ...at(3150, 700), name: '零點神龕' },
+    ],
+    roads: [
+      [at(430, 1450), at(1250, 850), at(1900, 500), at(2650, 750), at(3150, 700), at(3430, 1450)],
+      [at(430, 1450), at(1350, 2150), at(2000, 2420), at(2800, 2050), at(2350, 1450)],
+      [at(430, 1450), at(1650, 1500), at(2350, 1450), at(3150, 700)],
+      [at(1350, 2150), at(700, 2450)],
+      [at(2800, 2050), at(3200, 2450)],
+    ],
+    lakes: [], rivers: [],
+    sites: [
+      { id: 'second', name: '秒根', ...at(1900, 480), level: 29, waves: [{ foes: { cog: 2, bat: 3 } }, { elites: [{ kind: 'cog', name: '滴' }, { kind: 'cog', name: '答' }] }] },
+      { id: 'minute', name: '分根', ...at(2000, 2430), level: 30, waves: [{ foes: { cog: 1, sentry: 1, imp: 2 } }, { elites: [{ kind: 'sentry', name: '遲到・六十年' }, { kind: 'prism', name: '早退・一分鐘' }] }] },
+      { id: 'hour', name: '鐘心古根', ...at(3430, 1470), level: 32, waves: [{ foes: { cog: 2, gaze: 1 } }, { bosses: ['tick'] }] },
+    ],
+    altars: [
+      { name: '上鏈祭壇', ...at(700, 2480), level: 29, waves: [{ foes: { cog: 2, mite: 5 } }, { elites: [{ kind: 'stump', name: '生鏽・講慢啲' }] }] },
+      { name: '拆鐘祭壇', ...at(3200, 2480), level: 31, waves: [{ foes: { prism: 2, imp: 2 } }, { elites: [{ kind: 'cog', name: '加班・永遠' }, { kind: 'shade', name: '補眠・兩點半' }] }] },
+    ],
+    gates: [{ ...at(320, 1530), to: 6, locked: false }, { ...at(3290, 610), to: 8, locked: true }],
+    merchant: at(560, 1540),
+    stones: [
+      { ...at(520, 1370), text: '齒輪會帶著你走。順著它，或是跳過去，不要跟它吵。' },
+      { ...at(1340, 780), text: '指針轉到缺口的那一刻，按下去。鐘只聽準時的人。' },
+      { ...at(2440, 1530), text: '守鐘人記得你剛剛走過的每一步。別走回頭路。' },
+    ],
+    quest: { kind: 'clocks', title: '把三座鐘調回來', about: '站到大鐘前面，等指針轉到金色缺口時按使用鍵。對準三次，鐘就會走；按錯會驚動發條兵，要重新對過。', item: '大鐘', shut: '鐘心的門要等三座鐘一起走才會開', spots: [at(1000, 1450), at(1700, 1780), at(2700, 1050)] },
+    villages: [
+      { name: '準時里', folk: [{ name: '敲鐘的阿準', text: '我每天五點鐘敲鐘。這裡永遠是四點五十九分。' }, { name: '修錶師傅・細針', text: '看著指針，不要看我。快到缺口就按，它不等人的。' }] },
+      { name: '遲到街', folk: [{ name: '睡過頭的小晏', text: '那些發條兵跑直線，撞到底才會轉彎。站到旁邊就好。' }, { name: '賣時間的阿耗', text: '你們想買一分鐘？賣完了，昨天就賣完了。' }] },
+    ],
+    counts: { chests: 13, vaults: 4, traps: 45, props: 120, bombs: 24, springs: 9, hunts: ['鬧鐘・不肯停', '擺錘・左右為難', '日曆・三十二號'] },
+  },
+  {
+    id: 'dream', element: '夢', name: '不夜街市', about: '招牌一直亮著，因為作夢的人還沒有醒', style: 'market', w: 4000, h: 2900, seed: 85298, room: 280, light: [0.66, 0.6, 0.92], motes: 0xff8ad8,
+    biomes: { neon: [at(2000, 2500), at(900, 2000), at(3000, 1800), at(2000, 500), at(3500, 900)], cotton: [at(700, 600), at(2600, 1100), at(1500, 1350), at(3500, 2500), at(300, 1500)] },
+    shrines: [
+      { ...at(2000, 2640), name: '末班車營地' }, { ...at(950, 2050), name: '排檔神龕' }, { ...at(3050, 2050), name: '碼頭神龕' },
+      { ...at(950, 800), name: '天台神龕' }, { ...at(2950, 800), name: '招牌神龕' },
+    ],
+    roads: [
+      [at(2000, 2640), at(950, 2050), at(500, 1350), at(950, 800), at(2000, 430)],
+      [at(2000, 2640), at(3050, 2050), at(3530, 1400), at(2950, 800), at(2000, 430)],
+      [at(2000, 2640), at(2000, 1330), at(950, 800)],
+      [at(2000, 1330), at(2950, 800)],
+      [at(950, 2050), at(430, 2480)],
+      [at(3050, 2050), at(3570, 2480)],
+    ],
+    lakes: [], rivers: [],
+    sites: [
+      { id: 'queue', name: '排隊古根', ...at(480, 1350), level: 33, waves: [{ foes: { sign: 2, mimic: 2 } }, { elites: [{ kind: 'sign', name: '營業中・其實沒有' }, { kind: 'mimic', name: '老闆・找錢先' }] }] },
+      { id: 'snooze', name: '賴床古根', ...at(3540, 1400), level: 34, waves: [{ foes: { moth: 2, sign: 1 } }, { elites: [{ kind: 'moth', name: '再睡五分鐘' }, { kind: 'gaze', name: '熬夜・黑眼圈' }] }] },
+      { id: 'neon', name: '夢心古根', ...at(2000, 420), level: 36, waves: [{ foes: { sign: 2, shade: 2 } }, { bosses: ['neon'] }] },
+    ],
+    altars: [
+      { name: '宵夜祭壇', ...at(420, 2500), level: 33, waves: [{ foes: { sign: 1, crab: 2 } }, { elites: [{ kind: 'crab', name: '避風塘・加辣' }] }] },
+      { name: '失眠祭壇', ...at(3580, 2500), level: 35, waves: [{ foes: { gaze: 2, moth: 1 } }, { elites: [{ kind: 'sign', name: '霓虹・一閃' }, { kind: 'sign', name: '霓虹・一滅' }] }] },
+    ],
+    gates: [{ ...at(1850, 2730), to: 7, locked: false }, { ...at(2800, 710), to: 9, locked: true }],
+    merchant: at(2140, 2730),
+    stones: [
+      { ...at(2090, 2550), text: '走錯路不要緊。這裡每條街都是同一條街。' },
+      { ...at(1040, 1960), text: '羊會跟著醒著的人走。被打到的話，牠會嚇跑。' },
+      { ...at(2860, 890), text: '招牌說左邊，影子說右邊。相信自己的腳。' },
+    ],
+    quest: { kind: 'sheep', title: '數五隻羊', about: '夢裡的羊走失了。碰一下牠就會跟著你，可以一次帶很多隻，送進街心的羊圈。你受傷時最後一隻會嚇跑。', item: '夢羊', shut: '作夢的人還醒著，先讓牠數完五隻羊', spots: [at(1350, 1750), at(700, 420), at(2650, 1650), at(3450, 480), at(1450, 2330)], home: at(2000, 1330) },
+    villages: [
+      { name: '通頂邨', folk: [{ name: '賣魚蛋的阿彈', text: '第四隻羊最貪玩，跑到招牌那邊去了。' }, { name: '看更的阿眼', text: '招牌會射出十字的光。它停下來那一刻最安全。' }] },
+      { name: '枕頭角', folk: [{ name: '織夢的棉姐', text: '羊圈在街市的正中間。帶齊了再回去，省一點腳力。' }, { name: '夢遊的阿晃', text: '我沒有睡著。我只是閉著眼睛站在這裡一個禮拜。' }] },
+    ],
+    counts: { chests: 14, vaults: 4, traps: 50, props: 130, bombs: 26, springs: 9, hunts: ['夜更・無尾巴', '招租・三十年', '枕頭・好重'] },
+  },
+  {
+    id: 'star', element: '星', name: '星塵盡頭', about: '路在這裡繞成一個圈，圈的中間有一張等人的桌子', style: 'spiral', w: 4000, h: 3000, seed: 31337, room: 280, light: [0.74, 0.74, 1], motes: 0xc8d8ff,
+    biomes: { comet: [at(2000, 2700), at(3400, 1500), at(2000, 900), at(700, 1000)], abyss: [at(700, 2300), at(3300, 2500), at(3300, 500), at(1200, 1600), at(2000, 1500)] },
+    shrines: [
+      { ...at(2000, 2760), name: '流星營地' }, { ...at(3250, 2350), name: '北斗神龕' }, { ...at(3300, 750), name: '銀河神龕' },
+      { ...at(1200, 560), name: '夜行神龕' }, { ...at(750, 1850), name: '啟明神龕' }, { ...at(2000, 2100), name: '桌邊神龕' },
+    ],
+    roads: [
+      [at(2000, 2760), at(3250, 2350), at(3520, 1550), at(3300, 750), at(2500, 420), at(1200, 560)],
+      [at(2000, 2760), at(750, 1850), at(560, 1150), at(1200, 560)],
+      [at(2000, 2760), at(2000, 2100), at(2000, 1520)],
+      [at(3300, 750), at(2000, 1520), at(750, 1850)],
+      [at(750, 1850), at(900, 2600)],
+    ],
+    lakes: [], rivers: [],
+    sites: [
+      { id: 'meteor', name: '墜星古根', ...at(3530, 1550), level: 37, waves: [{ foes: { ray: 2, prism: 1 } }, { elites: [{ kind: 'ray', name: '流星・許願先' }, { kind: 'ray', name: '流星・太遲了' }] }] },
+      { id: 'comet', name: '掃把星古根', ...at(560, 1130), level: 38, waves: [{ foes: { ray: 1, cog: 1, sign: 1 } }, { elites: [{ kind: 'cog', name: '光年・好遠' }, { kind: 'sign', name: '光年・好亮' }, { kind: 'ray', name: '光年・好凍' }] }] },
+      { id: 'table', name: '三缺一', ...at(2000, 1500), level: 41, waves: [{ foes: { ray: 2, gaze: 2, cog: 1 } }, { bosses: ['red', 'green', 'white'] }, { bosses: ['triad'] }] },
+    ],
+    altars: [
+      { name: '缺席祭壇', ...at(2500, 430), level: 38, waves: [{ foes: { sign: 2, ray: 1 } }, { elites: [{ kind: 'gaze', name: '請假・理由充分' }, { kind: 'moth', name: '請假・沒有理由' }] }] },
+      { name: '等人祭壇', ...at(900, 2620), level: 38, waves: [{ foes: { cog: 2, ray: 2 } }, { elites: [{ kind: 'stump', name: '五分鐘就到' }, { kind: 'shade', name: '剛剛出門口' }] }] },
+    ],
+    gates: [{ ...at(2150, 2840), to: 8, locked: false }],
+    merchant: at(1850, 2850),
+    stones: [
+      { ...at(2100, 2670), text: '金色的是流星，接住它。紅色的是隕石，不要接。' },
+      { ...at(3340, 2440), text: '他們三個坐在桌邊很久了。椅子有四張。' },
+      { ...at(1900, 2020), text: '三個一起出手時，看顏色。一個累了，另一個才會上。' },
+    ],
+    quest: { kind: 'stars', title: '接住流星', about: '在觀星台按使用鍵，流星就會落下來。站到金色圈裡接住六顆，避開紅色的隕石。三座都接滿，路才會亮到桌邊。', item: '觀星台', shut: '桌邊沒有光，先在三座觀星台接滿流星', spots: [at(2900, 1900), at(2350, 850), at(1250, 1350)] },
+    villages: [
+      { name: '最後一站', folk: [{ name: '等車的阿盡', text: '這是最後一站。再過去只有他們那張桌子。' }, { name: '撿星星的小拾', text: '接流星不要貪心。看到紅圈，先走開再說。' }] },
+      { name: '無人坐', folk: [{ name: '收椅子的阿空', text: '第四張椅子一直沒有人坐。他們看誰都像搭子。' }, { name: '講故事的老晨', text: '傳說他們合起來會變成一個。拆開一次，又會再合一次。' }] },
+    ],
+    counts: { chests: 15, vaults: 4, traps: 40, props: 130, bombs: 26, springs: 10, hunts: ['牛郎・加班中', '織女・已讀不回', '北極・沒有熊'] },
+  },
 ];
 
-/** Lands are this many times as wide and high as they are drawn above: forty times the area. */
-const GROW = 6.32;
-/** How much more ground there is than in the first lands that were this densely filled. Whatever is scattered comes in this number. */
-export const WIDER = sq(GROW / 2);
-/** Lanterns by the road, so nobody has to walk for minutes after a defeat. */
-const LANTERNS = ['半途石燈', '歇腳石燈', '聽風石燈', '迷路石燈', '老友石燈', '回頭石燈', '三岔石燈', '夜行石燈', '打瞌睡石燈', '無名石燈', '兩個人的石燈', '繞遠路石燈', '慢慢來石燈', '快到了石燈'];
-
-/** Between the places drawn by hand a land this large needs more: patches of other ground, lanterns, side roads and lakes. */
-function enrich(plan: LandPlan): LandPlan {
-  const rand = rng(plan.seed + 7);
-  const { w, h } = plan;
-  const far = (p: Spot, list: Spot[], r: number) => list.every((q) => hypot(p.x - q.x, p.y - q.y) > r);
-  const [camp] = plan.shrines;
-  const biomes = Object.fromEntries(Object.entries(plan.biomes).map(([b, spots]) => {
-    const more: Spot[] = [];
-    for (let i = 0; i < 60 && more.length < Math.max(5, spots.length * 3); i++) {
-      const from = spots[Math.floor(rand() * spots.length)];
-      const [a, r] = [rand() * Math.PI * 2, 1300 + rand() * (plan.style === 'city' ? 1500 : 5200)];
-      const p = { x: Math.round(from.x + cos(a) * r), y: Math.round(from.y + sin(a) * r) };
-      if (p.x < 300 || p.y < 300 || p.x > w - 300 || p.y > h - 300 || !far(p, [camp], 2600) || !far(p, plan.sites, 1500)) continue;
-      more.push(p);
-    }
-    return [b, [...spots, ...more]];
-  }));
-  const shrines = [...plan.shrines];
-  const roads = [...plan.roads];
-  const names = [...LANTERNS];
-  const taken = [...plan.sites, ...plan.altars, ...plan.gates, ...plan.quest.spots];
-  for (let i = 0; i < 900 && names.length; i++) {
-    const p = { x: Math.round(900 + rand() * (w - 1800)), y: Math.round(900 + rand() * (h - 1800)) };
-    if (!far(p, shrines, 3000) || !far(p, taken, 900)) continue;
-    // Tied into the net of roads at two ends, so that there is a way round.
-    const ends = [...shrines, ...plan.sites].sort((a, b) => hypot(a.x - p.x, a.y - p.y) - hypot(b.x - p.x, b.y - p.y)).slice(0, 2);
-    for (const to of ends) {
-      const [mx, my] = [(p.x + to.x) / 2, (p.y + to.y) / 2];
-      const bow = (rand() - 0.5) * 0.35;
-      const mid = { x: Math.round(mx - (to.y - p.y) * bow), y: Math.round(my + (to.x - p.x) * bow) };
-      const inside = mid.x > 300 && mid.y > 300 && mid.x < w - 300 && mid.y < h - 300;
-      roads.push(inside ? [p, mid, { x: to.x, y: to.y }] : [p, { x: to.x, y: to.y }]);
-    }
-    shrines.push({ ...p, lantern: true, name: names.splice(Math.floor(rand() * names.length), 1)[0] });
-  }
-  const lakes = [...plan.lakes];
-  if (plan.style === 'plains') for (let i = 0; i < 46; i++) {
-    // A few round pools side by side make one lake.
-    const [x, y, r] = [600 + rand() * (w - 1200), 600 + rand() * (h - 1200), 90 + rand() * 110];
-    for (let k = 0; k < 4; k++) lakes.push([Math.round(x + (rand() - 0.5) * r * 2.6), Math.round(y + (rand() - 0.5) * r * 2), Math.round(r * (0.6 + rand() * 0.5))]);
-  }
-  return { ...plan, biomes, shrines, roads, lakes };
-}
+/** Lands are this many times as wide and high as they are drawn above: four times the area. */
+const GROW = 2;
 /** Things standing next to a shrine stay next to it. */
 function grow(plan: LandPlan): LandPlan {
   const far = (p: Spot) => ({ x: Math.round(p.x * GROW), y: Math.round(p.y * GROW) });
@@ -439,25 +511,25 @@ function grow(plan: LandPlan): LandPlan {
     gates: plan.gates.map(place), merchant: place(plan.merchant), stones: plan.stones.map(place),
     quest: { ...quest, spots: quest.spots.map(far), home: quest.home && place(quest.home) },
     counts: {
-      ...counts, chests: counts.chests * 6, vaults: counts.vaults * 5, traps: counts.traps * 18, props: counts.props * 20,
-      bombs: counts.bombs * 14, springs: counts.springs * 12,
+      ...counts, chests: counts.chests * 2, vaults: counts.vaults * 2, traps: Math.round(counts.traps * 2.4), props: counts.props * 3,
+      bombs: Math.round(counts.bombs * 2.4), springs: counts.springs * 2,
     },
   };
 }
-export const LANDS = PLANS.map((plan) => enrich(grow(plan)));
+export const LANDS = PLANS.map(grow);
 
 /** Everything else there is to find in a land, with how many of each. */
 export const FEATURES: Record<FeatureKind, { name: string; about: string; count: number; /** Room it needs. */ r: number }> = {
-  bath: { name: '溫泉', about: '泡在裡面會慢慢回復生命和魔力', count: 14, r: 40 },
-  fire: { name: '營火', about: '煮點東西吃，兩人得到一段時間的加成', count: 14, r: 30 },
-  well: { name: '許願井', about: '丟進精華，看看會跑出什麼', count: 12, r: 30 },
-  cage: { name: '籠中靈', about: '打敗看守，放牠出來', count: 20, r: 46 },
-  totem: { name: '狂潮圖騰', about: '敲響它，小怪會像潮水一樣湧來', count: 16, r: 70 },
-  race: { name: '追光石', about: '在光熄滅前跑過每一個光點', count: 14, r: 40 },
-  bells: { name: '雙鈴', about: '讓兩個鈴鐺一起響', count: 14, r: 60 },
-  dig: { name: '閃光的土', about: '挖挖看', count: 90, r: 14 },
-  spark: { name: '星露', about: '每收集四顆，兩人各得一個技能點', count: 24, r: 14 },
-  tower: { name: '瞭望塔', about: '爬上去，看清附近的地形', count: 12, r: 40 },
+  bath: { name: '溫泉', about: '泡在裡面會慢慢回復生命和魔力', count: 4, r: 40 },
+  fire: { name: '營火', about: '煮點東西吃，兩人得到一段時間的加成', count: 4, r: 30 },
+  well: { name: '許願井', about: '丟進精華，看看會跑出什麼', count: 4, r: 30 },
+  cage: { name: '籠中靈', about: '打敗看守，放牠出來', count: 5, r: 46 },
+  totem: { name: '狂潮圖騰', about: '敲響它，小怪會像潮水一樣湧來', count: 5, r: 70 },
+  race: { name: '追光石', about: '在光熄滅前跑過每一個光點', count: 4, r: 40 },
+  bells: { name: '雙鈴', about: '讓兩個鈴鐺一起響', count: 4, r: 60 },
+  dig: { name: '閃光的土', about: '挖挖看', count: 16, r: 14 },
+  spark: { name: '星露', about: '每收集四顆，兩人各得一個技能點', count: 12, r: 14 },
+  tower: { name: '瞭望塔', about: '爬上去，看清附近的地形', count: 4, r: 40 },
   smith: { name: '鐵匠', about: '把手上的武器重鑄到你們現在的等級', count: 0, r: 20 },
   folk: { name: '居民', about: '', count: 0, r: 16 },
   house: { name: '小屋', about: '', count: 0, r: 30 },
@@ -473,8 +545,15 @@ export const BELL = { gap: 118, coop: 1.6, solo: 5.5, r: 20 };
 export const WISH = 6;
 export const smithPrice = (level: number) => 12 + level * 4;
 /** Standing guard at a beacon: how long, how close, and how often enemies come. */
-export const HOLD = { time: 26, r: 125, every: 3.4 };
-export const TOWER_SIGHT = 3000;
+/** A lamp to stay close to. Away from it the light shrinks, but slowly: whoever fights with a blade steps out all the time. */
+export const HOLD = { time: 26, r: 125, every: 3.4, fade: 0.4 };
+export const TOWER_SIGHT = 1500;
+/** Setting a clock: how fast its hand turns each time, and how far from the notch still counts. */
+export const CLOCK = { hits: 3, speed: [1.8, 2.3, 2.8], near: 0.42, wait: 0.7 };
+/** Lost sheep trot behind whoever touched them, one behind the other. */
+export const SHEEP = { touch: 40, apart: 24, speed: 210, fold: 72, flee: 170 };
+/** Falling stars: how many have to be caught, how often one falls, for how long, and how close is close enough. */
+export const STARFALL = { need: 6, every: 0.95, fall: 1.7, good: 0.62, r: 27, spread: 100, leave: 330 };
 /** Out of nowhere, a crowd: how often, and how many. */
 export const SWARM = { first: 120, every: 170, count: 20 };
 
@@ -485,13 +564,13 @@ export const RING = { site: 265, altar: 200 };
 export const KEEN = { behind: 1, spread: 3, share: 0.5 };
 
 /** How far apart packs live: out in the wild, and within `verge` of a road. */
-export const DENS = { wild: 440, road: 680, verge: 260, /** Between walls nobody can walk around a pack. */ narrow: 1.35 };
+export const DENS = { wild: 320, road: 430, verge: 200, /** Between walls nobody can walk around a pack. */ narrow: 1.35 };
 
 export const ROAM = {
   /** How many more enemies a wandering pack has against two players. */
-  coop: 1.25,
+  coop: 1.4,
   /** And how much of a large pack one player alone meets. */
-  solo: 0.62,
+  solo: 0.7,
   /** Seconds a pack keeps trying to reach somebody, for example across a river. */
   bored: 7,
   wakes: 185,
@@ -522,8 +601,10 @@ export const tempo = (level: number) => Math.max(0.65, 1 - 0.013 * (level - 1));
 export const EVENT = { levels: 4, crowd: 1.8, foes: 1.6 };
 export const ELITE = { size: 1.7, hp: 4.5, damage: 1.25, push: 0.25 };
 export const SITE_REST = 3;
-/** Every new game after the first goes on where the one before ended: about level 37, 70 and then 100. */
-export const CYCLE_LEVELS = 32;
+/** Every new game after the first goes on where the one before ended: about level 51, 96 and then 141. */
+export const CYCLE_LEVELS = 45;
+/** The same while there were only seven lands. Whoever is on such a round finishes it that way. */
+export const SHORT_CYCLE = 32;
 
 /** Chosen in the pause menu, and kept with the save. */
 export const HARD = [
@@ -551,4 +632,4 @@ export const tradePrice = (level: number) => 10 + level * 3;
 /** Seconds for one full day. */
 export const DAY = 480;
 /** Size of one square on the exploration map. */
-export const FOG = 240;
+export const FOG = 140;

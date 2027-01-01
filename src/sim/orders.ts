@@ -25,7 +25,7 @@ const open = (w: World) => (w instanceof OpenWorld ? w : null);
 export const ORDERS = {
   learn: (w: World, id: Slot, skill: string) => w.learn(id, skill),
   respec: (w: World, id: Slot) => { w.respec(id); return true; },
-  ult: (w: World, id: Slot, kind: WeaponKind, n: 0 | 1) => w.chooseUlt(id, kind, n),
+  ult: (w: World, id: Slot, kind: WeaponKind, n: 0 | 1 | 2) => w.chooseUlt(id, kind, n),
   hand: (w: World, id: Slot, hand: 0 | 1) => { w.selectHand(id, hand); return true; },
   equip: (w: World, id: Slot, item: number) => w.equip(id, item),
   salvage: (w: World, id: Slot, item: number) => w.salvage(id, item),

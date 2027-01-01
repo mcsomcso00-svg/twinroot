@@ -39,9 +39,9 @@ export const idleCommand = (): Command => ({
 });
 
 export type WeaponKind = 'sword' | 'hammer' | 'daggers' | 'sabres' | 'triple' | 'quad' | 'spear' | 'bow' | 'staff' | 'frost' | 'storm' | 'spirit';
-export type EnemyKind = 'moss' | 'thorn' | 'stump' | 'horn' | 'wisp' | 'sentry' | 'shade' | 'mimic' | 'crab' | 'prism' | 'moth' | 'imp' | 'gaze'
+export type EnemyKind = 'moss' | 'thorn' | 'stump' | 'horn' | 'wisp' | 'sentry' | 'shade' | 'mimic' | 'crab' | 'prism' | 'moth' | 'imp' | 'gaze' | 'cog' | 'sign' | 'ray'
   | 'mite' | 'puff' | 'bat' | 'thief' | 'nest' | 'furnace' | 'egg' | 'totem' | 'arm' | 'boss';
-export type BossId = 'mire' | 'bloom' | 'stump' | 'crown' | 'worm' | 'sun' | 'moon' | 'forge' | 'nameless' | 'spider' | 'kraken' | 'hare';
+export type BossId = 'mire' | 'bloom' | 'stump' | 'crown' | 'worm' | 'sun' | 'moon' | 'forge' | 'nameless' | 'spider' | 'kraken' | 'hare' | 'tick' | 'neon' | 'red' | 'green' | 'white' | 'triad';
 export type FieldKind = 'slime' | 'fire' | 'sand' | 'void' | 'ice' | 'ink';
 /** What a falling strike looks like on its way down. */
 export type SkyKind = 'slime' | 'petal' | 'rock' | 'root' | 'sand' | 'fire' | 'light' | 'anvil' | 'web' | 'ice' | 'mallet' | 'star' | 'bolt' | 'blood' | 'arrow' | 'spear' | 'water';
@@ -77,6 +77,8 @@ export interface Item {
   set?: SetId;
   /** The only one of its name, from a hidden quest. */
   legend?: LegendId;
+  /** The boss that kept it, for treasure from long ago. */
+  from?: BossId;
 }
 
 /** What a player owns and has learned. This is what gets saved. */
@@ -89,7 +91,7 @@ export interface Hero {
   actives: [SkillId | null, SkillId | null, SkillId | null];
   essence: number;
   /** Which of its two ultimates each kind of weapon uses. */
-  ults: Partial<Record<WeaponKind, 0 | 1>>;
+  ults: Partial<Record<WeaponKind, 0 | 1 | 2>>;
   nextItem: number;
   /** Which set of starting weapons this hero has been given. */
   kit: number;
@@ -101,8 +103,9 @@ export interface Hero {
   title: TitleId | null;
   /** How often it has done things. Outfits and titles come from these. */
   feats: Partial<Record<FeatId, number>>;
-  /** Chests opened since the last mount. */
+  /** Chests opened since the last mount, and bosses beaten since the last treasure from long ago. */
   dry: number;
+  unlucky: number;
 }
 
 /** What someone takes along to a friend, and home again. */
@@ -167,6 +170,8 @@ export interface Player {
   count: number;
   /** Time left in which the next hit is sure to be a critical one. */
   sure: number;
+  /** Time left in which every hit is a critical one. */
+  deadly: number;
   /** An attack asked for a moment too early. */
   eager: number; pressing: boolean;
   /** Set while a skill throws the player, and what happens on landing. */
@@ -285,6 +290,8 @@ export interface Enemy {
   hidden: boolean;
   /** Time left in which nothing hurts it. */
   guard: number;
+  /** One of three that fight together: seconds until the others help it up, and how often they have. */
+  down: number; falls: number;
   /** Time left walking around something in the way. */
   skirt: number;
   /** Seconds it has been awake without getting close to anyone. */
@@ -323,6 +330,7 @@ export interface Shot {
   r?: number;
   burst?: number;
   burn?: boolean;
+  toxic?: boolean;
   heavy?: boolean;
   /** Which boss it comes from, only for its looks. */
   look?: BossId;
@@ -332,6 +340,8 @@ export interface Shot {
   seek?: number;
   /** Slows down, stops and comes back: how much speed it loses per second. */
   back?: number;
+  /** How often it still comes back from the edge of the ring. */
+  bounce?: number;
 }
 
 /** A healing flower. */
@@ -363,6 +373,8 @@ export interface Zone {
   safe?: { x: number; y: number; r: number; follow?: 0 | 1 }[];
   /** Obstacles protect from it. */
   cover?: boolean;
+  /** One square of a table, not a strike that runs somewhere. */
+  tile?: boolean;
 }
 
 /** An obstacle in a fight. It stops players and shots, and also the boss when it charges. */
@@ -393,6 +405,8 @@ export interface Ring {
 }
 /** A beam that sweeps along the ground. Jump over it, or stand further away than it reaches. */
 export interface Beam { owner: number; x: number; y: number; angle: number; spin: number; len: number; t: number; warn: number; dur: number; damage: number }
+/** Ties a player to a place or to the other one. It has to be torn before its time is up. */
+export interface Rope { owner: number; who: 0 | 1; to?: 0 | 1; x: number; y: number; t: number; dur: number; need: number; damage: number }
 /** Ground that hurts to stand on. */
 export interface Field { id: number; owner: number; kind: FieldKind; x: number; y: number; r: number; t: number; dur: number; damage: number }
 

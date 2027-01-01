@@ -31,8 +31,10 @@ describe('bosses', () => {
   it('all have at least four stages and three bodies', () => {
     for (const id of IDS) {
       const { stages, forms } = BOSSES[id];
-      expect(stages.length, id).toBeGreaterThanOrEqual(4);
-      expect(forms.length, id).toBeGreaterThanOrEqual(2);
+      // Those who fight three at a time are simpler.
+      const { trio } = BOSSES[id];
+      expect(stages.length, id).toBeGreaterThanOrEqual(trio ? 3 : 4);
+      expect(forms.length, id).toBeGreaterThanOrEqual(trio ? 1 : 2);
       expect(stages[stages.length - 1].form, id).toBe(forms.length);
       expect(new Set(stages.map((_, i) => bodyOf(id, i).name)).size, id).toBe(forms.length + 1);
     }
@@ -76,10 +78,11 @@ describe('bosses', () => {
   });
 
   it('never combines two moves that both walk', () => {
-    const still = new Set(['sweep', 'spiral', 'burst', 'fan', 'rain', 'marks', 'grid', 'chase', 'comet', 'walls', 'cage', 'star', 'curl']);
+    const still = new Set(['sweep', 'spiral', 'burst', 'fan', 'rain', 'marks', 'grid', 'chase', 'comet', 'walls', 'cage', 'star', 'curl', 'hands', 'stop', 'tether', 'bounce', 'board', 'close', 'mirror']);
     const parts = IDS.flatMap((id) => BOSSES[id].stages.flatMap((s) => s.moves)).filter((m: Move) => m.do === 'mix').flatMap((m) => m.with!);
     expect(parts.length).toBeGreaterThan(10);
-    for (const m of parts) expect(still.has(m.do), m.do).toBe(true);
+    // Mirrored steps are over in a moment, so one that walks may follow them.
+    for (const id of IDS) for (const m of BOSSES[id].stages.flatMap((s) => s.moves)) if (m.do === 'mix') expect(m.with!.filter((o) => !still.has(o.do)).length, `${id} ${m.name}`).toBeLessThanOrEqual(m.with!.some((o) => o.do === 'mirror') ? 1 : 0);
   });
 });
 

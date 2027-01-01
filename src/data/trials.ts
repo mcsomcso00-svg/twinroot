@@ -31,6 +31,11 @@ export const BOSS_SEALS: Record<BossId, (SealKind | null)[]> = {
   kraken: [null, 'ring', 'order', null, 'pillars'],
   hare: [null, 'freeze', 'memory', null, 'carry'],
   nameless: [null, 'carry', 'memory', 'freeze', 'ring', 'evade', 'together'],
+  tick: [null, 'order', 'freeze', null, 'together'],
+  neon: [null, 'lights', 'memory', null, 'evade'],
+  // These three have a rule of their own.
+  red: [null, null, null], green: [null, null, null], white: [null, null, null],
+  triad: [null, null, 'memory', 'carry', null, 'pillars', 'together'],
 };
 export const SEAL = {
   /** Seconds the boss lies open once it is solved, and seconds after which a seal wears off by itself. */
@@ -65,6 +70,7 @@ export const BOSS_GIFTS: Record<BossId, GiftId[]> = {
   mire: ['mend'], bloom: ['mend', 'thorns'], stump: ['front', 'fury'], crown: ['leech', 'fury'], worm: ['front', 'mend'],
   sun: ['burn', 'fury'], moon: ['thief', 'far'], forge: ['burn', 'near'], spider: ['thorns', 'thief'], kraken: ['cold', 'mend'],
   hare: ['leech', 'far'], nameless: ['thorns', 'mend', 'fury'],
+  tick: ['front', 'fury'], neon: ['thief', 'leech'], red: ['burn'], green: ['far'], white: ['thorns'], triad: ['leech', 'far', 'fury'],
 };
 export const GIFT = {
   mend: { wait: 4, share: 0.006 }, leech: 0.012, thorns: { every: 11, dur: 2.6, share: 0.04, again: 0.45 },
@@ -89,6 +95,12 @@ export const HARSH: Record<BossId, Harsh> = {
   kraken: { kind: 'isles', from: 1, name: '漲潮', colour: 0x3a8ae0 },
   hare: { kind: 'sector', from: 1, name: '夢的裂縫', colour: 0xd07aff },
   nameless: { kind: 'check', from: 1, name: '虛無', colour: 0xff4a8a },
+  tick: { kind: 'sector', from: 1, name: '走過的時間', colour: 0xffb84a },
+  neon: { kind: 'lanes', from: 1, name: '漏電', colour: 0xff5ac0 },
+  red: { kind: 'core', from: 2, name: '火盆', colour: 0xff5a3a },
+  green: { kind: 'isles', from: 2, name: '欠債', colour: 0x5ad07a },
+  white: { kind: 'check', from: 2, name: '空格', colour: 0x8ab8ff },
+  triad: { kind: 'edge', from: 2, name: '桌邊', colour: 0xffc04a },
 };
 export const GROUND = {
   cell: 38, cycle: 9, warn: 1.4, hot: 3.4,

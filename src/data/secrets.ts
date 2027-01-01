@@ -33,6 +33,9 @@ export const SECRETS: Secret[] = [
   { name: '第三個人', hints: ['月亮上有一盞沒有人要的燈。在它旁邊站著，陪它一下', '它說太亮了，睡不著。跳三下叫醒大家陪它', '付一點精華當電費，它就會跟你走'], acts: ['still', 'jump', 'offer'], guard: { kind: 'gaze', name: '交電費的眼睛' }, legend: 'bulb' },
   { name: '廟街的最後一檔', hints: ['火山下有人擺攤。先放下精華，表示有誠意', '檔主要驗身手，打三個滾給他看', '算盤響了。站著別動，讓他算完'], acts: ['offer', 'roll', 'still'], guard: { kind: 'sentry', name: '收租的石像' }, legend: 'abacus' },
   { name: '黑暗裡的紅封包', hints: ['黑暗中有人說恭喜。跳三下，回一句恭喜', '封包很薄。站著別走，別讓他覺得你嫌少', '最後要你先給他一封。拿出精華'], acts: ['jump', 'still', 'offer'], guard: { kind: 'shade', name: '催利是的影子' }, legend: 'packet' },
+  { name: '遲到的橡筋', hints: ['有個鐘走慢了一秒。在發光的地方跳三下，把它震醒', '它說它睡得很好。站著別動，等它自己睜眼', '發條鬆了，打三個滾幫它上鏈'], acts: ['jump', 'still', 'roll'], guard: { kind: 'cog', name: '扭到盡的發條' }, legend: 'rubber' },
+  { name: '凌晨四點的例牌', hints: ['有間餐廳只在天黑後開門。站到發光的地方等位', '夥計問你食咩，先付精華', '他說走冰要加兩蚊。跳三下表示不滿'], acts: ['night', 'offer', 'jump'], guard: { kind: 'sign', name: '凶神惡煞的夥計' }, legend: 'cafe' },
+  { name: '第四張椅子', hints: ['星星那邊有人掉了一張牌。站在發光的地方，別驚動它', '牌滾遠了，打三個滾追上去', '要入座就先下注。拿出精華'], acts: ['still', 'roll', 'offer'], guard: { kind: 'ray', name: '遲到的第四個人' }, legend: 'winds' },
 ];
 /** In later journeys the same places hold something else. */
 export const legendOf = (land: number, cycle: number): LegendId => (cycle === 0 ? SECRETS[land].legend : LEGEND_IDS[(LEGEND_IDS.indexOf(SECRETS[land].legend) + cycle * 4) % LEGEND_IDS.length]);

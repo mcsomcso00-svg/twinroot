@@ -25,7 +25,7 @@ export function loadGame(n = slot): Save | null {
     const raw = localStorage.getItem(place(n));
     const save = readSave(JSON.parse(raw ?? 'null'));
     // The old journey is put aside once, in case anyone wants it back.
-    if (raw && save && (JSON.parse(raw) as { version: number }).version < 6) localStorage.setItem(`${KEY}-old`, raw);
+    if (raw && save && (JSON.parse(raw) as { version: number }).version < 7) localStorage.setItem(`${KEY}-old`, raw);
     return save;
   }, null);
 }

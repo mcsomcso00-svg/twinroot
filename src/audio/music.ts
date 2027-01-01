@@ -1,6 +1,6 @@
 // Background music, written as short original loops and played by a small synthesiser. No sound files.
 
-export type Mood = 'title' | 'grass' | 'wood' | 'water' | 'sun' | 'moon' | 'fire' | 'dark' | 'fight' | 'boss' | 'rage' | 'dance' | 'victory';
+export type Mood = 'title' | 'grass' | 'wood' | 'water' | 'sun' | 'moon' | 'fire' | 'dark' | 'time' | 'dream' | 'star' | 'fight' | 'boss' | 'rage' | 'dance' | 'victory';
 
 interface Song {
   /** Beats a minute. */
@@ -37,6 +37,10 @@ export const SONGS: Record<Mood, Song> = {
   moon: { pace: 70, root: 57, scale: PENTA, chords: [0, 3, 1, 4], tune: ['4---..6-', '5---....', '2-3-5---', '4---....'], lead: 'sine', drums: '........h.......', bass: '0-------', sparkle: true },
   fire: { pace: 126, root: 48, scale: MINOR, chords: [0, 5, 6, 0, 3, 5, 4, 4], tune: ['0.0.2.4.', '5-4-2...', '6.5.4.2.', '4---....', '3.3.5.7.', '7-5-4...', '6.4.2.1.', '4---....'], lead: 'square', drums: 'k.h.s.h.k.k.s.h.', bass: '0.00.047', sparkle: false },
   dark: { pace: 66, root: 45, scale: MINOR, chords: [0, 5, 1, 4], tune: ['..4---..', '3---1...', '..5---4.', '2---....'], lead: 'triangle', drums: 'k.........k.....', bass: '0-----1-', sparkle: false },
+  // A clock that ticks on every step, a slow evening with neon lights, and the end of the sky.
+  time: { pace: 120, root: 52, scale: DORIAN, chords: [0, 0, 3, 3, 5, 3, 0, 6], tune: ['0.4.7.4.', '0.4.8.4.', '3.7.9.7.', '8-7-....', '5.7.9.7.', '8.7.5.3.', '4.2.0.2.', '1---....'], lead: 'triangle', drums: 'h.h.h.h.h.h.s.h.', bass: '0...4...', sparkle: true },
+  dream: { pace: 88, root: 53, scale: DORIAN, chords: [0, 3, 6, 2, 0, 3, 4, 0], tune: ['4--5.7-.', '6-5-3...', '5--6.8-.', '7---....', '7.9.7.5.', '6.5.3.5.', '4--3.1-.', '0---....'], lead: 'sine', drums: 'k..h.hs...k.h.s.', bass: '0..70.4.', sparkle: true },
+  star: { pace: 72, root: 50, scale: LYDIAN, chords: [0, 4, 1, 5], tune: ['7-----9-', '11---8-..', '10---6-..', '9-7-4---'], lead: 'sine', drums: 'k...............', bass: '0---4---', sparkle: true },
   // Fights are written in sixteenths: a galloping bass under a drum that never stops.
   fight: { pace: 142, root: 50, scale: DORIAN, chords: [0, 0, 6, 3, 0, 0, 5, 6], tune: ['7..7.9.7', '6.4.6-4.', '8..8.6.8', '7-5-3...', '7..7.9.11', '10.9.7-..', '9.8.7.5.', '6-8-6-4.'], lead: 'square', drums: 'x.h.s.hkx.hks.h.', bass: '0.000.000.000.70', sparkle: false },
   boss: { pace: 160, root: 45, scale: MINOR, chords: [0, 0, 5, 6, 0, 2, 3, 4], tune: ['7.77.79.', '11-9-7-..', '9.99.97.', '8-10-8-6.', '7.77.79.', '11.9.11.9.', '10.8.10.7.', '8.8.8-6-'], lead: 'sawtooth', drums: 'x.hks.hkx.kks.hs', bass: '0070007000700474', sparkle: false },

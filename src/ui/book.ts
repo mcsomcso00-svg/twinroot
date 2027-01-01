@@ -1,5 +1,5 @@
 // The screen for gear, skills and abilities. Each player has their own half and can use it at the same time.
-import { GROWTH, LOOT, PERKS, RARITY_COLOURS, SETS, SLOTS, STATS, UPGRADE, grown, salvageValue, upgradeCost } from '../data/gear';
+import { gains, GROWTH, LOOT, PERKS, RARITY_COLOURS, SETS, SLOTS, STATS, UPGRADE, grown, salvageValue, upgradeCost } from '../data/gear';
 import { ACTIVES, BRANCHES, NODE_OF, SKILL, SKILLS, type SkillNode } from '../data/skills';
 import { INFUSIONS, ULT, ULTS, type Infusion } from '../data/ults';
 import { WEAPONS } from '../data/weapons';
@@ -14,6 +14,7 @@ import { canLearn, earned, GEAR_SLOTS, itemAbout, itemName, itemStats, perksOf, 
 import type { Item, Perk, Player, SetId, Stat, WeaponKind } from '../sim/types';
 import { beats, spareItems, type Give, type OrderArgs, type OrderName, type OrderResult } from '../sim/orders';
 import { infusions } from '../sim/ults';
+import { TWISTS, twistText } from '../data/twists';
 import type { World } from '../sim/world';
 import { el, picture } from './dom';
 import { BOOK, keyLabels, menuKeys, TEXT } from './strings';
@@ -123,7 +124,7 @@ export class Book {
   private turn(h: Half, tab: Tab) {
     if (tab === 'ults' && h.tab !== 'ults') {
       const p = this.world.players[this.halves.indexOf(h)];
-      h.ult = KINDS.indexOf(p.weapon) * 2 + (p.hero.ults[p.weapon] ?? 0);
+      h.ult = KINDS.indexOf(p.weapon) * 3 + (p.hero.ults[p.weapon] ?? 0);
     }
     h.tab = tab;
     h.sure = h.say = '';
@@ -138,8 +139,8 @@ export class Book {
       return;
     }
     if (h.tab === 'ults') {
-      const all = KINDS.length * 2;
-      h.ult = dy ? (h.ult + dy * 2 + all) % all : h.ult ^ 1;
+      const all = KINDS.length * 3;
+      h.ult = dy ? (h.ult + dy * 3 + all) % all : h.ult - (h.ult % 3) + ((h.ult % 3) + dx + 3) % 3;
       return;
     }
     if (h.tab === 'gear') {
@@ -195,8 +196,8 @@ export class Book {
       return;
     }
     if (h.tab === 'ults') {
-      const [kind, n] = [KINDS[h.ult >> 1], (h.ult & 1) as 0 | 1];
-      this.order(id, 'ult', [kind, n], (ok) => (ok ? BOOK.ultPicked(ULTS[kind][n].name) : BOOK.ultLocked(ULT.second)));
+      const [kind, n] = [KINDS[Math.floor(h.ult / 3)], (h.ult % 3) as 0 | 1 | 2];
+      this.order(id, 'ult', [kind, n], (ok) => (ok ? BOOK.ultPicked(ULTS[kind][n].name) : BOOK.ultLocked(ULT.from[n])));
       return;
     }
     if (h.tab === 'look') { this.wearLook(id); return; }
@@ -453,7 +454,7 @@ export class Book {
     const title = el('h3', '', itemName(item));
     title.style.color = RARITY_COLOURS[item.rarity];
     title.append(el('small', '', BOOK.kind(rarityName(item), item.kind ? WEAPONS[item.kind].name : SLOTS[slot], item.level)));
-    box.append(title, el('p', 'about', item.kind ? WEAPONS[item.kind].about : itemAbout(item)));
+    box.append(title, el('p', 'about', item.kind && !item.from ? WEAPONS[item.kind].about : itemAbout(item)));
     const list = el('ul');
     const line = (name: string, value: number, before: number | null, percent: boolean) => {
       const row = el('li');
@@ -610,8 +611,8 @@ export class Book {
       if (held) name.append(el('small', '', BOOK.ultHand));
       line.append(name);
       ULTS[kind].forEach((u, n) => {
-        const at = row * 2 + n;
-        const shut = n === 1 && p.level < ULT.second;
+        const at = row * 3 + n;
+        const shut = p.level < ULT.from[n];
         const box = el('div', 'choice2');
         box.dataset.tip = `u-${u.id}`;
         if ((p.hero.ults[kind] ?? 0) === n) box.classList.add('on');
@@ -624,12 +625,12 @@ export class Book {
       list.append(line);
     });
 
-    const [kind, n] = [KINDS[h.ult >> 1], h.ult & 1];
+    const [kind, n] = [KINDS[Math.floor(h.ult / 3)], h.ult % 3];
     const u = ULTS[kind][n];
     const box = el('div', 'detail');
     const title = el('h3', '', u.name);
     const on = (p.hero.ults[kind] ?? 0) === n;
-    title.append(el('small', '', `${WEAPONS[kind].name}　${on ? BOOK.ultNow : n && p.level < ULT.second ? BOOK.ultLocked(ULT.second) : ''}`));
+    title.append(el('small', '', `${WEAPONS[kind].name}　${on ? BOOK.ultNow : p.level < ULT.from[n] ? BOOK.ultLocked(ULT.from[n]) : ''}`));
     const top = el('div', 'ulttop');
     const words = el('div');
     words.append(title, el('p', '', u.text));
@@ -637,10 +638,11 @@ export class Book {
     box.append(top, el('h4', '', BOOK.ultMix), el('p', 'about', BOOK.ultMixAbout));
     const mine = p.weapon === kind ? infusions(p) : [];
     for (const [id, i] of Object.entries(INFUSIONS) as [Infusion, (typeof INFUSIONS)[Infusion]][]) {
+      const more = TWISTS[u.id][id];
+      if (!more) continue;
       const line = el('p', mine.includes(id) ? 'mix on' : 'mix');
       line.style.setProperty('--mix', `#${i.colour.toString(16).padStart(6, '0')}`);
-      if (i.name) line.append(el('b', '', i.name));
-      line.append(document.createTextNode(i.text));
+      line.append(el('i', '', i.name || BOOK.ultPlain), el('b', '', more.name), document.createTextNode(`${twistText(more, id)}。${i.text}`));
       box.append(line);
     }
     box.append(el('p', 'about', BOOK.ultDuo));
@@ -667,7 +669,7 @@ export class Book {
     const h = this.halves[id];
     const s = SHOWN[h.look];
     const p = this.world.players[id];
-    if (!this.has(p, s)) { h.say = s.kind === 'mount' ? BOOK.look.fromChest : BOOK.look.notYet; return; }
+    if (!this.has(p, s)) { h.say = s.kind === 'mount' ? (MOUNTS[s.id].weight ? BOOK.look.fromChest : BOOK.look.fromLast) : BOOK.look.notYet; return; }
     if (s.kind === 'mount') this.order(id, 'mount', [s.id], (ok) => (ok ? BOOK.look.rides(MOUNTS[s.id].name) : ''));
     else if (s.kind === 'skin') this.order(id, 'skin', [s.id], (ok) => (ok ? BOOK.wearing(SKINS[s.id].name) : ''));
     else this.order(id, 'title', [s.id], (ok) => (ok ? (s.id ? BOOK.look.called(TITLES[s.id].name) : BOOK.look.plain) : ''));
@@ -726,9 +728,9 @@ export class Book {
     if (s.kind === 'mount') {
       const m = MOUNTS[s.id];
       top.prepend(picture(mountIcon(s.id), has ? 'big' : 'big shadow'));
-      words.append(el('h3', '', has ? m.name : '？？？'), el('p', 'about', has ? m.about : BOOK.look.fromChest));
+      words.append(el('h3', '', has ? m.name : '？？？'), el('p', 'about', has ? m.about : m.weight ? BOOK.look.fromChest : BOOK.look.fromLast));
       box.append(top);
-      if (has) box.append(el('p', 'perk', m.power), el('p', '', BOOK.look.speed(Math.round(m.speed * 100 - 100))));
+      if (has) box.append(el('h4', '', BOOK.look.riding), el('p', 'perk', m.power), el('p', '', BOOK.look.speed(Math.round(m.speed * 100 - 100))), el('h4', '', BOOK.look.always), ...gains(m.gives).map((g) => el('p', 'perk', g)));
       const device = this.slots[p.id];
       if (device) box.append(el('p', 'about', BOOK.look.howTo(keyLabels(device).ride)));
     } else if (s.kind === 'skin') {
@@ -743,7 +745,7 @@ export class Book {
       name.style.color = t.colour;
       words.append(name, el('p', 'about', BOOK.look.above));
       box.append(top, el('h4', '', BOOK.look.gives));
-      for (const [stat, v] of Object.entries(t.gives) as [Stat, number][]) box.append(el('p', 'perk', `${STATS[stat].name} +${v}${STATS[stat].percent ? '%' : ''}`));
+      for (const g of gains(t.gives)) box.append(el('p', 'perk', g));
       box.append(el('h4', '', has ? BOOK.look.earned : BOOK.look.how), el('p', '', t.about), goal(t.need));
     } else box.append(el('h3', '', BOOK.look.none), el('p', 'about', BOOK.look.above));
     const split = el('div', 'split');

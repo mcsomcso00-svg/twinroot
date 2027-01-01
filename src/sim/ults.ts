@@ -3,6 +3,8 @@ import { atan2, cos, hypot, sin } from './exact';
 import { INFUSED_BY, INFUSIONS, ULT, ULTS, type Infusion, type Ult, type UltId } from '../data/ults';
 import { POISON, WEAPONS } from '../data/weapons';
 import { STEP } from '../data/tuning';
+import { TWISTS } from '../data/twists';
+import { all, later, twistScript, wait } from './twists';
 import type { Enemy, Hero, Player, School, SkyKind, WeaponKind } from './types';
 import type { Point } from './map';
 import type { World } from './world';
@@ -12,8 +14,10 @@ const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.y - b.y);
 const angleTo = (a: Point, b: Point) => atan2(b.y - a.y, b.x - a.x);
 type Script = Generator<void, void, void>;
 
-/** One ultimate that is going on. */
-export interface Act { by: 0 | 1; id: UltId | 'duo'; colour: number; t: number; at: Point; run: Script; over?: boolean }
+/** Something of an ultimate that is drawn where it is. */
+export interface Mark { shape: 'ball' | 'pool' | 'blade' | 'hammer' | 'nail' | 'snow' | 'pole' | 'doll' | 'spear' | 'cart' | 'hero' | 'edge'; x: number; y: number; r: number; angle: number; colour: number }
+/** One ultimate that is going on, or what its element adds afterwards. */
+export interface Act { by: 0 | 1; id: UltId | 'duo' | 'twist'; colour: number; t: number; at: Point; marks: Mark[]; run: Script; over?: boolean }
 
 /** Elements of what a player holds and wears, at most two. */
 export function infusions(p: Player): Infusion[] {
@@ -24,13 +28,14 @@ export function infusions(p: Player): Infusion[] {
 }
 
 export const ultOf = (hero: Hero, weapon: WeaponKind): Ult => ULTS[weapon][hero.ults[weapon] ?? 0];
-export function ultName(p: Player) {
-  const extra = infusions(p).filter((i) => i !== (WEAPONS[p.weapon] as { element?: string }).element).map((i) => INFUSIONS[i].name).join('');
-  return (extra ? extra + '・' : '') + ultOf(p.hero, p.weapon).name;
+/** The ultimate with everything its elements add: 千刃迴旋・火蓮. */
+export function ultName(p: Player, short = false) {
+  const { id, name } = ultOf(p.hero, p.weapon);
+  return [name, ...infusions(p).slice(0, short ? 1 : 2).map((i) => TWISTS[id][i]!.name)].join('・');
 }
 
 export function gainRage(w: World, p: Player, amount: number) {
-  if (p.rage >= ULT.full || p.downed || !p.active || w.acts.some((a) => a.by === p.id)) return;
+  if (p.rage >= ULT.full || p.downed || !p.active || w.acts.some((a) => a.by === p.id && a.id !== 'twist')) return;
   p.rage = Math.min(ULT.full, p.rage + amount);
   if (p.rage >= ULT.full) w.events.push({ type: 'ready', player: p.id });
 }
@@ -47,13 +52,26 @@ export function castUlt(w: World, p: Player, aim: number | null, go: number | nu
   const colour = INFUSIONS[kinds[0]].colour;
   w.events.push({ type: 'ult', player: p.id, name: ultName(p), colour, duo: false });
   const hand = new Hand(w, p, kinds);
-  const mate = w.acts.find((a) => a.by !== p.id && a.t < ULT.duo && a.id !== 'duo');
-  const act: Act = { by: p.id, id, colour, t: 0, at: { x: p.x, y: p.y }, run: null! };
-  act.run = timed(act, SCRIPTS[id](hand, foe ? { x: foe.x, y: foe.y } : { x: p.x + cos(p.facing) * 100, y: p.y + sin(p.facing) * 100 }, act.at));
+  const mate = w.acts.find((a) => a.by !== p.id && a.t < ULT.duo && a.id !== 'duo' && a.id !== 'twist');
+  const act: Act = { by: p.id, id, colour, t: 0, at: { x: p.x, y: p.y }, marks: hand.marks, run: null! };
+  const spot = foe ? { x: foe.x, y: foe.y } : { x: p.x + cos(p.facing) * 100, y: p.y + sin(p.facing) * 100 };
+  act.run = timed(act, (function* () {
+    yield* SCRIPTS[id](hand, spot, act.at);
+    hand.marks.length = 0;
+    if (p.downed) return;
+    // The gauge fills again while these go on.
+    kinds.forEach((kind, i) => {
+      const at = { x: p.x, y: p.y };
+      const more: Act = { by: p.id, id: 'twist', colour: INFUSIONS[kind].colour, t: 0, at, marks: [], run: null! };
+      const again = (power: number) => { const ghost = new Hand(w, p, []); ghost.power *= power; return SCRIPTS[id](ghost, spot, at); };
+      more.run = timed(more, twistScript(hand, TWISTS[id][kind]!, kind, i ? 0.6 : 1, at, more.marks, again));
+      w.acts.push(more);
+    });
+  })());
   w.acts.push(act);
   if (!mate) return;
   // Both let go at nearly the same time.
-  const duo: Act = { by: p.id, id: 'duo', colour: 0xffffff, t: 0, at: { x: p.x, y: p.y }, run: null! };
+  const duo: Act = { by: p.id, id: 'duo', colour: 0xffffff, t: 0, at: { x: p.x, y: p.y }, marks: [], run: null! };
   duo.run = timed(duo, together(hand, w.players[mate.by], duo.at));
   w.acts.push(duo);
   w.events.push({ type: 'ult', player: p.id, name: ULT.name, colour: 0xffffff, duo: true });
@@ -63,32 +81,51 @@ function* timed(act: Act, run: Script): Script {
   while (!run.next().done) { act.t += STEP; yield; }
 }
 
-function* wait(time: number, each?: (share: number) => void): Script {
-  const n = Math.max(1, Math.round(time / STEP));
-  for (let i = 1; i <= n; i++) { each?.(i / n); yield; }
-}
-
 /** Everything a script needs to hit things as its player. */
-class Hand {
+export class Hand {
   readonly school: School;
-  private power: number;
+  power: number;
+  /** Everybody it has hit so far, how often, and where. */
+  readonly struck = new Set<Enemy>();
+  readonly path: Point[] = [];
+  readonly marks: Mark[] = [];
+  private blows = 0;
+  /** What an element changes while the ultimate runs. */
+  private bonus = { ramp: 0, grow: 0, wide: 0, cull: 0 };
   constructor(readonly w: World, readonly p: Player, readonly kinds: Infusion[]) {
     const weapon = WEAPONS[p.weapon];
     this.school = weapon.type === 'melee' ? 'melee' : weapon.magic ? 'magic' : 'ranged';
-    this.power = w.scaled(p, kinds[0] === 'none' ? 1.15 : 1);
+    this.power = w.scaled(p, kinds[0] === 'none' ? 1.1 : 1);
+    const { id } = ultOf(p.hero, p.weapon);
+    kinds.forEach((kind, i) => {
+      const { do: what, n } = TWISTS[id][kind]!;
+      if (what === 'ramp' || what === 'grow' || what === 'wide' || what === 'cull') this.bonus[what] = i ? n * 0.6 : n;
+    });
   }
-  get wide() { return 1 + this.p.build.area / 100; }
+  get wide() { return 1 + (this.p.build.area + this.bonus.wide) / 100; }
+  colourOf(kind: Infusion) { return INFUSIONS[kind].colour; }
+  /** The colour of the first element. */
+  get colour() { return INFUSIONS[this.kinds[0] ?? 'none'].colour; }
 
   hit(e: Enemy, damage: number, from: Point, heavy = false) {
+    if (this.w.untouchable(e)) return;
+    this.struck.add(e);
+    if (this.blows % 3 === 0 && this.path.length < 60) this.path.push({ x: e.x, y: e.y });
+    const { ramp, grow, cull } = this.bonus;
+    damage *= (1 + Math.min(0.6, (ramp / 100) * this.blows)) * (1 + Math.min(0.75, (grow / 100) * (this.struck.size - 1))) * (e.hp < e.maxHp * (cull / 100) ? 2 : 1);
+    this.blows++;
+    this.hitAs(this.kinds, e, damage, from, heavy);
+  }
+
+  /** A blow with these elements. */
+  hitAs(kinds: Infusion[], e: Enemy, damage: number, from: Point, heavy = false) {
     const { w, p } = this;
     if (w.untouchable(e)) return;
     w.strike(e, p, damage * this.power, { school: this.school, heavy, dir: angleTo(from, e), skill: true });
     if (e.hp <= 0) return;
-    for (const kind of this.kinds) {
-      if (kind === 'fire') w.ignite(e, p);
-      else if (kind === 'ice') w.chill(e, 1.5);
-      else if (kind === 'venom') { e.poison = POISON.time; e.poisonBy = p.id; }
-      else if (kind === 'spirit') for (const q of w.players) { if (q.active && !q.downed) q.hp = Math.min(w.maxHp(q), q.hp + w.maxHp(q) * 0.004); }
+    for (const kind of kinds) {
+      this.touch(kind, e);
+      if (kind === 'spirit') for (const q of w.players) { if (q.active && !q.downed) q.hp = Math.min(w.maxHp(q), q.hp + w.maxHp(q) * 0.004); }
       else if (kind === 'storm') {
         const next = w.nearestFoe(e, 90, (o) => o !== e);
         if (!next) continue;
@@ -96,6 +133,13 @@ class Hand {
         w.strike(next, p, damage * this.power * 0.3, { school: 'none', dir: angleTo(e, next) });
       }
     }
+  }
+
+  /** What an element leaves on whoever it touches. */
+  touch(kind: Infusion, e: Enemy) {
+    if (kind === 'fire') this.w.ignite(e, this.p);
+    else if (kind === 'ice') this.w.chill(e, 1.5);
+    else if (kind === 'venom') { e.poison = POISON.time; e.poisonBy = this.p.id; }
   }
 
   blast(at: Point, r: number, damage: number, heavy = true) {
@@ -126,16 +170,6 @@ class Hand {
   }
 }
 
-/** Runs several scripts next to each other. */
-function* all(list: Script[]): Script {
-  let running = list;
-  while (running.length) {
-    running = running.filter((s) => !s.next().done);
-    yield;
-  }
-}
-function* later(time: number, run: Script): Script { yield* wait(time); yield* run; }
-
 const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   *blades(h) {
     const { w, p } = h;
@@ -147,7 +181,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
         const a = w.random() * TAU;
         const from = { x: e.x + cos(a) * 40, y: e.y + sin(a) * 40 };
         const to = { x: e.x - cos(a) * 40, y: e.y - sin(a) * 40 };
-        w.events.push({ type: 'cut', x: from.x, y: from.y, x2: to.x, y2: to.y, colour: INFUSIONS[h.kinds[0]].colour });
+        w.events.push({ type: 'cut', x: from.x, y: from.y, x2: to.x, y2: to.y, colour: h.colour });
         for (const o of h.foes(e, 26)) h.hit(o, o === e ? 17 : 9, from, i === 11);
         h.jump(to);
       }
@@ -227,7 +261,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   },
   *cross(h) {
     const { w, p } = h;
-    const colour = INFUSIONS[h.kinds[0]].colour;
+    const colour = h.colour;
     const [dx, dy] = [cos(p.facing), sin(p.facing)];
     const from = { x: p.x, y: p.y };
     for (let i = 1; i <= 4; i++) {
@@ -245,7 +279,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   },
   *dance(h) {
     const { w, p } = h;
-    const colour = INFUSIONS[h.kinds[0]].colour;
+    const colour = h.colour;
     for (let i = 0; i < 14; i++) {
       p.invuln = Math.max(p.invuln, 0.3);
       const foe = w.nearestFoe(p, 220);
@@ -264,7 +298,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   },
   *gate(h) {
     const { w, p } = h;
-    const colour = INFUSIONS[h.kinds[0]].colour;
+    const colour = h.colour;
     const from = { x: p.x, y: p.y };
     const turns = [-0.34, 0, 0.34];
     // The sheath closes first, and only then the cuts open.
@@ -286,7 +320,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   },
   *orbit(h) {
     const { w, p } = h;
-    const colour = INFUSIONS[h.kinds[0]].colour;
+    const colour = h.colour;
     const spot = (i: number, t: number) => { const a = t * 0.62 + (i / 3) * TAU; const r = (34 + t * 3.6) * h.wide; return { x: p.x + cos(a) * r, y: p.y + sin(a) * r }; };
     for (let t = 0; t < 24; t++) {
       p.invuln = Math.max(p.invuln, 0.2);
@@ -300,7 +334,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
   },
   *wheel(h) {
     const { w, p } = h;
-    const colour = INFUSIONS[h.kinds[0]].colour;
+    const colour = h.colour;
     for (let i = 0; i < 12; i++) {
       const foe = w.nearestFoe(p, 260);
       // Rolls over whoever is there and turns back for the next.
@@ -313,7 +347,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
         w.contain(p, 7);
       });
       w.events.push({ type: 'cut', x: from.x, y: from.y - 14, x2: p.x, y2: p.y + 6, colour }, { type: 'kick', player: p.id, x: p.x, y: p.y, hit: i % 3 === 0 });
-      h.blast(p, 36 * h.wide, i === 11 ? 50 : 23, i % 3 === 2);
+      h.blast(p, 36 * h.wide, i === 11 ? 62 : 27, i % 3 === 2);
     }
   },
   *lotus(h) {
@@ -348,7 +382,7 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
         w.contain(p, 7);
         for (const e of h.foes(p, 24 * h.wide)) if (!done.has(e.id)) { done.add(e.id); h.hit(e, 52, from, true); }
       });
-      w.events.push({ type: 'cut', x: from.x, y: from.y, x2: p.x, y2: p.y, colour: INFUSIONS[h.kinds[0]].colour });
+      w.events.push({ type: 'cut', x: from.x, y: from.y, x2: p.x, y2: p.y, colour: h.colour });
       yield* wait(0.12);
     }
   },
@@ -480,6 +514,264 @@ const SCRIPTS: Record<UltId, (h: Hand, spot: Point, at: Point) => Script> = {
       for (const q of w.players) if (q.active && !q.downed && dist(q, at) < 95 * h.wide) w.heal(q, w.maxHp(q) * 0.03);
       yield* wait(0.5);
     }
+  },
+  *verdict(h) {
+    const { w, p } = h;
+    p.invuln = Math.max(p.invuln, 1.5);
+    const edge: Mark = { shape: 'edge', x: p.x, y: p.y, r: 0, angle: p.facing, colour: h.colour };
+    h.marks.push(edge);
+    w.events.push({ type: 'charge', x: p.x, y: p.y });
+    yield* wait(0.95, (k) => { edge.x = p.x; edge.y = p.y; edge.r = k * 60; edge.angle = p.facing; });
+    h.marks.length = 0;
+    const [cx, sx] = [cos(p.facing), sin(p.facing)];
+    const half = 30 * h.wide;
+    w.events.push({ type: 'swing', player: p.id, combo: 2, weapon: 'sword' });
+    for (const s of [-1, 0, 1]) w.events.push({ type: 'cut', x: p.x - sx * s * half * 0.6, y: p.y + cx * s * half * 0.6, x2: p.x + cx * 330, y2: p.y + sx * 330, colour: h.colour });
+    for (let d = 20; d < 330; d += 34) {
+      const c = { x: p.x + cx * d, y: p.y + sx * d };
+      w.events.push({ type: 'burst', x: c.x, y: c.y, r: 24 });
+      w.smash(c.x, c.y, half, p.id);
+    }
+    for (const e of [...w.enemies]) {
+      const along = (e.x - p.x) * cx + (e.y - p.y) * sx;
+      if (along > -14 && along < 330 && Math.abs((e.y - p.y) * cx - (e.x - p.x) * sx) < half + w.radius(e)) { h.hit(e, 235, p, true); w.daze(e, 1); }
+    }
+    yield* wait(0.3);
+  },
+  *whirl(h) {
+    const { w, p } = h;
+    const head: Mark = { shape: 'hammer', x: p.x, y: p.y, r: 14, angle: 0, colour: h.colour };
+    h.marks.push(head);
+    const r = 62 * h.wide;
+    let beat = 0;
+    for (let t = 0; t < 2.6; t += STEP) {
+      p.invuln = Math.max(p.invuln, 0.2);
+      const a = t * (6 + t * 4);
+      const far = (30 + Math.min(1, t) * 26) * h.wide;
+      [head.x, head.y, head.angle] = [p.x + cos(a) * far, p.y + sin(a) * far, a];
+      for (const e of h.foes(p, 130)) if (!e.boss && e.stand === undefined && dist(e, p) > 34) { const b = angleTo(e, p); e.x += cos(b) * 80 * STEP; e.y += sin(b) * 80 * STEP; }
+      beat += STEP;
+      if (beat > 0.2) { beat = 0; h.blast(p, r, 15, false); }
+      yield;
+    }
+    // Lets go of it.
+    const foe = w.nearestFoe(p, 260);
+    const dir = foe ? angleTo(p, foe) : p.facing;
+    p.facing = dir;
+    const done = new Set<number>();
+    yield* wait(0.55, () => {
+      head.x += cos(dir) * 480 * STEP;
+      head.y += sin(dir) * 480 * STEP;
+      head.angle += 0.5;
+      for (const e of h.foes(head, 26 * h.wide)) if (!done.has(e.id)) { done.add(e.id); h.hit(e, 92, p, true); }
+    });
+    w.events.push({ type: 'slam', x: head.x, y: head.y, r: 56 });
+    h.blast(head, 56, 30);
+  },
+  *nails(h, spot) {
+    const { w, p } = h;
+    const pins: { e: Enemy | null; m: Mark; a: number }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const near = h.foes(p, 240).sort((a, b) => dist(a, spot) - dist(b, spot));
+      const e = near[i % Math.min(4, Math.max(1, near.length))] ?? null;
+      const a = i * 2.4;
+      const to = e ?? { x: spot.x + cos(a) * 30, y: spot.y + sin(a) * 30 };
+      const m: Mark = { shape: 'nail', x: p.x, y: p.y, r: 9, angle: angleTo(p, to), colour: h.colour };
+      const from = { x: p.x, y: p.y };
+      h.marks.push(m);
+      yield* wait(0.08, (k) => { m.x = from.x + (to.x - from.x) * k; m.y = from.y + (to.y - from.y) * k; });
+      if (e) h.hit(e, 12, p);
+      pins.push({ e, m, a });
+    }
+    const stick = () => { for (const { e, m, a } of pins) if (e && e.hp > 0) { m.x = e.x + cos(a) * 9; m.y = e.y - 8 + sin(a) * 7; } };
+    for (let i = 0; i < 3; i++) { w.events.push({ type: 'plate', x: spot.x, y: spot.y }); yield* wait(0.26, stick); }
+    h.marks.length = 0;
+    for (const { m } of pins) { w.events.push({ type: 'burst', x: m.x, y: m.y, r: 38 }); h.blast(m, 38 * h.wide, 22); }
+  },
+  *moons(h) {
+    const { w, p } = h;
+    const from = { x: p.x, y: p.y };
+    const dir = p.facing;
+    const pair = [-1, 1].map((side) => ({ side, last: new Map<number, number>(), m: { shape: 'blade', x: p.x, y: p.y, r: 17, angle: 0, colour: h.colour } as Mark }));
+    h.marks.push(...pair.map((o) => o.m));
+    for (let round = 0; round < 2; round++) {
+      let t = 0;
+      yield* wait(1.05, (k) => {
+        t += STEP;
+        for (const { side, m, last } of pair) {
+          // Out on one side, back on the other.
+          const a = k * TAU;
+          const along = (1 - cos(a)) * (72 + round * 22) * h.wide;
+          const off = sin(a * 2) * side * (46 + round * 16) * h.wide;
+          const home = round ? p : { x: from.x + (p.x - from.x) * k, y: from.y + (p.y - from.y) * k };
+          m.x = home.x + cos(dir) * along - sin(dir) * off;
+          m.y = home.y + sin(dir) * along + cos(dir) * off;
+          m.angle += 0.55;
+          for (const e of h.foes(m, 24 * h.wide)) if (t - (last.get(e.id) ?? -1) > 0.16) { last.set(e.id, t); h.hit(e, 30, m); }
+        }
+      });
+      for (const { last } of pair) last.clear();
+    }
+    w.events.push({ type: 'swing', player: p.id, combo: 3, weapon: 'sabres' });
+    h.blast(p, 58 * h.wide, 42);
+  },
+  *steps(h, spot) {
+    const { w, p } = h;
+    // A triangle with the prey in its middle.
+    const from = angleTo(spot, p);
+    const r = 82 * h.wide;
+    const corners = [0, 1, 2, 0].map((i) => ({ x: spot.x + cos(from + (i / 3) * TAU) * r, y: spot.y + sin(from + (i / 3) * TAU) * r }));
+    h.jump(corners[0]);
+    for (let i = 1; i < 4; i++) {
+      const start = { x: p.x, y: p.y };
+      const to = corners[i];
+      p.facing = angleTo(start, to);
+      const done = new Set<number>();
+      yield* wait(0.17, (k) => {
+        p.invuln = Math.max(p.invuln, 0.5);
+        const next = { x: start.x + (to.x - start.x) * k, y: start.y + (to.y - start.y) * k };
+        h.jump(next);
+        for (const e of h.foes(p, 26)) if (!done.has(e.id)) { done.add(e.id); h.hit(e, 30, start); }
+      });
+      w.events.push({ type: 'cut', x: start.x, y: start.y, x2: p.x, y2: p.y, colour: h.colour });
+      yield* wait(0.1);
+    }
+    yield* wait(0.22);
+    w.events.push({ type: 'slam', x: spot.x, y: spot.y, r: r * 0.8 });
+    for (let i = 0; i < 3; i++) { const a = i * 1.05; w.events.push({ type: 'cut', x: spot.x - cos(a) * r, y: spot.y - sin(a) * r, x2: spot.x + cos(a) * r, y2: spot.y + sin(a) * r, colour: h.colour }); }
+    for (const e of h.foes(spot, r * 0.8)) { h.hit(e, 205, spot, true); w.daze(e, 0.8); }
+  },
+  *kicks(h, spot) {
+    const { w, p } = h;
+    const shades = [0, 1, 2, 3].map((i): Mark => ({ shape: 'hero', x: p.x, y: p.y, r: i, angle: 0, colour: h.colour }));
+    h.marks.push(...shades);
+    let mid: Point = spot;
+    for (let i = 0; i < 16; i++) {
+      p.invuln = Math.max(p.invuln, 0.3);
+      const prey = w.nearestFoe(mid, 150);
+      if (prey) mid = { x: prey.x, y: prey.y };
+      const c = mid;
+      const m = shades[i % 4];
+      const a = i * 2.2;
+      const to = { x: c.x + cos(a) * 14, y: c.y + sin(a) * 14 };
+      shades.forEach((o, k) => { if (o !== m) { const b = (k / 4) * TAU + i * 0.25; o.x = c.x + cos(b) * 62; o.y = c.y + sin(b) * 62; o.angle = angleTo(o, c); } });
+      const start = { x: m.x, y: m.y };
+      m.angle = angleTo(start, to);
+      yield* wait(0.12, (k) => { m.x = start.x + (to.x - start.x) * k; m.y = start.y + (to.y - start.y) * k; });
+      w.events.push({ type: 'kick', player: p.id, x: to.x, y: to.y, hit: i % 2 === 0 });
+      for (const e of h.foes(to, 34 * h.wide)) h.hit(e, i === 15 ? 58 : 18, start, i % 4 === 3);
+    }
+  },
+  *anchor(h, spot, at) {
+    const { w } = h;
+    [at.x, at.y] = [spot.x, spot.y];
+    yield* h.drop(spot, 60 * h.wide, 70, 'spear', 0.55);
+    h.marks.push({ shape: 'spear', x: spot.x, y: spot.y, r: 1, angle: 0, colour: h.colour });
+    for (let i = 0; i < 6; i++) {
+      yield* wait(0.5);
+      const r = (62 + i * 12) * h.wide;
+      w.events.push({ type: i === 5 ? 'slam' : 'burst', x: spot.x, y: spot.y, r });
+      for (const e of h.foes(spot, r)) { h.hit(e, i === 5 ? 56 : 20, spot, i === 5); w.daze(e, 0.45); }
+      w.smash(spot.x, spot.y, r, h.p.id);
+    }
+  },
+  *crossbow(h, _spot, at) {
+    const { w, p } = h;
+    [at.x, at.y] = [p.x + cos(p.facing) * 22, p.y + sin(p.facing) * 22];
+    const cart: Mark = { shape: 'cart', x: at.x, y: at.y, r: 1, angle: p.facing, colour: h.colour };
+    h.marks.push(cart);
+    for (let i = 0; i < 25; i++) {
+      const foe = w.nearestFoe(at, 300);
+      if (foe) cart.angle = angleTo(at, foe);
+      if (foe) {
+        w.events.push({ type: 'shoot', x: at.x, y: at.y, enemy: false, kind: 'arrow' }, { type: 'cut', x: at.x, y: at.y - 10, x2: foe.x, y2: foe.y - 5, colour: h.colour });
+        for (const e of h.foes(foe, 14)) h.hit(e, i % 5 === 4 ? 19 : 9, at, i % 5 === 4);
+      }
+      yield* wait(0.2);
+    }
+  },
+  *procession(h, spot) {
+    const { p } = h;
+    const dir = angleTo(p, spot);
+    const from = { x: p.x, y: p.y };
+    const rows: Script[] = [];
+    for (let k = 0; k < 12; k++) {
+      const far = 34 + k * 24;
+      const off = (k % 2 ? 1 : -1) * 20;
+      rows.push(later(k * 0.13, h.drop({ x: from.x + cos(dir) * far - sin(dir) * off, y: from.y + sin(dir) * far + cos(dir) * off }, 42 * h.wide, 22, 'fire', 0.42)));
+    }
+    yield* all(rows);
+  },
+  *snowball(h, _spot, at) {
+    const { w, p } = h;
+    const ball: Mark = { shape: 'snow', x: p.x, y: p.y, r: 10, angle: 0, colour: 0xe8f8ff };
+    h.marks.push(ball);
+    const last = new Map<number, number>();
+    let dir = p.facing;
+    for (let t = 0; t < 2.3; t += STEP) {
+      const foe = w.nearestFoe(ball, 200, (e) => !last.has(e.id)) ?? w.nearestFoe(ball, 200);
+      if (foe) { const turn = angleTo(ball, foe) - dir; dir += atan2(sin(turn), cos(turn)) * 0.05; }
+      ball.x += cos(dir) * 150 * STEP;
+      ball.y += sin(dir) * 150 * STEP;
+      ball.angle += 0.12;
+      ball.r = (10 + t * 11) * h.wide;
+      [at.x, at.y] = [ball.x, ball.y];
+      for (const e of h.foes(ball, ball.r)) if (t - (last.get(e.id) ?? -1) > 0.32) {
+        last.set(e.id, t);
+        h.hit(e, 15 + t * 9, ball);
+        if (!e.boss && e.stand === undefined) { e.kx += cos(dir) * 120; e.ky += sin(dir) * 120; }
+      }
+      yield;
+    }
+    h.marks.length = 0;
+    w.events.push({ type: 'ice', x: ball.x, y: ball.y, r: 88 }, { type: 'slam', x: ball.x, y: ball.y, r: 70 });
+    for (const e of h.foes(ball, 88 * h.wide)) { h.hit(e, 78, ball, true); w.freeze(e, 1.6); }
+  },
+  *cage(h, spot, at) {
+    const { w } = h;
+    [at.x, at.y] = [spot.x, spot.y];
+    const posts = Array.from({ length: 6 }, (_, i): Mark => ({ shape: 'pole', x: spot.x, y: spot.y, r: i, angle: (i / 6) * TAU, colour: h.colour }));
+    h.marks.push(...posts);
+    const place = (r: number) => { for (const m of posts) { m.x = spot.x + cos(m.angle) * r; m.y = spot.y + sin(m.angle) * r; } };
+    const wide = 88 * h.wide;
+    place(wide);
+    for (let i = 0; i < 9; i++) {
+      const [a, b] = [posts[i % 6], posts[(i * 2 + 3) % 6]];
+      w.events.push({ type: 'zap', points: [{ x: a.x, y: a.y - 22 }, { x: spot.x, y: spot.y - 6 }, { x: b.x, y: b.y - 22 }] });
+      for (const e of h.foes(spot, wide)) h.hit(e, 11, a);
+      yield* wait(0.24);
+    }
+    // It closes, and takes everybody inside along.
+    yield* wait(0.5, (k) => {
+      place(wide * (1 - k * 0.85));
+      for (const e of h.foes(spot, wide)) if (!e.boss && e.stand === undefined && dist(e, spot) > wide * (1 - k * 0.85)) { const a = angleTo(e, spot); e.x += cos(a) * 170 * STEP; e.y += sin(a) * 170 * STEP; }
+    });
+    h.marks.length = 0;
+    w.events.push({ type: 'fall-in', x: spot.x, y: spot.y, r: 60, dur: 0.01, sky: 'bolt' }, { type: 'slam', x: spot.x, y: spot.y, r: 70 });
+    h.blast(spot, 70 * h.wide, 78);
+  },
+  *dolls(h) {
+    const { w, p } = h;
+    const list = Array.from({ length: 8 }, (_, i): Mark => ({ shape: 'doll', x: p.x, y: p.y, r: i, angle: 0, colour: h.colour }));
+    h.marks.push(...list);
+    const last = new Map<number, number>();
+    for (let t = 0; t < 4; t += STEP) {
+      list.forEach((m, i) => {
+        const a = t * 2.8 + (i / 8) * TAU;
+        const r = (50 + sin(t * 3 + i) * 14) * h.wide;
+        [m.x, m.y, m.angle] = [p.x + cos(a) * r, p.y + sin(a) * r, a];
+        for (const e of h.foes(m, 18)) if (t - (last.get(e.id) ?? -1) > 0.3) {
+          last.set(e.id, t);
+          h.hit(e, 15, m);
+          for (const q of w.players) if (q.active && !q.downed) w.heal(q, w.maxHp(q) * 0.012);
+        }
+      });
+      yield;
+    }
+    // They end with a flight of their own.
+    for (const m of list) w.addShot(p.id, m.x, m.y, m.angle, 220, w.scaled(p, 26), 0, { kind: 'spirit', life: 2.4, home: 9, school: 'magic', skill: true, element: 'spirit', r: 2 });
+    h.marks.length = 0;
+    yield* wait(0.4);
   },
 };
 

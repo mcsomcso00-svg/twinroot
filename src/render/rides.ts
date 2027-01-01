@@ -8,6 +8,7 @@ export const STRIDE = 6;
 /** How high up the rider sits, in world units, and how far back. */
 export const SEAT: Record<MountId, { up: number; back: number }> = {
   snail: { up: 17, back: 5 }, goat: { up: 13, back: 2 }, duck: { up: 13, back: 3 }, hare: { up: 14, back: 3 }, pig: { up: 11, back: 2 }, rhino: { up: 14, back: 4 }, fox: { up: 12, back: 3 }, dragon: { up: 18, back: 3 },
+  turtle: { up: 16, back: 4 }, crab: { up: 13, back: 0 }, panda: { up: 14, back: 4 }, bus: { up: 21, back: 5 }, cat: { up: 14, back: 4 }, lion: { up: 14, back: 5 }, goose: { up: 13, back: 3 }, deer: { up: 14, back: 4 },
 };
 const WHITE = pack([255, 255, 255]);
 const TAU = Math.PI * 2;
@@ -202,6 +203,193 @@ export function mount(id: MountId, frame: number): Pix {
       wing(48, ramp('#c8402a'));
       wing(42, ramp('#ff7a4a'));
       saddle(50, foot - 37 - bob, ramp('#8a3a2a'), 8);
+      break;
+    }
+    case 'turtle': {
+      const skin = ramp('#8ab06a');
+      const slow = go ? Math.sin(phase) * 3 : 0;
+      for (const [x, s] of [[24, 1], [34, -1], [58, -1], [66, 1]] as const) { p.limb(x, foot - 12, x + slow * s, foot - 3, 5, 4.4, skin); p.ball(x + slow * s + 1, foot - 1, 4.6, 2.4, ramp('#5a7a4a')); }
+      p.limb(16, foot - 12, 9, foot - 9, 3, 1.2, skin);
+      p.limb(68, foot - 16, 78, foot - 24, 6.4, 6, skin);
+      p.ball(81, foot - 28, 8.4, 7.4, skin);
+      p.line(83, foot - 25, 88, foot - 26, INK);
+      eye(83, foot - 30, 2.8);
+      blush(80, foot - 25);
+      // A china bowl upside down would spill, so the jelly sits on top: nearly black, and it shines.
+      const jelly = ramp('#4a2c22', 0.8);
+      p.ball(43, foot - 22, 29, 22, jelly, { keep: (_, y) => y < foot - 13, bump: (x, y) => ((x + y * 2) % 22 < 2 || (x - y * 2 + 200) % 22 < 2 ? 0.16 : 0) });
+      p.poly([[12, foot - 16], [74, foot - 16], [68, foot - 9], [18, foot - 9]], ramp('#f0f4ff', 0.8));
+      p.rect(18, foot - 13, 50, 2, ramp('#3a6ad8')[3]);
+      // Syrup runs down from the top.
+      p.ball(42, foot - 40, 14, 4.4, ramp('#ffb83a'));
+      for (const [x, h] of [[31, 11], [40, 16], [51, 9]]) p.limb(x, foot - 39, x - 1, foot - 39 + h, 2.4, 2, ramp('#ffb83a'));
+      for (const [x, y] of [[26, -33], [29, -35]]) p.ball(x, foot + y, 2.2, 1.6, [WHITE, WHITE]);
+      break;
+    }
+    case 'crab': {
+      const shell = ramp('#ff7a30');
+      const step = (i: number) => (go ? Math.sin(phase * 2 + i * 1.6) * 4 : 0);
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+        const [x, k] = [46 + s * (17 + i * 5), step(i + (s > 0 ? 3 : 0))];
+        p.limb(46 + s * 16, foot - 15, x + s * 6, foot - 19 + i * 3 - Math.max(0, k), 2.6, 2.2, shell);
+        p.limb(x + s * 6, foot - 19 + i * 3 - Math.max(0, k), x + s * 7 + k * 0.5, foot - 1, 2.2, 1, shell);
+      }
+      const snap = go ? Math.max(0, Math.sin(phase)) * 3 : 1;
+      for (const s of [-1, 1]) {
+        p.limb(46 + s * 20, foot - 22 - bob, 46 + s * 34, foot - 33 - bob, 4, 3.6, shell);
+        p.ball(46 + s * 37, foot - 41 - bob, 7.6, 8.6, shell);
+        p.poly([[46 + s * 33, foot - 45 - bob], [46 + s * (34 - snap), foot - 59 - bob], [46 + s * 39, foot - 47 - bob]], shell);
+        p.poly([[46 + s * 38, foot - 45 - bob], [46 + s * (42 + snap), foot - 57 - bob], [46 + s * 44, foot - 43 - bob]], shell);
+      }
+      p.ball(46, foot - 22 - bob, 25, 14, shell, { bump: (x, y) => (hash(x >> 1, y >> 1, 5) > 0.92 ? -0.2 : 0) });
+      p.ball(46, foot - 14 - bob, 17, 5, ramp('#ffd8a0', 0.8));
+      // Fried garlic, chillies and spring onions, piled up like in a typhoon shelter.
+      for (let i = 0; i < 46; i++) { const [a, b, c] = [hash(i, 1, 3), hash(i, 2, 3), hash(i, 3, 3)]; const x = 28 + a * 36; p.ball(x, foot - 32 - bob - (1 - Math.abs(x - 46) / 20) * 5 + b * 5, 1.9, 1.6, ramp(c < 0.7 ? '#e8b84a' : c < 0.85 ? '#d8342a' : '#5ab04a')); }
+      for (const s of [-1, 1]) { p.limb(46 + s * 7, foot - 21 - bob, 46 + s * 9, foot - 28 - bob, 1.6, 1.4, shell); eye(46 + s * 9, foot - 22 - bob, 3); }
+      p.line(42, foot - 15 - bob, 50, foot - 15 - bob, INK);
+      for (const s of [-1, 1]) blush(46 + s * 15, foot - 17 - bob);
+      break;
+    }
+    case 'panda': {
+      const white = ramp('#f8f4ee', 0.8);
+      const black = ramp('#3a3444', 0.8);
+      legs([28, 35, 56, 62], foot - 14, 5.4, black, ramp('#241f2c'), 5);
+      p.ball(43, foot - 25 - bob, 26, 17, white);
+      p.ball(58, foot - 25 - bob, 9, 15, black);
+      p.ball(18, foot - 27 - bob, 4, 4, black);
+      for (const x of [62, 77]) p.ball(x, foot - 50 - bob, 4.6, 4.6, black);
+      p.ball(71, foot - 38 - bob, 14, 12.6, white);
+      p.ball(76, foot - 40 - bob, 4.4, 5, black);
+      p.ball(66, foot - 40 - bob, 4, 4.8, black);
+      for (const x of [77, 67]) { p.set(x, foot - 41 - bob, WHITE); p.set(x + 1, foot - 41 - bob, WHITE); p.set(x, foot - 40 - bob, WHITE); }
+      p.ball(79, foot - 34 - bob, 2.4, 1.8, [INK, INK]);
+      blush(72, foot - 32 - bob);
+      // Noodles hang from its mouth, and swing.
+      for (let i = 0; i < 5; i++) { const w = Math.sin(phase + i) * 2; p.limb(76 + i * 1.6, foot - 31 - bob, 77 + i * 1.8 + w, foot - 17 - bob + (i % 2) * 3, 1, 1, ramp('#ffd860')); }
+      // The bamboo pole that kneads the dough.
+      p.limb(20, foot - 45 - bob, 60, foot - 41 - bob, 2.8, 2.8, ramp('#8ac04a'), (x) => (x % 9 === 0 ? -0.3 : 0));
+      for (const [x, y] of [[20, -50], [16, -47]]) p.poly([[x + 2, foot + y + 5 - bob], [x - 6, foot + y - bob], [x + 4, foot + y + 1 - bob]], ramp('#5aa03a'));
+      break;
+    }
+    case 'bus': {
+      const red = ramp('#e83a30');
+      const [top, low] = [foot - 47 - bob, foot - 8 - bob];
+      const flap = go ? Math.sin(phase) * 4 : 0;
+      // The tail of a whale behind the engine.
+      p.limb(16, foot - 22 - bob, 6, foot - 31 - bob, 7, 4, red);
+      for (const s of [-1, 1]) p.poly([[8, foot - 30 - bob], [1 + s * 3, foot - 44 - bob + flap * s], [9 + s * 7, foot - 40 - bob + flap]], red);
+      p.poly([[14, top + 4], [20, top], [78, top], [87, top + 8], [90, low - 14], [84, low], [18, low], [12, low - 8]], red);
+      p.poly([[16, low - 5], [88, low - 8], [83, low + 1], [20, low + 1]], ramp('#fff4e0', 0.8));
+      p.rect(14, foot - 29 - bob, 74, 3, ramp('#fff4e0')[4]);
+      for (let i = 0; i < 6; i++) { p.rect(21 + i * 9, top + 5, 7, 8, ramp('#8ad8f0')[3]); p.rect(21 + i * 9, top + 5, 7, 2, ramp('#d8f8ff')[5]); }
+      for (let i = 0; i < 4; i++) { p.rect(21 + i * 9, foot - 23 - bob, 7, 7, ramp('#ffe9a0')[4]); p.rect(21 + i * 9, foot - 23 - bob, 7, 2, ramp('#fff8d8')[5]); }
+      p.rect(75, top + 5, 11, 5, INK);
+      p.stamp(['x.x.xx', 'xxx..x', 'x.x.xx'], { x: ramp('#ffd23a')[4] }, 77, top + 6);
+      eye(80, foot - 26 - bob, 3.4);
+      blush(76, foot - 19 - bob);
+      p.line(79, foot - 16 - bob, 88, foot - 18 - bob, INK);
+      for (const x of [28, 70]) { p.ball(x, foot - 5, 6.6, 6.4, ramp('#3a3444')); const a = phase * 1.5; p.ball(x, foot - 5, 2.8, 2.8, ramp('#d8dce8')); p.set(x + Math.cos(a) * 4.4, foot - 5 + Math.sin(a) * 4.4, WHITE); }
+      // It breathes out like any other whale.
+      for (let i = 0; i < 3; i++) p.ball(66 + (i - 1) * 5, top - 7 - (i === 1 ? 4 : 0) - (go ? (frame + i) % 3 : 0), 2.4, 2.4, ramp('#d8f4ff', 0.6));
+      p.limb(66, top, 66, top - 6, 1.6, 1.2, ramp('#d8f4ff', 0.6));
+      break;
+    }
+    case 'cat': {
+      const fur = ramp('#fff8f0', 0.7);
+      const wave = go ? Math.sin(phase) * 4 : 0;
+      legs([28, 34, 56, 61], foot - 15, 4, fur, ramp('#ffc8c0'), 7);
+      p.limb(24, foot - 26 - bob, 12, foot - 38 - bob, 4, 3.6, fur);
+      p.limb(12, foot - 38 - bob, 16, foot - 50 - bob - wave * 0.4, 3.6, 2.4, ramp('#e8903a'));
+      p.ball(43, foot - 26 - bob, 23, 14, fur);
+      p.ball(34, foot - 32 - bob, 9, 6, ramp('#e8903a'));
+      p.ball(50, foot - 33 - bob, 6, 4.4, ramp('#4a4050'));
+      p.ball(70, foot - 40 - bob, 13.4, 11.6, fur);
+      for (const x of [61, 76]) { p.poly([[x - 5, foot - 47 - bob], [x - 1, foot - 59 - bob], [x + 6, foot - 48 - bob]], x < 70 ? ramp('#e8903a') : fur); p.poly([[x - 2, foot - 48 - bob], [x, foot - 55 - bob], [x + 3, foot - 48 - bob]], ramp('#ffa8a8')); }
+      // Its eyes are closed with pleasure.
+      for (const x of [68, 78]) { p.line(x - 2, foot - 41 - bob, x, foot - 43 - bob, INK); p.line(x, foot - 43 - bob, x + 2, foot - 41 - bob, INK); }
+      p.ball(74, foot - 37 - bob, 1.6, 1.2, ramp('#ff8a8a'));
+      blush(66, foot - 36 - bob); blush(80, foot - 36 - bob);
+      p.limb(61, foot - 29 - bob, 76, foot - 28 - bob, 2.6, 2.6, ramp('#e8362e'));
+      p.ball(70, foot - 25 - bob, 3.6, 3.6, ramp('#ffd23a'));
+      // One paw is always up.
+      p.limb(78, foot - 26 - bob, 87, foot - 42 - bob + wave, 4, 4.4, fur);
+      p.ball(87, foot - 44 - bob + wave, 4.6, 4.4, fur);
+      p.ball(87, foot - 43 - bob + wave, 1.8, 1.6, ramp('#ffa8a8'));
+      p.ball(42, foot - 41 - bob, 10, 5.6, ramp('#ffd23a'), { bump: (x) => (Math.abs(x - 42) < 1 ? -0.3 : 0) });
+      break;
+    }
+    case 'lion': {
+      const red = ramp('#e8362e');
+      const gold = ramp('#ffc02a');
+      const white = ramp('#fff8f0', 0.6);
+      const shake = go ? Math.sin(phase * 2) * 1.6 : 0;
+      legs([27, 33, 55, 60], foot - 15, 4, gold, red, 9);
+      for (const x of [27, 33, 55, 60]) p.ball(x, foot - 12, 5, 3.4, white);
+      // A coat of cloth in stripes, with fur between them.
+      for (let i = 0; i < 7; i++) { const x = 20 + i * 6.4; const y = foot - 27 - bob - Math.sin((i / 6) * Math.PI) * 5 + Math.sin(phase + i) * (go ? 1.4 : 0); p.ball(x, y, 7, 12, [red, gold, ramp('#2a9a6a')][i % 3]); p.ball(x + 3, y + 10, 4, 2.4, white); }
+      p.limb(17, foot - 30 - bob, 8, foot - 40 - bob + shake, 3, 4.6, white);
+      // The large head: eyebrows, mirror, horn and a mouth that never stops.
+      const [hx, hy] = [72, foot - 40 - bob + shake];
+      p.ball(hx, hy, 17, 14, red);
+      p.ball(hx + 1, hy + 10, 14, 5, white);
+      const open = go ? 3 + Math.abs(Math.sin(phase)) * 4 : 3;
+      p.ball(hx + 9, hy + 8, 9, open + 1, ramp('#5a1420'));
+      p.ball(hx + 9, hy + 6 + open, 9, 3, gold);
+      for (const x of [2, 13]) { p.ball(hx + x, hy - 4, 5.4, 5.4, gold); p.ball(hx + x + 1, hy - 4, 3.6, 3.8, [WHITE, WHITE]); p.ball(hx + x + 2, hy - 4, 1.8, 2, [INK, INK]); p.ball(hx + x, hy - 10, 5.4, 2.2, white); }
+      p.ball(hx + 7, hy + 1, 3.4, 2.6, ramp('#2a9a6a'));
+      p.poly([[hx - 1, hy - 12], [hx + 3, hy - 24], [hx + 8, hy - 12]], gold);
+      p.ball(hx + 4, hy - 12, 2.8, 2.8, ramp('#d8f4ff', 0.6));
+      for (const [x, y, c] of [[-13, -8, '#ff8ac0'], [-9, -14, '#5ad0f0'], [15, -11, '#ff8ac0']] as const) p.ball(hx + x, hy + y, 3.4, 3.4, ramp(c));
+      p.poly([[hx - 12, hy - 4], [hx - 23, hy - 9], [hx - 13, hy + 5]], gold);
+      break;
+    }
+    case 'goose': {
+      const roast = ramp('#c8642a');
+      const flap = go ? Math.sin(phase) * 12 : 0;
+      for (const [x, s] of [[42, 0], [51, Math.PI]] as const) { const k = go ? Math.sin(phase + s) * 7 : 0; p.limb(x, foot - 13, x + k, foot - 3, 2, 1.6, ramp('#ff9a3a')); p.poly([[x + k - 3, foot], [x + k + 8, foot], [x + k + 2, foot - 4]], ramp('#ff9a3a')); }
+      // Tail feathers of fire.
+      for (const [i, c] of ['#ff4a2a', '#ff8a2a', '#ffd24a', '#ff8a2a', '#ff4a2a'].entries()) { const w = Math.sin(phase + i) * 2.4; p.limb(28, foot - 26 - bob, 8 + Math.abs(i - 2) * 3, foot - 54 + i * 8 - bob + w, 4.4, 1.4, ramp(c)); p.ball(8 + Math.abs(i - 2) * 3, foot - 54 + i * 8 - bob + w, 3.2, 3.2, ramp(c)); }
+      p.ball(45, foot - 24 - bob, 22, 14, roast, { bump: (x, y) => (hash(x, y, 4) > 0.95 ? -0.2 : 0) + (y < foot - 29 - bob ? 0.12 : 0) });
+      p.ball(45, foot - 31 - bob, 10, 2.6, ramp('#ffd8a0', 0.7));
+      p.limb(60, foot - 30 - bob, 70, foot - 46 - bob, 5.4, 4, roast);
+      p.limb(70, foot - 46 - bob, 72, foot - 54 - bob, 4, 4, roast);
+      p.ball(74, foot - 56 - bob, 7, 6.2, roast);
+      p.poly([[79, foot - 59 - bob], [92, foot - 55 - bob], [79, foot - 52 - bob]], ramp('#ffb03a'));
+      for (const [x, c] of [[-4, '#ff4a2a'], [0, '#ffd24a'], [4, '#ff8a2a']] as const) p.limb(73, foot - 61 - bob, 71 + x - (go ? 3 : 0), foot - 69 - bob, 1.6, 1, ramp(c));
+      eye(76, foot - 57 - bob, 2.2);
+      blush(74, foot - 52 - bob);
+      // A plum sauce pot around its neck.
+      p.ball(66, foot - 33 - bob, 4, 4, ramp('#a83a5a'));
+      const wing = (x: number, c: Ramp, tip: Ramp) => { for (let i = 0; i < 4; i++) p.limb(x, foot - 28 - bob, x - 12 - i * 3, foot - 40 - bob - flap + i * 7, 4.6, 2, i % 2 ? tip : c); };
+      wing(50, ramp('#a84a22'), ramp('#e8782a'));
+      wing(45, ramp('#e8782a'), ramp('#ffb03a'));
+      saddle(46, foot - 36 - bob, ramp('#8a1f2a'), 7);
+      break;
+    }
+    case 'deer': {
+      const night = ramp('#3a3f9a');
+      const star = (x: number, y: number) => hash(x, y, 11) > 0.955;
+      legs([30, 35, 57, 62], foot - 20, 2.6, night, ramp('#c8d8ff'), 11);
+      p.ball(45, foot - 28 - bob, 22, 11, night, { bump: (x, y) => (star(x, y) ? 0.7 : 0) + (y > foot - 24 - bob ? 0.12 : 0) });
+      p.ball(47, foot - 21 - bob, 13, 4, ramp('#8a7ae8', 0.7));
+      p.limb(24, foot - 32 - bob, 17, foot - 36 - bob, 3.6, 2, ramp('#d8e4ff', 0.6));
+      p.limb(61, foot - 31 - bob, 70, foot - 47 - bob, 6, 4.4, night, (x, y) => (star(x, y) ? 0.6 : 0));
+      p.ball(74, foot - 50 - bob, 7.6, 6, night);
+      p.ball(81, foot - 47 - bob, 4.6, 3.6, ramp('#8a7ae8', 0.7));
+      p.ball(85, foot - 48 - bob, 1.4, 1.2, [INK, INK]);
+      p.limb(68, foot - 54 - bob, 62, foot - 57 - bob, 2.4, 1.2, night);
+      eye(76, foot - 51 - bob, 2.2);
+      // Antlers of light, with a star at every tip.
+      const glow = ramp('#fff0a8', 0.5);
+      for (const s of [0, 6]) {
+        const [x, y] = [70 + s, foot - 55 - bob];
+        p.limb(x, y, x - 6, y - 10, 1.4, 1.2, glow);
+        p.limb(x - 3, y - 5, x + 4, y - 10, 1.2, 1, glow);
+        for (const [dx, dy] of [[-6, -11], [4, -11]]) { p.set(x + dx, y + dy, WHITE); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) p.set(x + dx + i, y + dy + j, glow[4]); }
+      }
+      // Stardust behind it.
+      for (let i = 0; i < 6; i++) { const t = ((go ? frame : 0) + i * 2) % 12; p.set(14 - t, foot - 40 + i * 7 - bob, glow[5 - (t >> 2)]); }
+      saddle(45, foot - 38 - bob, ramp('#c8a0ff'), 8);
       break;
     }
   }

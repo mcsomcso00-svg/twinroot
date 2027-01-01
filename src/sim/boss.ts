@@ -1,7 +1,7 @@
 // How bosses fight. Every move is a small script that runs one step at a time and pauses with yield.
 // Red ground has to be left, blue waves and beams have to be jumped.
 import { atan2, cos, hypot, sin } from './exact';
-import { bodyOf, BOSSES, REMATCH, type BossPlan, type Move, type MoveName, type Stage } from '../data/bosses';
+import { bodyOf, BOSSES, LATER, PARTS, REMATCH, TRIO, type BossPlan, type Move, type MoveName, type Stage } from '../data/bosses';
 import { TAUNTS } from '../data/jokes';
 import { BOSS, foeScale } from '../data/land';
 import { ENEMIES, STEP } from '../data/tuning';
@@ -29,6 +29,11 @@ export class BossMind {
   private mask: BossId | null = null;
   /** Time until the marks of a repeated fight act again. */
   private beat = { mines: 4, stars: 3, walls: 5 };
+
+  /** Where everybody has walked during the last seconds. */
+  private trail: [{ x: number; y: number }[], { x: number; y: number }[]] = [[], []];
+  private clock = 0;
+  private opened = false;
 
   constructor(private w: World, private e: Enemy, private plan: BossPlan) {}
 
@@ -60,8 +65,10 @@ export class BossMind {
       if (this.script.next().done) this.script = null;
       return;
     }
+    if (this.clock++ % 9 === 0) for (const p of w.players) { const t = this.trail[p.id]; t.push({ x: p.x, y: p.y }); if (t.length > 22) t.shift(); }
+    if (e.down > 0) { this.lie(); return; }
     this.stepMarks();
-    if (e.hp <= 1 && e.calls === 0 && w.marks.has('again')) {
+    if (e.hp <= 1 && e.calls === 0 && !plan.trio && w.marks.has('again')) {
       e.calls = 1;
       this.script = this.roar(false, { at: 0, quick: 1, pause: 1, moves: [], fake: true, refill: 0.4, twist: ['還沒打倒', '回魂：牠又站了起來'] });
     }
@@ -73,6 +80,29 @@ export class BossMind {
     } else if (next && next.at > 0 && e.hp <= e.maxHp * next.at + 1) this.advance(e.stage + 1);
     this.script ??= this.think();
     if (this.script.next().done) this.script = null;
+  }
+
+  /** One of three has fallen. The others help it up, unless they fall as well. */
+  private lie() {
+    const { e, w } = this;
+    if (this.script) {
+      this.script = null;
+      if (w.turn === e.id) w.turn = -1;
+      w.hush(e);
+      e.z = 0;
+      e.hidden = false;
+      w.events.push({ type: 'twist', x: e.x, y: e.y, name: `${e.name.split('・')[0]}倒下了`, text: `${TRIO.wait} 秒內把其他的也打倒，不然牠們會扶牠起來` });
+    }
+    e.state = 'recover';
+    e.t = 1;
+    e.guard = 0.3;
+    e.furious = true;
+    e.down = Math.max(0, e.down - STEP);
+    if (e.down > 0) return;
+    e.furious = false;
+    e.hp = Math.round(e.maxHp * TRIO.back);
+    this.call('再來一圈');
+    this.script = this.roar(false, { ...this.stage, twist: undefined });
   }
 
   private advance(stage: number) {
@@ -102,18 +132,25 @@ export class BossMind {
     e.z = 0;
     e.hidden = false;
     this.mask = null;
+    if (!this.opened && !e.role && e.stage === 0 && this.stage.first) { this.opened = true; yield* this.wait(0.6); this.last = this.stage.first.do; yield* this.perform(this.stage.first); return; }
+    this.opened = true;
     // Whoever is busy with a seal gets more time between two moves, most of all when alone.
     const busy = w.seal && w.seal.kind !== 'evade' ? (w.coop ? SEAL.calm[1] : SEAL.calm[0]) : 1;
-    yield* this.wait(this.stage.pause * (0.8 + w.random() * 0.4) * busy * (e.role ? 1.5 : 1) * (this.fever > 0 || this.has('haste') ? 0.6 : 1), () => this.stroll());
+    yield* this.wait(this.stage.pause * (0.8 + w.random() * 0.4) * busy * (e.role ? 1.5 : 1) * this.crowd * (this.fever > 0 || this.has('haste') ? 0.6 : 1), () => this.stroll());
     // Copies and second bodies only know the simple things.
-    const known = e.role ? this.stage.moves.filter((m) => SIMPLE.includes(m.do)) : this.stage.moves.filter((m) => this.fits(m));
+    // Of three together only one does something big at a time.
+    const small = !!e.role || (this.plan.trio && w.turn >= 0 && w.turn !== e.id && w.lords.some((o) => o.id === w.turn));
+    const known = small ? this.stage.moves.filter((m) => SIMPLE.includes(m.do)) : this.stage.moves.filter((m) => this.fits(m));
     const pool = known.length ? known : [{ do: 'fan', n: 2 } as Move];
     const choices = pool.filter((m) => m.do !== this.last || pool.length === 1);
     let move = choices[Math.floor(w.random() * choices.length)] ?? pool[0];
-    if (e.role) move = { ...move, n: Math.min(2, move.n ?? 1), rings: 0, name: undefined };
+    const mine = !!this.plan.trio && !small && !SIMPLE.includes(move.do);
+    if (mine) w.turn = e.id;
+    if (small) move = { ...move, n: Math.min(2, move.n ?? 1), rings: 0, name: undefined };
     this.last = move.do;
     e.dir = angleTo(e, this.target);
     yield* this.perform(move);
+    if (mine) w.turn = -1;
     e.state = 'recover';
     e.t = 0.3;
     yield* this.wait(0.3);
@@ -125,6 +162,9 @@ export class BossMind {
     if (!this.e.role && this.w.random() < 0.34) { const lines = TAUNTS[this.plan.id]; this.w.events.push({ type: 'say', x: this.e.x, y: this.e.y - 50, text: lines[Math.floor(this.w.random() * lines.length)], who: this.e.id }); }
     yield* this[m.do](m);
   }
+
+  /** The more of them are up, the longer each of them waits. */
+  private get crowd() { return this.plan.trio && !this.e.role ? TRIO.pause[Math.min(3, Math.max(1, this.w.lords.filter((o) => o.down === 0).length)) - 1] : 1; }
 
   /** Whether a move makes sense right now. */
   private fits(m: Move) {
@@ -142,6 +182,11 @@ export class BossMind {
       case 'gloom': return w.gloom < 1;
       case 'drift': return !w.drift;
       case 'shell': return e.shell === 0;
+      case 'split': return !helpers.some((o) => o.role);
+      case 'mirror': return w.mirror === 0;
+      case 'tether': return !w.ropes.length;
+      case 'link': return w.lords.filter((o) => o.down === 0).length > 1;
+      case 'rewind': return this.trail[this.target.id].length > 15;
       default: return true;
     }
   }
@@ -1049,7 +1094,7 @@ export class BossMind {
   private *echo(m: Move): Script {
     const { w } = this;
     for (let i = 0; i < (m.n ?? 1); i++) {
-      const others = (Object.keys(BOSSES) as BossId[]).filter((id) => id !== this.plan.id && id !== this.mask);
+      const others = (Object.keys(BOSSES) as BossId[]).filter((id) => id !== this.plan.id && id !== this.mask && (!LATER.includes(id) || LATER.includes(this.plan.id)));
       const id = others[Math.floor(w.random() * others.length)];
       const moves = BOSSES[id].stages.flatMap((s) => s.moves).filter((o) => o.name && !NOT_BORROWED.includes(o.do) && this.fits(o));
       const move = moves[Math.floor(w.random() * moves.length)];
@@ -1061,10 +1106,249 @@ export class BossMind {
     }
     this.mask = null;
   }
+
+  // ---- what only the last ones know ----
+
+  /** Time runs back: everything strikes where somebody has just walked, in the same order. */
+  private *rewind(m: Move): Script {
+    const { e } = this;
+    for (let i = 0; i < (m.n ?? 1); i++) {
+      const time = this.quick(0.95);
+      this.wind(time);
+      for (const p of this.people) {
+        const path = this.trail[p.id];
+        let last = { x: 1e9, y: 0 };
+        path.forEach((at, k) => {
+          if (dist(at, last) < 15 && k < path.length - 1) return;
+          last = at;
+          this.mark(at.x, at.y, 22, time + k * 0.045, m, 0.9);
+        });
+      }
+      yield* this.wait(time);
+      e.state = 'leap';
+      yield* this.wait(1.15);
+    }
+  }
+
+  /** Shots fly out, hang in the air, and then all of them go for somebody. */
+  private *stop(m: Move): Script {
+    const { e, w } = this;
+    for (let i = 0; i < (m.n ?? 1); i++) {
+      this.wind(this.quick(0.5));
+      yield* this.wait(this.quick(0.5));
+      e.state = 'leap';
+      const from = w.shots.length;
+      const turn = w.random() * TAU;
+      const n = 11 + Math.round(this.rage) + (this.people.length > 1 ? 3 : 0);
+      for (let k = 0; k < n; k++) this.shoot(e.x, e.y, turn + (k / n) * TAU, 150 + (k % 3) * 95, 0.5, { life: 5.2 });
+      const mine = w.shots.slice(from);
+      yield* this.wait(0.62);
+      for (const s of mine) s.vx = s.vy = 0;
+      w.events.push({ type: 'charge', x: e.x, y: e.y });
+      yield* this.wait(Math.max(0.6, this.quick(0.9)));
+      // Not all at once, or there would be no way through.
+      for (const [k, s] of mine.entries()) {
+        const p = this.people[k % Math.max(1, this.people.length)];
+        if (!p) return;
+        const dir = angleTo(s, p) + (w.random() - 0.5) * 0.3;
+        s.vx = cos(dir) * 235;
+        s.vy = sin(dir) * 235;
+        if (k % 2) yield* this.wait(0.06);
+      }
+      yield* this.wait(this.quick(0.7));
+    }
+  }
+
+  /** The hands of a clock: they stand still, then jump on by an hour. */
+  private *hands(m: Move): Script {
+    const { e, w } = this;
+    const warn = this.quick(1.1);
+    const way = w.random() < 0.5 ? 1 : -1;
+    const from = angleTo(e, this.target) - way * 0.9;
+    const count = m.n ?? 9;
+    const rest = Math.max(0.34, this.quick(0.52));
+    const jump = 0.24;
+    const arms = m.arms ?? 1;
+    const all = Array.from({ length: arms + 1 }, (_, i) => {
+      const short = i === arms;
+      const o = { owner: e.id, x: e.x, y: e.y, angle: short ? from + Math.PI * 0.75 : from + (i / arms) * TAU, spin: (short ? -way : way) * 1e-5, len: w.field.r * (short ? 0.62 : 1), t: 0, warn, dur: warn + count * (rest + jump) + 0.1, damage: Math.round(this.hurt(0.7)) };
+      w.beams.push(o);
+      return { o, by: ((short ? -20 : 30) * way * Math.PI) / 180 };
+    });
+    this.wind(warn);
+    yield* this.wait(warn);
+    e.state = 'leap';
+    const steps = Math.round(jump / STEP);
+    for (let i = 0; i < count; i++) {
+      yield* this.wait(rest);
+      w.events.push({ type: 'plate', x: e.x, y: e.y });
+      yield* this.wait(jump, () => { for (const { o, by } of all) o.angle += by / steps; });
+    }
+  }
+
+  /** Ties everybody to a post, or two players to each other. Running tears it. */
+  private *tether(m: Move): Script {
+    const { e, w } = this;
+    for (let i = 0; i < (m.n ?? 1); i++) {
+      const time = Math.max(2.3, this.quick(2.8));
+      const damage = Math.round(this.hurt(1.05));
+      const [a, b] = this.people;
+      if (a && b && i % 2 === 0) w.ropes.push({ owner: e.id, who: a.id, to: b.id, x: b.x, y: b.y, t: 0, dur: time, need: 170, damage });
+      else for (const p of this.people) w.ropes.push({ owner: e.id, who: p.id, x: p.x, y: p.y, t: 0, dur: time, need: 122, damage });
+      this.wind(0.5);
+      yield* this.wait(0.5);
+      e.state = 'leap';
+      const turn = w.random() * TAU;
+      for (let k = 0; k < 10; k++) this.shoot(e.x, e.y, turn + (k / 10) * TAU, 115, 0.45);
+      yield* this.wait(time - 0.4, () => this.stroll());
+    }
+  }
+
+  /** Shots that come back from the edge of the ring. */
+  private *bounce(m: Move): Script {
+    const { e, w } = this;
+    this.wind(this.quick(0.55));
+    yield* this.wait(this.quick(0.55));
+    e.state = 'leap';
+    const n = m.n ?? 6;
+    const turn = angleTo(e, this.target);
+    for (let i = 0; i < n; i++) {
+      this.shoot(e.x, e.y, turn + (i / n) * TAU + (w.random() - 0.5) * 0.3, 165, 0.7, { life: 6.5, bounce: 3, r: 4 });
+      yield* this.wait(0.09);
+    }
+    yield* this.wait(this.quick(0.6));
+  }
+
+  /** For a while every step goes the wrong way. */
+  private *mirror(m: Move): Script {
+    const { e, w } = this;
+    this.wind(0.8);
+    yield* this.wait(0.8);
+    e.state = 'leap';
+    w.mirror = m.time ?? 5;
+    w.events.push({ type: 'burst', x: e.x, y: e.y, r: 60 });
+    yield* this.wait(0.7);
+  }
+
+  /** The ring becomes a table of squares. Most of them strike, and every round it is others. */
+  private *board(m: Move): Script {
+    const { e, w } = this;
+    const f = w.field;
+    const size = 66;
+    const half = Math.ceil(f.r / size);
+    const key = (x: number, y: number) => `${Math.floor((x - f.x) / size)},${Math.floor((y - f.y) / size)}`;
+    for (let i = 0; i < (m.n ?? 3); i++) {
+      const time = Math.max(0.95, this.quick(i ? 1.25 : 1.55));
+      const safe = new Set<string>();
+      // One free square close to everybody, but never the one they stand on.
+      for (const p of this.people) {
+        const near: string[] = [];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+          const at = { x: (Math.floor((p.x - f.x) / size) + dx + 0.5) * size + f.x, y: (Math.floor((p.y - f.y) / size) + dy + 0.5) * size + f.y };
+          if (dist(at, f) < f.r - 30) near.push(key(at.x, at.y));
+        }
+        if (near.length) safe.add(near[Math.floor(w.random() * near.length)]);
+      }
+      this.wind(time);
+      for (let x = -half; x < half; x++) for (let y = -half; y < half; y++) {
+        const at = { x: f.x + (x + 0.5) * size, y: f.y + (y + 0.5) * size };
+        const lucky = w.random() < 0.26;
+        if (dist(at, f) > f.r + 16 || lucky || safe.has(key(at.x, at.y))) continue;
+        this.lane(at.x - size / 2 + 2, at.y, 0, size - 4, size / 2 - 3, time, { damage: Math.round(this.hurt(0.85)), push: 60 });
+        w.zones[w.zones.length - 1].tile = true;
+      }
+      yield* this.wait(time);
+      e.state = 'leap';
+      yield* this.wait(this.quick(0.3));
+    }
+  }
+
+  /** Light between all who are still standing: a triangle that nobody should be on the edge of. */
+  private *link(m: Move): Script {
+    const { e, w } = this;
+    for (let i = 0; i < (m.n ?? 2); i++) {
+      const all = w.lords.filter((o) => o.down === 0 && !o.hidden);
+      const time = this.quick(1.2);
+      this.wind(time);
+      for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
+        const dir = angleTo(all[a], all[b]);
+        // The light goes on behind them to the edge.
+        this.lane(all[a].x - cos(dir) * 70, all[a].y - sin(dir) * 70, dir, dist(all[a], all[b]) + 140, 19, time, { damage: Math.round(this.hurt(1.1)), push: 120 });
+      }
+      yield* this.wait(time);
+      e.state = 'leap';
+      for (const o of all) for (let k = 0; k < 6; k++) this.shoot(o.x, o.y, e.dir + (k / 6) * TAU, 120, 0.5, { life: 2.2 });
+      yield* this.wait(this.quick(0.6));
+    }
+  }
+
+  /** Waves that come in from the edge. */
+  private *close(m: Move): Script {
+    const { e, w } = this;
+    this.wind(this.quick(0.7));
+    yield* this.wait(this.quick(0.7));
+    e.state = 'leap';
+    for (let i = 0; i < (m.n ?? 2); i++) {
+      w.addRing(e, w.field.x, w.field.y, w.field.r + 6, this.hurt(0.8), -(125 + i * 6), i ? 0.1 : 0.45);
+      yield* this.wait(Math.max(0.62, this.quick(1)));
+    }
+    yield* this.wait(0.5);
+  }
+
+  /** Falls apart into the three it was made of. Whatever is left of them when the time is up heals it. */
+  private *split(m: Move): Script {
+    const { e, w } = this;
+    this.wind(1);
+    yield* this.wait(1);
+    const f = w.field;
+    w.events.push({ type: 'slam', x: e.x, y: e.y, r: 90 }, { type: 'charge', x: e.x, y: e.y });
+    e.hidden = true;
+    const from = w.random() * TAU;
+    const parts = PARTS.map((id, i) => {
+      const at = { x: f.x + cos(from + (i / 3) * TAU) * f.r * 0.5, y: f.y + sin(from + (i / 3) * TAU) * f.r * 0.5 };
+      const o = w.addBoss(id, e.level, at.x, at.y, 'twin');
+      o.kin = e.id;
+      o.guard = o.t = 0.7;
+      o.power = e.power * 0.85;
+      o.hp = o.maxHp = o.baseHp = Math.round(e.baseHp * 0.042);
+      return o;
+    });
+    const left = () => parts.filter((o) => o.hp > 0);
+    const time = m.time ?? 16;
+    for (let t = 0; t < time && left().length; t += STEP) {
+      e.guard = 0.3;
+      e.x = f.x;
+      e.y = f.y;
+      // The two or three that are left share a triangle of light from time to time.
+      if (left().length > 1 && Math.floor(t / 4.5) !== Math.floor((t - STEP) / 4.5) && t > 3) {
+        const all = left();
+        for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) this.lane(all[a].x, all[a].y, angleTo(all[a], all[b]), dist(all[a], all[b]), 17, 1.15, { damage: Math.round(this.hurt(0.95)), push: 100 });
+      }
+      yield;
+    }
+    const rest = left();
+    for (const o of rest) { o.hp = 0; w.events.push({ type: 'charge', x: o.x, y: o.y }); }
+    e.hidden = false;
+    e.guard = 0;
+    w.events.push({ type: 'slam', x: e.x, y: e.y, r: 70 });
+    if (!rest.length) {
+      this.call('散了散了');
+      const next = this.plan.stages[e.stage + 1];
+      e.hp = Math.max(next && next.at > 0 ? Math.ceil(e.maxHp * next.at) + 1 : 1, Math.round(e.hp - e.maxHp * 0.03));
+      e.state = 'recover';
+      e.t = e.open = 4.5;
+      yield* this.wait(4.5);
+      return;
+    }
+    this.call('合體');
+    w.mend(e, this.roomToHeal(0.02 * rest.length));
+    e.state = 'leap';
+    yield* this.shockwaves(2);
+  }
 }
 
 /** What copies and second bodies can do. */
 const SIMPLE: MoveName[] = ['hop', 'fan', 'burst', 'rain', 'charge', 'chase', 'comet', 'burrow', 'seek'];
-const NOT_BORROWED: MoveName[] = ['mix', 'twin', 'clones', 'feast', 'echo', 'gloom', 'shell', 'sacrifice'];
+const NOT_BORROWED: MoveName[] = ['mix', 'twin', 'clones', 'feast', 'echo', 'gloom', 'shell', 'sacrifice', 'split', 'link'];
 /** Obstacles that look like themselves while they fall. */
 const SOLID: Partial<Record<BlockKind, SkyKind>> = { rock: 'rock', anvil: 'anvil', root: 'root', web: 'web', ice: 'ice', moon: 'rock', bone: 'rock', coral: 'rock' };

@@ -11,6 +11,13 @@ import { lamp } from '../src/sim/seals';
 import { spiky } from '../src/sim/gifts';
 
 export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
+  const c = think(w, id, reaction);
+  // Whoever looks notices that every step goes the wrong way.
+  if (w.mirror > 0 && reaction < 5) { c.mx = -c.mx; c.my = -c.my; }
+  return c;
+}
+
+function think(w: World, id: 0 | 1, reaction: number): Command {
   const c = idleCommand();
   const p = w.players[id];
   if (!p.active || p.downed) return c;
@@ -24,16 +31,21 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
 
   // Waves and beams along the ground are jumped just before they arrive, unless an opening passes by.
   for (const o of w.rings) {
-    const gap = Math.hypot(p.x - o.x, p.y - o.y) - o.r;
+    // Some come in from the edge.
+    const speed = Math.abs(o.speed);
+    const gap = (Math.hypot(p.x - o.x, p.y - o.y) - o.r) * Math.sign(o.speed);
     if (o.wait > 0 || inGap(o, Math.atan2(p.y - o.y, p.x - o.x), -0.08)) continue;
-    if (o.r / o.speed > reaction * 0.5 && gap > 0 && gap < o.speed * 0.26 && !o.hits.includes(id)) c.jump = true;
+    if ((o.speed < 0 || o.r / speed > reaction * 0.5) && gap > 0 && gap < speed * 0.26 && !o.hits.includes(id)) c.jump = true;
   }
   for (const o of w.beams) {
     if (o.t < o.warn - 0.1) continue;
     const angle = Math.atan2(p.y - o.y, p.x - o.x);
     const far = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y));
     const left = (((angle - o.angle) * Math.sign(o.spin)) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-    if (left / Math.abs(o.spin) < 0.16 + 8 / far) c.jump = true;
+    // The hand of a clock stands still, and then jumps on by an hour.
+    const hand = Math.abs(o.spin) < 0.001;
+    if (hand && far < o.len && (left < 0.12 + 10 / far || left > Math.PI * 2 - 10 / far)) { go(o.angle - (Math.PI / 2) * Math.sign(o.spin)); c.jump = true; return c; }
+    if (left / (hand ? 2.2 : Math.abs(o.spin)) < 0.16 + 8 / far) c.jump = true;
   }
   for (const f of w.fields) {
     if (Math.hypot(p.x - f.x, p.y - f.y) < f.r + 4) { go(Math.atan2(p.y - f.y, p.x - f.x)); return c; }
@@ -41,6 +53,30 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
   if (w instanceof OpenWorld) {
     for (const t of w.land.traps) {
       if (Math.hypot(p.x - t.x, p.y - t.y) < 26 && w.trapState(t) !== 'rest') c.jump = w.trapState(t) === 'on';
+    }
+  }
+
+  // Tied to something: run until it tears.
+  const rope = reaction < 5 && w.ropes.find((o) => (o.who === id || o.to === id) && o.t > reaction);
+  if (rope) {
+    const from = rope.to === undefined ? rope : w.players[rope.who === id ? rope.to : rope.who];
+    let dir = Math.atan2(p.y - from.y, p.x - from.x);
+    // Not against the edge of the ring.
+    const f = w.field;
+    if (rope.to === undefined && Math.hypot(rope.x - f.x, rope.y - f.y) > f.r - rope.need) dir = Math.atan2(f.y - rope.y, f.x - rope.x);
+    go(around(w, p, dir));
+    return c;
+  }
+  // A table of squares: onto the closest one that stays dark.
+  const tiles = w.zones.filter((z) => z.tile && z.t > reaction);
+  const lit = (x: number, y: number) => tiles.some((z) => x > z.x - 5 && x < z.x + z.len + 5 && Math.abs(y - z.y) < z.r + 5);
+  if (lit(p.x, p.y)) {
+    for (let r = 12; r < 150; r += 10) for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const [x, y] = [p.x + Math.cos(a) * r, p.y + Math.sin(a) * r];
+      if (lit(x, y) || Math.hypot(x - w.field.x, y - w.field.y) > w.field.r - 12) continue;
+      go(a);
+      return c;
     }
   }
 
@@ -65,7 +101,7 @@ export function botCommand(w: World, id: 0 | 1, reaction = 0.3): Command {
   for (const m of w.mines) if (m.t > reaction && Math.hypot(p.x - m.x, p.y - m.y) < m.r + 12) { go(Math.atan2(p.y - m.y, p.x - m.x)); return c; }
 
   for (const z of w.zones) {
-    if (z.t < reaction) continue;
+    if (z.t < reaction || z.tile) continue;
     const gap = Math.hypot(p.x - z.x, p.y - z.y);
     const away = Math.atan2(p.y - z.y, p.x - z.x);
     if (z.shape === 'circle' && gap < z.r + 6) {

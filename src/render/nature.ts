@@ -9,7 +9,7 @@ const MOSS = ramp('#74a152');
 const WHITE = pack([255, 255, 255]);
 const barkLines = (x: number, y: number) => (hash(x >> 1, y >> 3, 6) - 0.5) * 0.4 + (hash(x, y >> 4, 8) < 0.15 ? -0.25 : 0);
 
-type Shape = 'round' | 'pine' | 'willow' | 'birch' | 'palm' | 'cactus' | 'dead' | 'pillar' | 'kelp' | 'fan' | 'mushroom' | 'crystal' | 'spire' | 'sprout' | 'vent';
+type Shape = 'round' | 'pine' | 'willow' | 'birch' | 'palm' | 'cactus' | 'dead' | 'pillar' | 'kelp' | 'fan' | 'mushroom' | 'crystal' | 'spire' | 'sprout' | 'vent' | 'lamp' | 'cogs' | 'sign' | 'mobile';
 interface Tree { r: number; dark: string; light: string; shape: Shape; fruit?: string }
 export const TREES: Record<Biome, Tree[]> = {
   meadow: [
@@ -83,6 +83,30 @@ export const TREES: Record<Biome, Tree[]> = {
   blight: [
     { r: 27, dark: '#6a2058', light: '#ff7ac0', shape: 'mushroom' }, { r: 22, dark: '#4a1c50', light: '#e07ab8', shape: 'mushroom' },
     { r: 27, dark: '#301840', light: '#7a3c80', shape: 'dead', fruit: '#ff5a9a' },
+  ],
+  clock: [
+    { r: 25, dark: '#8a5a2c', light: '#ffd070', shape: 'cogs' }, { r: 24, dark: '#5a5468', light: '#ffe8a0', shape: 'lamp' },
+    { r: 21, dark: '#9a6a34', light: '#e8c078', shape: 'cogs' },
+  ],
+  rust: [
+    { r: 24, dark: '#6a3a30', light: '#c87a4a', shape: 'cogs' }, { r: 24, dark: '#5a3c38', light: '#a87050', shape: 'dead', fruit: '#ffb060' },
+    { r: 23, dark: '#4a4450', light: '#ffb46a', shape: 'lamp' },
+  ],
+  neon: [
+    { r: 27, dark: '#3a3654', light: '#ff5ac0', shape: 'sign' }, { r: 27, dark: '#34405a', light: '#5af0ff', shape: 'sign' },
+    { r: 24, dark: '#484460', light: '#ffe48a', shape: 'lamp' },
+  ],
+  cotton: [
+    { r: 31, dark: '#c890c8', light: '#fff4fa', shape: 'round', fruit: '#ffe27a' }, { r: 26, dark: '#90a8e0', light: '#f4faff', shape: 'round' },
+    { r: 23, dark: '#e880b0', light: '#ffd8e8', shape: 'mushroom' },
+  ],
+  comet: [
+    { r: 25, dark: '#5a6ac0', light: '#fff0a8', shape: 'mobile' }, { r: 21, dark: '#6a80d8', light: '#f0f6ff', shape: 'crystal' },
+    { r: 24, dark: '#6a78b8', light: '#d8e4ff', shape: 'dead', fruit: '#fff0a0' },
+  ],
+  abyss: [
+    { r: 25, dark: '#2c2a70', light: '#b8a0ff', shape: 'fan' }, { r: 22, dark: '#4a3aa8', light: '#c0a8ff', shape: 'crystal' },
+    { r: 24, dark: '#4a4490', light: '#ffd890', shape: 'mobile' },
   ],
 };
 
@@ -234,6 +258,72 @@ function oddTree(t: Tree, rand: () => number): Pix {
         for (let q = 0; q < 1; q += 0.03) { const half = Math.sin(q * Math.PI) * 7; for (let j = -half; j <= half; j++) p.set(nx + side * len * q, ny - Math.sin(q * 2) * 9 + j * 0.8, f[Math.max(0, Math.min(6, Math.round(3.6 - j * 0.3 - (side > 0 ? 0.9 : 0))))]); }
       }
       [x, y] = [nx, ny];
+    }
+    return p.outline(0.7);
+  }
+  if (t.shape === 'lamp') {
+    const post = ramp(t.dark);
+    const tall = r * 1.85;
+    p.ball(cx, foot - 2, 9, 5, post);
+    p.limb(cx, foot - 4, cx, foot - tall, 3.4, 2.4, post);
+    for (const y of [0.3, 0.62]) p.ball(cx, foot - tall * y, 4.4, 2.4, post);
+    for (const s of [-1, 1]) {
+      p.limb(cx, foot - tall, cx + s * 15, foot - tall - 5, 2, 1.8, post);
+      p.ball(cx + s * 16, foot - tall + 3, 6.6, 7.4, ramp(t.light, 0.5));
+      p.ball(cx + s * 16 - 1, foot - tall + 2, 2.8, 3.4, [WHITE, WHITE]);
+      p.poly([[cx + s * 16 - 8, foot - tall - 3], [cx + s * 16, foot - tall - 9], [cx + s * 16 + 8, foot - tall - 3]], post);
+    }
+    return p.outline();
+  }
+  if (t.shape === 'cogs') {
+    // Wheels stacked on a shaft, as if they had grown there.
+    const [a, b] = [ramp(t.dark), ramp(t.light)];
+    p.limb(cx, foot - 3, cx, foot - r * 1.9, 5, 3.6, a);
+    p.ball(cx, foot - 3, 17, 6, a);
+    const wheel = (x: number, y: number, size: number, metal: Ramp) => {
+      const teeth = Math.round(size * 0.62);
+      for (let i = 0; i < teeth; i++) { const q = (i / teeth) * Math.PI * 2; p.ball(x + Math.cos(q) * size, y + Math.sin(q) * size, 3.4, 3.4, metal); }
+      p.ball(x, y, size, size, metal, { bump: (px, py) => { const d = Math.hypot(px - x, py - y) / size; return d > 0.8 ? 0.1 : d > 0.7 ? -0.24 : 0; } });
+      for (let i = 0; i < 5; i++) { const q = (i / 5) * Math.PI * 2 + size; p.ball(x + Math.cos(q) * size * 0.46, y + Math.sin(q) * size * 0.46, size * 0.17, size * 0.17, [INK, metal[0]]); }
+      p.ball(x, y, size * 0.17, size * 0.17, ramp('#f8f0d8'));
+    };
+    wheel(cx - r * 0.42, foot - r * 0.78, r * 0.36, a);
+    wheel(cx + r * 0.42, foot - r * 1.14, r * 0.4, b);
+    wheel(cx - r * 0.1, foot - r * 1.76, r * 0.46, ramp(mixRGB(hex(t.dark), hex(t.light), 0.6)));
+    return p.outline();
+  }
+  if (t.shape === 'sign') {
+    // A post with signs on both sides. What they say cannot be read, as in any dream.
+    const post = ramp(t.dark);
+    p.ball(cx, foot - 2, 10, 5, post);
+    p.limb(cx, foot - 3, cx, foot - r * 2.1, 3.4, 3, post);
+    const tubes = [t.light, t.r % 2 ? '#ffe45a' : '#7affb0', '#ff6a6a'];
+    const board = (x: number, y: number, w: number, h: number, n: number) => {
+      const glow = ramp(tubes[n % 3], 0.5);
+      p.rect(x - 2, y - 2, w + 4, h + 4, glow[3]);
+      p.rect(x, y, w, h, pack([34, 28, 54]));
+      const rows = Math.floor(h / 13);
+      for (let k = 0; k < rows; k++) for (let i = 0; i < 7; i++) {
+        const [sx, sy] = [x + 3 + rand() * (w - 9), y + 3 + k * 13 + rand() * 8];
+        if (i % 2) p.rect(sx, sy, 5, 1, glow[5]); else p.rect(sx + 1, sy, 1, 5, glow[4]);
+      }
+    };
+    board(cx + 5, foot - r * 2.05, 19, 52, 0);
+    board(cx - 27, foot - r * 1.6, 23, 30, 1);
+    board(cx + 5, foot - r * 0.98, 15, 17, 2);
+    return p.outline();
+  }
+  if (t.shape === 'mobile') {
+    // A bent stem that carries stars, each on its own thread.
+    const stem = ramp(t.dark);
+    let [x, y] = [cx, foot];
+    for (let k = 1; k <= 12; k++) { const [nx, ny] = [cx + Math.sin(k * 0.27) * r * 0.5 - (k > 8 ? (k - 8) * 5 : 0), foot - Math.min(k, 9.4) * r * 0.21]; p.limb(x, y, nx, ny, 5 - k * 0.3, 4.6 - k * 0.3, stem); [x, y] = [nx, ny]; }
+    const shine = ramp(t.light, 0.5);
+    for (const [dx, dy, size] of [[0.34, -1.2, 8], [-0.1, -1.3, 6], [-0.42, -1.05, 9], [0.62, -0.86, 6]]) {
+      const [sx, sy] = [cx + dx * r, foot + dy * r];
+      p.line(sx, foot - r * 1.94, sx, sy, stem[4]);
+      for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i / 5) * Math.PI * 2; p.poly([[sx + Math.cos(a - 0.63) * size * 0.46, sy + Math.sin(a - 0.63) * size * 0.46], [sx + Math.cos(a) * size, sy + Math.sin(a) * size], [sx + Math.cos(a + 0.63) * size * 0.46, sy + Math.sin(a + 0.63) * size * 0.46]], shine); }
+      p.ball(sx, sy, size * 0.5, size * 0.5, shine);
     }
     return p.outline(0.7);
   }

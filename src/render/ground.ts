@@ -37,6 +37,12 @@ export const SOIL: Record<Biome, Soil> = {
   gloam: { dark: [38, 48, 98], mid: [70, 88, 150], warm: [140, 132, 206], dirt: [84, 80, 124], petals: [[214, 226, 255], [190, 160, 255], [150, 230, 255]] },
   dark: { dark: [34, 26, 48], mid: [56, 44, 74], warm: [92, 68, 108], dirt: [50, 38, 60], petals: [[214, 120, 240]], grass: 0.12 },
   blight: { dark: [50, 28, 62], mid: [88, 48, 96], warm: [156, 76, 132], dirt: [66, 40, 66], petals: [[255, 110, 190], [214, 150, 255]], grass: 0.7 },
+  clock: { dark: [122, 86, 52], mid: [168, 124, 70], warm: [216, 174, 104], dirt: [112, 88, 76], petals: [[255, 230, 160]], grass: 0.02 },
+  rust: { dark: [88, 58, 54], mid: [128, 82, 64], warm: [172, 116, 78], dirt: [84, 64, 66], petals: [[255, 190, 120], [200, 220, 170]], grass: 0.08 },
+  neon: { dark: [40, 38, 68], mid: [58, 56, 94], warm: [82, 76, 122], dirt: [74, 70, 106], petals: [[255, 110, 200], [90, 240, 255]], grass: 0.01 },
+  cotton: { dark: [172, 136, 196], mid: [222, 180, 216], warm: [255, 218, 228], dirt: [196, 168, 214], petals: [[255, 255, 255], [255, 180, 210], [180, 220, 255]], grass: 0.45 },
+  comet: { dark: [76, 88, 152], mid: [108, 128, 198], warm: [184, 200, 242], dirt: [126, 130, 186], petals: [[255, 244, 190], [200, 230, 255]], grass: 0.05 },
+  abyss: { dark: [34, 30, 72], mid: [56, 50, 110], warm: [96, 80, 164], dirt: [70, 64, 118], petals: [[255, 230, 150], [190, 170, 255]], grass: 0.12 },
 };
 const SOILS = BIOMES.map((b) => SOIL[b]);
 const MASS = BIOMES.map((b) => massTone(b));
@@ -135,6 +141,17 @@ function massShade(style: string, gx: number, gy: number, deep: number, map: Gam
     const edge = Math.max(dx / 8, dx / 16 + dy / 9.6);
     return (edge > 0.9 ? 0.46 : 0.72 + hash(col, row, 308) * 0.42) * Math.max(0.5, fade);
   }
+  if (style === 'market') {
+    // Flat roofs seen from above: tiles, a parapet, and here and there a tank or a fan.
+    const [cx, cy] = [Math.floor(gx / 64), Math.floor(gy / 52)];
+    const [ux, uy] = [gx - cx * 64 - 32, gy - cy * 52 - 26];
+    const what = hash(cx, cy, 309);
+    if (what < 0.16 && ux * ux + uy * uy * 1.5 < 300) return ux * ux + uy * uy * 1.5 > 210 ? 1.5 : 0.95 - uy * 0.02 + (Math.abs(Math.sin(Math.atan2(uy, ux) * 2)) < 0.24 ? 0.4 : 0);
+    if (what > 0.84 && Math.abs(ux) < 17 && Math.abs(uy) < 11) return uy < -5 ? 1.6 : 1.16 - (Math.floor(gx / 3) % 2) * 0.24;
+    const row = Math.floor(gy / 14);
+    return ((gy % 14) < 1 || (gx + (row % 2) * 12) % 24 < 1 ? 0.62 : 0.8 + hash(Math.floor((gx + (row % 2) * 12) / 24), row, 310) * 0.16) + (deep < 7 ? 0.34 : 0);
+  }
+  if (style === 'gears') { const d = Math.floor(gx / 6 + gy / 6) % 4; return 0.78 + (d === 0 ? 0.3 : 0) + (grain - 0.5) * 0.2; }
   // Bare rock that goes on into the dark.
   const rough = streak(gx * 0.12, gy * 0.2) * 0.5 + grit(gx * 0.3, gy * 0.3) * 0.3;
   return (0.5 + rough * 0.66) * fade ** 1.4;
@@ -154,6 +171,23 @@ function floorLook(style: string, x: number, y: number, mud: number, grain: numb
     const crack = Math.abs(fine(x * 0.5, y * 0.5) - 0.5);
     return crack < 0.022 ? -0.24 : 0;
   }
+  if (style === 'gears') {
+    // Riveted plates.
+    const [px, py] = [((x % 58) + 58) % 58, ((y % 44) + 44) % 44];
+    if (px < 1 || py < 1) return -0.26;
+    if (px < 2 || py < 2) return 0.2;
+    const [rx, ry] = [Math.min(px, 58 - px) - 6, Math.min(py, 44 - py) - 6];
+    if (rx * rx + ry * ry < 3) return ry < 0 ? 0.3 : -0.2;
+    return (hash(Math.floor(x / 58), Math.floor(y / 44), 311) - 0.5) * 0.2 + (streak(x * 0.05, y * 1.4) - 0.5) * 0.1;
+  }
+  if (style === 'market') {
+    // It has just rained: the pavement mirrors what is above it.
+    const [px, py] = [((x + Math.floor(y / 16) * 9) % 18 + 18) % 18, ((y % 16) + 16) % 16];
+    const wet = patch(x * 1.3 + 50, y * 2.2);
+    if (wet > 0.66) return 0.2 + (streak(x * 0.6, y * 0.12) - 0.5) * 0.4;
+    return px < 0.7 || py < 0.7 ? -0.16 : (hash(Math.floor((x + Math.floor(y / 16) * 9) / 18), Math.floor(y / 16), 312) - 0.5) * 0.12;
+  }
+  if (style === 'spiral') return hash(Math.floor(x * 2), Math.floor(y * 2), 313) < 0.006 ? 1.4 : Math.abs(patch(x * 1.3, y * 1.6) - 0.5) < 0.016 ? 0.34 : (streak(x * 0.1, y * 0.24) - 0.5) * 0.18;
   if (style === 'caves') return (streak(x * 0.2, y * 0.34) - 0.5) * 0.34 - 0.04;
   if (style === 'islands') return Math.abs(patch(x * 1.7, y * 2.1) - 0.5) < 0.012 && grain > 0.4 ? 0.3 : 0;
   return 0;
@@ -186,7 +220,8 @@ export function paintChunk(map: GameMap, x0: number, y0: number): Pix {
     }
   };
   const style = map.style;
-  const sky = style === 'islands';
+  const sky = style === 'islands' || style === 'spiral';
+  const works = style === 'gears';
   /** How far below the edge of the land a spot is, when it is over a hole: 1 right under it, 0 out of sight. */
   const CLIFF = sky ? 46 : 20;
   const under = (x: number, y: number): number => {
@@ -258,6 +293,18 @@ export function paintChunk(map: GameMap, x0: number, y0: number): Pix {
           const crust = streak(gx * 0.16, gy * 0.2) + (grain - 0.5) * 0.3;
           k = crust > 0.56 ? 0.36 + dither * 0.1 : crust > 0.49 ? 0.78 : 1.12 + dither * 0.2;
           if (v[7] > -2.6) k = 1.5 + dither * 0.3;
+        } else if (water && pit && works) {
+          // Far below the great wheels of the works stand still.
+          k = 0.3 + dither * 0.05;
+          for (const [size, seed, tone] of [[300, 314, 0.34], [470, 315, 0.2]] as const) {
+            const [cx, cy] = [Math.floor(gx / size), Math.floor(gy / size)];
+            const [wx, wy] = [gx - (cx + 0.5) * size, gy - (cy + 0.5) * size];
+            const far = Math.hypot(wx, wy) / (size * 0.44);
+            const a = Math.atan2(wy, wx) + hash(cx, cy, seed) * 6;
+            const rim = 0.9 + (Math.sin(a * 18) > 0 ? 0.1 : 0);
+            if (far < rim && (far > 0.68 || far < 0.2 || Math.abs(Math.sin(a * 2.5)) * far < 0.12)) k += tone * (far > rim - 0.03 ? 1.6 : 1);
+          }
+          if (v[7] > -1.6) k = 2.1;
         } else if (water && pit) {
           const deep = Math.min(1, -v[7] / 16);
           k = Math.max(0.16, 1.25 - deep * 1.35 + (streak(gx * 0.5, gy * 0.12) - 0.5) * (1 - deep) * 1.1 + dither * 0.12);
@@ -473,6 +520,39 @@ export function paintChunk(map: GameMap, x0: number, y0: number): Pix {
       else if (r < 0.8 && biome === 'gloam') mushroom('#8ab4ff');
       return;
     }
+    if (biome === 'clock' || biome === 'rust') {
+      const metal = ramp(biome === 'clock' ? '#d8a850' : '#a8684a');
+      if (r < 0.3) {
+        // A small wheel that has come off somewhere.
+        const size = 5 + h(5) * 6;
+        for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283 + h(6); pix.ball(x * 2 + Math.cos(a) * size, y * 2 + Math.sin(a) * size * 0.8, 1.9, 1.7, metal); }
+        pix.ball(x * 2, y * 2, size, size * 0.8, metal);
+        pix.ball(x * 2, y * 2, size * 0.36, size * 0.3, [INK, INK]);
+      } else if (r < 0.42) for (let i = 0; i < 5; i++) pix.ball(x * 2 + i * 3, y * 2 + (i % 2) * 2, 2.2, 3, [metal[1 + (i % 3)], metal[4]]);
+      else if (r < 0.52) { pix.limb(x * 2, y * 2, x * 2 + 12 * (flip ? -1 : 1), y * 2 + 4, 1.4, 1.2, metal); pix.ball(x * 2, y * 2, 3, 2.6, metal); }
+      return;
+    }
+    if (biome === 'neon') {
+      if (r < 0.34) {
+        // A puddle with a sign in it.
+        const c = [[255, 90, 190], [70, 230, 255], [255, 220, 90], [130, 120, 255]][(h(5) * 4) | 0] as RGB;
+        for (let i = 0; i < 9; i++) { const w = 12 - Math.abs(i - 4) * 2 + h(10 + i) * 5; for (let t = -w; t < w; t++) if ((t + i) % 5) pix.set(x * 2 + t, y * 2 + i, pack(mixRGB(grass(), c, 0.3 + h(20 + i) * 0.35))); }
+      } else if (r < 0.44) stamp(['.ww.', 'w33w', 'w3ww', '.ww3'], shades(ramp('#e8e0d0')), x, y, flip);
+      else if (r < 0.52) { pix.ball(x * 2, y * 2, 9, 6, ramp('#6a6a86')); for (let i = -2; i <= 2; i++) pix.rect(x * 2 + i * 3, y * 2 - 4, 1, 8, INK); }
+      return;
+    }
+    if (biome === 'cotton') {
+      const c = ramp(h(5) < 0.6 ? '#fff4fa' : '#c8dcff', 0.6);
+      if (r < 0.5) for (let i = 0; i < 4; i++) pix.ball(x * 2 + (i - 1.5) * 7, y * 2 - (i % 3 ? 3 : 0), 6 + h(10 + i) * 3, 4.4 + h(20 + i) * 2, c);
+      else if (r < 0.64) stamp(['..y..', 'yyyyy', '.yyy.', '.y.y.'], { y: pack([255, 230, 130]) }, x, y);
+      return;
+    }
+    if (biome === 'comet' || biome === 'abyss') {
+      if (r < 0.26) for (let i = 0; i < 3; i++) { const lx = x * 2 + h(10 + i) * 14; pix.poly([[lx - 3, y * 2], [lx + (h(20 + i) - 0.5) * 6, y * 2 - 9 - h(30 + i) * 9], [lx + 3, y * 2]], ramp(biome === 'comet' ? '#e8f0ff' : '#9a80f0')); }
+      else if (r < 0.46) stamp(['..y..', '..y..', 'yywyy', '..y..', '..y..'], { y: pack(biome === 'comet' ? [255, 236, 150] : [200, 180, 255]), w: pack([255, 255, 255]) }, x, y);
+      else if (r < 0.56) { let [px, py] = [x * 2, y * 2]; for (let i = 0; i < 3; i++) { const [nx, ny] = [px + (h(10 + i) - 0.3) * 26, py + (h(20 + i) - 0.5) * 18]; pix.line(px, py, nx, ny, pack(grass(), 1.5)); pix.rect(nx - 1, ny - 1, 2, 2, pack([255, 250, 220])); [px, py] = [nx, ny]; } }
+      return;
+    }
     if (biome === 'dark' || biome === 'blight') {
       if (r < 0.16) stamp(BITS.skull, shades(ramp('#9a8aa8')), x, y, flip);
       else if (r < 0.3) stamp(BITS.bone, shades(ramp('#9a8aa8')), x, y, flip);
@@ -544,7 +624,7 @@ export function paintChunk(map: GameMap, x0: number, y0: number): Pix {
 }
 
 /** A small picture of the whole land for the map. One pixel covers this many world units. */
-export const OVERVIEW = 48;
+export const OVERVIEW = 24;
 const overviews = new WeakMap<GameMap, HTMLCanvasElement>();
 
 export function paintOverview(map: GameMap): HTMLCanvasElement {
@@ -561,7 +641,7 @@ export function paintOverview(map: GameMap): HTMLCanvasElement {
     for (let x = 0; x < canvas.width; x++) {
       measure(map, (x + 0.5) * OVERVIEW, (y + 0.5) * OVERVIEW, v, 0);
       const road = v[6] > 0;
-      px[y * canvas.width + x] = v[12] < 2 ? pack([v[13], v[14], v[15]], map.style === 'caves' ? 0.34 : 0.62) : v[7] < 4 ? pack(v[8] > 0.5 ? [255, 122, 48] : v[9] > 0.5 ? map.style === 'islands' ? [46, 48, 104] : [44, 32, 62] : [70, 140, 170]) : road ? pack([214, 180, 134]) : pack([v[0], v[1], v[2]], 1.12);
+      px[y * canvas.width + x] = v[12] < 2 ? pack([v[13], v[14], v[15]], map.style === 'caves' ? 0.34 : 0.62) : v[7] < 4 ? pack(v[8] > 0.5 ? [255, 122, 48] : v[9] > 0.5 ? map.style === 'islands' || map.style === 'spiral' ? [46, 48, 104] : [44, 32, 62] : [70, 140, 170]) : road ? pack([214, 180, 134]) : pack([v[0], v[1], v[2]], 1.12);
     }
   }
   g.putImageData(image, 0, 0);

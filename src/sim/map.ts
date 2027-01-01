@@ -1,13 +1,13 @@
 // Where everything is. Maps are built from a fixed seed, so every player explores the same land.
 import { atan2, cos, exp, hypot, sin, sq } from './exact';
 import { ARENA, PLAYER } from '../data/tuning';
-import { BIOME, DENS, EVENT, FEATURES, LANDS, RING, WIDER, type LandPlan } from '../data/land';
+import { BIOME, DENS, EVENT, FEATURES, LANDS, RING, type LandPlan } from '../data/land';
 import { Near } from './near';
 import { hash, noise, rng } from './noise';
 import { DECK, shapeLand, type Flow, type Style } from './shape';
 import type { EnemyKind } from './types';
 
-export const BIOMES = ['meadow', 'amber', 'marsh', 'slate', 'heart', 'dune', 'oasis', 'ruin', 'ash', 'frost', 'ember', 'timber', 'tide', 'coral', 'lunar', 'gloam', 'dark', 'blight'] as const;
+export const BIOMES = ['meadow', 'amber', 'marsh', 'slate', 'heart', 'dune', 'oasis', 'ruin', 'ash', 'frost', 'ember', 'timber', 'tide', 'coral', 'lunar', 'gloam', 'dark', 'blight', 'clock', 'rust', 'neon', 'cotton', 'comet', 'abyss'] as const;
 export type Biome = (typeof BIOMES)[number];
 
 export interface Point { x: number; y: number }
@@ -267,18 +267,18 @@ function buildLand(plan: LandPlan, bare = false): Land {
     ...plan.shrines.map((s, i) => ({ x: s.x, y: s.y, r: i === 0 ? 105 : 34 })),
     ...villages.map((s) => ({ x: s.x, y: s.y, r: 130 })),
     ...tasks.map((s) => ({ x: s.x, y: s.y, r: 70 })),
-    ...plan.gates.map((s) => ({ x: s.x, y: s.y, r: 40 })),
+    ...plan.gates.map((s) => ({ x: s.x, y: s.y, r: 40 })), ...(plan.quest.kind === 'sheep' ? [{ x: home.x, y: home.y, r: 100 }] : []),
   ];
   /** What fills the holes of this land. */
   const fluidAt = (p: Point): FluidKind => (style === 'plates' ? (biomeAt(p) === 'frost' ? 'water' : 'lava')
-    : style === 'caves' ? (biomeAt(p) === 'blight' ? 'water' : 'pit') : style === 'city' && biomeAt(p) === 'oasis' ? 'water' : 'pit');
+    : style === 'caves' ? (biomeAt(p) === 'blight' ? 'water' : 'pit') : (style === 'city' && biomeAt(p) === 'oasis') || style === 'market' ? 'water' : 'pit');
   const near = plan.shrines[0];
   const shape = plains ? null : shapeLand({
     style, w, h, seed, roads: plan.roads, rivers: plan.rivers, lakes: plan.lakes, fluidAt,
     places: [
       { x: near.x, y: near.y, r: 215 }, ...plan.shrines.slice(1).map((s) => ({ x: s.x, y: s.y, r: 150 })),
       ...plan.sites.map((s) => ({ x: s.x, y: s.y, r: RING.site + 34 })), ...plan.altars.map((s) => ({ x: s.x, y: s.y, r: RING.altar + 30 })),
-      ...villages.map((s) => ({ x: s.x, y: s.y, r: 185 })), ...tasks.map((s) => ({ x: s.x, y: s.y, r: 112 })), ...plan.gates.map((s) => ({ x: s.x, y: s.y, r: 76 })),
+      ...villages.map((s) => ({ x: s.x, y: s.y, r: 185 })), ...tasks.map((s) => ({ x: s.x, y: s.y, r: 112 })), ...plan.gates.map((s) => ({ x: s.x, y: s.y, r: 76 })), ...(plan.quest.kind === 'sheep' ? [{ x: home.x, y: home.y, r: 190 }] : []),
     ],
   });
   const roadGap = shape ? shape.roadGap : (p: Point) => Math.min(...sketch.map(([a, b]) => segmentGap(p, a, b)));
@@ -317,7 +317,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
   };
   if (plains) for (const [x, y, r] of plan.lakes) addLake(x, y, r);
   if (plan.biomes.marsh) {
-    for (let i = 0; i < 270 * WIDER; i++) {
+    for (let i = 0; i < 270; i++) {
       const p = anywhere();
       if (biomeAt(p) !== 'marsh') continue;
       const r = 24 + rand() * 30;
@@ -426,7 +426,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     for (let i = 0; i < 40; i++) if (!map.free(p.x + cos(i) * r * (i % 4) / 3, p.y + sin(i) * r * (i % 4) / 3, 16)) return false;
     return shoreAt(p.x, p.y).shore > r + 10;
   };
-  for (let i = 0; i < 20000 * WIDER && vaults.length < counts.vaults; i++) {
+  for (let i = 0; i < 20000 && vaults.length < counts.vaults; i++) {
     const p = anywhere();
     if (roadGap(p) < (plains ? 130 : 96) || !clear(p, 400, 250) || vaults.some((v) => gap(v, p) < 700) || !open(p, 105) || [-94, -74, -54, 54, 74, 94].some((x) => [50, 62, 82].some((y) => !early({ x: p.x + x, y: p.y + y })))) continue;
     const biome = biomeAt(p);
@@ -444,7 +444,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
   }
   const offVault = (p: Point, r: number) => vaults.every((v) => gap(v, p) > r);
 
-  for (let i = 0; i < 5200 * WIDER; i++) {
+  for (let i = 0; i < 5200; i++) {
     const p = anywhere();
     const biome = biomeAt(p);
     if (rand() > BIOME[biome].rocks) continue;
@@ -453,7 +453,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     map.addObstacle({ ...p, r, kind: 'rock' });
     map.decor.push({ ...p, r, kind: 'rock', biome, variant: Math.floor(rand() * 3), flip: rand() < 0.5 });
   }
-  for (let i = 0; i < 46000 * WIDER; i++) {
+  for (let i = 0; i < 46000; i++) {
     const p = anywhere();
     const biome = biomeAt(p);
     // Out in the open, trees keep together in groves with wide meadows between them.
@@ -471,7 +471,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     map.addObstacle({ ...p, r: 7, kind: 'prop', index: props.length });
     props.push({ ...p, kind });
   };
-  for (let i = 0; i < 14000 * WIDER && props.length < counts.props; i++) {
+  for (let i = 0; i < 14000 && props.length < counts.props; i++) {
     const p = anywhere();
     // Mostly in small groups, often against a wall.
     if (rand() < 0.6 && !map.near(p.x, p.y).some((o) => o.kind === 'wall' && gap(o, p) < 40)) continue;
@@ -490,13 +490,13 @@ function buildLand(plan: LandPlan, bare = false): Land {
     inWay.forEach((o) => map.remove(o));
   }
   const plain = props.length;
-  for (let i = 0; i < 10000 * WIDER && props.length < plain + counts.bombs; i++) addProp(anywhere(), 'bomb');
+  for (let i = 0; i < 10000 && props.length < plain + counts.bombs; i++) addProp(anywhere(), 'bomb');
 
   // Everything from here on must be somewhere people can walk to.
   const walk = flood(map);
   const reach = walk.reach;
   const traps: Trap[] = [];
-  for (let i = 0; i < 20000 * WIDER && traps.length < counts.traps; i++) {
+  for (let i = 0; i < 20000 && traps.length < counts.traps; i++) {
     const p = anywhere();
     const biome = biomeAt(p);
     if (['meadow', 'marsh', 'oasis', 'amber', 'dune', 'tide'].includes(biome) || !clear(p, 300, 150, 60)) continue;
@@ -508,7 +508,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     }
   }
   const springs: Point[] = [];
-  for (let i = 0; i < 20000 * WIDER && springs.length < counts.springs; i++) {
+  for (let i = 0; i < 20000 && springs.length < counts.springs; i++) {
     const p = anywhere();
     const { shore } = shoreAt(p.x, p.y);
     if (shore < 22 || shore > (style === 'maze' || style === 'rings' ? 9999 : 60) || roadGap(p) < (plains ? 90 : 60) || !map.free(p.x, p.y, 16) || !clear(p, 300, 120) || springs.some((s) => gap(s, p) < 420) || (!plains && !reach(p))) continue;
@@ -518,10 +518,10 @@ function buildLand(plan: LandPlan, bare = false): Land {
   const packs: PackSpot[] = [];
   const tight = plan.style === 'maze' || plan.style === 'caves' ? DENS.narrow : 1;
   const dens = new Near<PackSpot>(DENS.road * tight);
-  for (let i = 0; i < 12000 * WIDER; i++) {
+  for (let i = 0; i < 12000; i++) {
     const p = anywhere();
     if (!map.free(p.x, p.y, 20) || !clear(p, 420, 250) || gap(p, plan.shrines[0]) < 440 || !offVault(p, 150)) continue;
-    // Maps are large, so roads are for travelling. Whoever wants a fight leaves them.
+    // Roads are for travelling. Whoever wants a fight leaves them.
     if (dens.within(p, (roadGap(p) < DENS.verge ? DENS.road : DENS.wild) * tight) || !reach(p)) continue;
     const biome = biomeAt(p);
     const { packs: choices, level } = BIOME[biome];
@@ -541,7 +541,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     dens.add(pack);
   }
   const chests: Point[] = [];
-  for (let i = 0; i < 20000 * WIDER && chests.length < counts.chests; i++) {
+  for (let i = 0; i < 20000 && chests.length < counts.chests; i++) {
     const p = anywhere();
     if (!map.free(p.x, p.y, 16) || roadGap(p) < (plains ? 170 : 90) || !clear(p, 330, 240) || !offVault(p, 200) || !reach(p)) continue;
     if (chests.some((q) => gap(p, q) < (plains ? 480 : 420))) continue;
@@ -569,7 +569,7 @@ function buildLand(plan: LandPlan, bare = false): Land {
     const { count, r } = FEATURES[kind];
     const small = r < 20;
     let left = count;
-    for (let i = 0; i < 9000 * WIDER && left > 0; i++) {
+    for (let i = 0; i < 9000 && left > 0; i++) {
       const p = anywhere();
       if (!map.free(p.x, p.y, r) || roadGap(p) < (small ? 110 : 75) * (plains ? 1 : 0.6) || roadGap(p) > (small ? 9999 : 700) || !clear(p, 340, small ? 220 : 330, 120) || !offVault(p, 190) || !reach(p)) continue;
       if (features.some((f) => gap(f, p) < (small ? (f.kind === kind ? 420 : 130) : f.kind === kind ? 1100 : 330)) || shoreAt(p.x, p.y).shore < r + 16 || chests.some((c) => gap(c, p) < 90)) continue;
@@ -624,19 +624,19 @@ function buildLand(plan: LandPlan, bare = false): Land {
   features.forEach((f) => { if (!['house', 'smith', 'folk'].includes(f.kind)) { free(f); f.spots?.forEach(free); } });
   // Stalls stand beside a road, far from the start and from each other. Hidden places are as far from any road as possible.
   const stands: Point[] = [];
-  for (let i = 0; i < 9000 * WIDER && stands.length < 16; i++) {
+  for (let i = 0; i < 20000 && stands.length < 10; i++) {
     const p = anywhere();
     const off = roadGap(p);
-    if (off < (plains ? 60 : 34) || off > 150 || gap(p, map.start) < 3200 || !map.free(p.x, p.y, 24) || !clear(p, 420, 420) || !offVault(p, 190) || stands.some((q) => gap(p, q) < 2600) || features.some((f) => gap(f, p) < 150) || kept.some((q) => q.hunt && gap(q, p) < 420) || !sure.reach(p)) continue;
+    if (off < (plains ? 60 : 34) || off > 150 || gap(p, map.start) < 1000 || !map.free(p.x, p.y, 24) || !clear(p, 420, 420) || !offVault(p, 190) || stands.some((q) => gap(p, q) < 1000) || features.some((f) => gap(f, p) < 150) || kept.some((q) => q.hunt && gap(q, p) < 420) || !sure.reach(p)) continue;
     stands.push(p);
   }
   // Nobody opens a shop next to a nest.
   for (let i = kept.length - 1; i >= 0; i--) if (!kept[i].hunt && stands.some((s) => gap(kept[i], s) < 340)) kept.splice(i, 1);
   const nooks: Point[] = [];
-  for (let i = 0; i < 9000 * WIDER && nooks.length < 3; i++) {
+  for (let i = 0; i < 20000 && nooks.length < 3; i++) {
     const p = anywhere();
     // After many tries it becomes less picky.
-    if (roadGap(p) < Math.max(60, 420 - i / 60) || gap(p, map.start) < 1500 || !map.free(p.x, p.y, 30) || !clear(p, 450, 420) || !offVault(p, 190) || nooks.some((q) => gap(p, q) < 3000) || [...features, ...chests].some((f) => gap(f, p) < 150) || !sure.reach(p)) continue;
+    if (roadGap(p) < Math.max(60, 420 - i / 60) || gap(p, map.start) < 1500 || !map.free(p.x, p.y, 30) || !clear(p, 450, 420) || !offVault(p, 190) || nooks.some((q) => gap(p, q) < 1500) || [...features, ...chests].some((f) => gap(f, p) < 150) || !sure.reach(p)) continue;
     nooks.push(p);
   }
   return { plan, map, stands, nooks, flows: shape?.flows ?? [], packs: kept, chests, vaults, traps, props, springs, bridges, shrines, features, tasks, home, trails, biomeAt };

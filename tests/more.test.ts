@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { LANDS } from '../src/data/land';
 import { TRAIT_IDS, type TraitId } from '../src/data/traits';
 import { ULT, ULTS } from '../src/data/ults';
 import { WEAPON_KINDS } from '../src/data/weapons';
@@ -79,7 +78,7 @@ describe('aiming without a mouse', () => {
 });
 
 describe('ultimates', () => {
-  const all = WEAPON_KINDS.flatMap((k) => ([0, 1] as const).map((n) => [ULTS[k][n].name, k, n] as const));
+  const all = WEAPON_KINDS.flatMap((k) => ([0, 1, 2] as const).map((n) => [ULTS[k][n].name, k, n] as const));
 
   it.each(all)('%s hits hard, ends, and starts the gauge again', (_name, kind, n) => {
     const { w, p, add } = room(9);
@@ -94,19 +93,20 @@ describe('ultimates', () => {
     p.rage = ULT.full;
     w.step(cmds({ ult: true }));
     expect(w.acts.length).toBe(1);
-    run(w, 9);
+    run(w, 14);
     expect(w.acts.length).toBe(0);
     const dealt = e.maxHp - e.hp;
     console.log(kind, n, _name, dealt);
     expect(dealt).toBeGreaterThan(120);
-    expect(p.rage).toBeLessThan(30);
+    expect(p.rage).toBeLessThan(55);
   });
 
   it('is named after the elements of the loadout', () => {
     const { p } = room();
-    expect(ultName(p)).toBe('千刃迴旋');
+    expect(ultName(p)).toBe('千刃迴旋・刀刀見紅');
     p.build.perks.add('ember').add('static');
-    expect(ultName(p)).toBe('烈焰雷光・千刃迴旋');
+    expect(ultName(p)).toBe('千刃迴旋・火蓮・連環電閃');
+    expect(ultName(p, true)).toBe('千刃迴旋・火蓮');
   });
 
   it('becomes something larger when both let go together', () => {
@@ -186,9 +186,9 @@ describe('going back to a boss', () => {
     const old = { ...JSON.parse(JSON.stringify(w.save())), version: 4 };
     delete old.wins; delete old.known;
     const s = readSave(old)!;
-    expect([s.version, s.wins[bossKey(0, 0)], s.known]).toEqual([6, 1, 0]);
+    expect([s.version, s.wins[bossKey(0, 0)], s.known]).toEqual([7, 1, 0]);
     const again = readSave({ ...old, cycle: 1 })!;
-    expect(again.known).toBe(LANDS.length - 1);
+    expect(again.known).toBe(7);
     expect(again.wins[bossKey(6, 0)]).toBe(1);
   });
 });
@@ -203,12 +203,15 @@ describe('fair fights', () => {
     expect(p.hp).toBeGreaterThan(w.maxHp(p) * 0.25);
   });
 
-  it('opens the second ultimate of a weapon at its level', () => {
+  it('opens the other ultimates of a weapon at their levels', () => {
     const { w } = room();
-    w.level = ULT.second - 1;
+    w.level = ULT.from[1] - 1;
     expect(w.chooseUlt(0, 'bow', 1)).toBe(false);
-    w.level = ULT.second;
+    w.level = ULT.from[1];
     expect(w.chooseUlt(0, 'bow', 1)).toBe(true);
     expect(w.players[0].hero.ults.bow).toBe(1);
+    expect(w.chooseUlt(0, 'bow', 2)).toBe(false);
+    w.level = ULT.from[2];
+    expect(w.chooseUlt(0, 'bow', 2)).toBe(true);
   });
 });

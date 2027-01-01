@@ -3,7 +3,7 @@ import {
   ATTACKS, COOP_COUNT, BLOOM, DROPS, ENEMIES, LEASH, PICKUP, PLAYER, REST_HEAL, REST_TIME,
   SPAWN_GAP, SPAWN_TIME, STEP, WAVE, WAVES, WAVE_GROWTH, WAVE_LEVEL,
 } from '../data/tuning';
-import { bodyOf, BOSSES } from '../data/bosses';
+import { bodyOf, BOSSES, TRIO } from '../data/bosses';
 import type { FeatId } from '../data/joy';
 import { BOSS, bossHealth, foeScale, HARD, tempo } from '../data/land';
 import { GROWTH, grown, UPGRADE, VISIT, salvageValue, upgradeCost } from '../data/gear';
@@ -25,6 +25,7 @@ import { castUlt, gainRage, type Act } from './ults';
 import { ULT } from '../data/ults';
 import type {
   Ally, Beam, Block, BlockKind, Bloom, BossId, Command, Enemy, EnemyKind, Field, FieldKind, GameEvent, GearSlot, Hero, Item, Loot, Mine, Phase, Pickup, Player, Ring, School, Shot, SkillId, Spell, Zone, WeaponKind,
+  Rope,
 } from './types';
 
 const TAU = Math.PI * 2;
@@ -53,7 +54,7 @@ function newPlayer(id: 0 | 1, at: Point, hero: Hero, hand: 0 | 1 = 0): Player {
     facing: id === 0 ? 0 : Math.PI, moving: false, heading: 0,
     hp: PLAYER.hp, stamina: PLAYER.stamina, staminaWait: 0, mana: PLAYER.mana, potions: PLAYER.potions,
     rage: 0, lock: -1, hero, hand, level: 1, xp: 0, sparks: 0, visitor: false, build: buildOf(hero, hand), weapon: (hand ? hero.gear.off : hero.gear.main).kind!,
-    cools: {}, fury: 0, stone: 0, wind: 0, shield: 0, shieldT: 0, ward: 0, spree: 0, spreeT: 0, stars: 0, count: 0, sure: 0, eager: 0, pressing: false, slam: null,
+    cools: {}, fury: 0, stone: 0, wind: 0, shield: 0, shieldT: 0, ward: 0, spree: 0, spreeT: 0, stars: 0, count: 0, sure: 0, deadly: 0, eager: 0, pressing: false, slam: null,
     whirl: 0, gale: 0, ambush: 0, saver: 0, swing: 0, swingDur: 0, combo: 0, comboWait: 0, swingHits: [], kick: 0, kicked: false, shot: 0, shotDur: 1,
     dodge: 0, dodgeDir: 0, invuln: 0, air: 0, airTime: 1, thrown: null, safeX: x, safeY: y, using: false, downed: false, riding: false, shaken: 0, afloat: false, pricked: 0, gait: 0, revive: 0, reviving: false,
     stats: { kills: 0, damage: 0, revives: 0, downs: 0 },
@@ -89,6 +90,11 @@ export class World {
   drift: { dir: number; speed: number; t: number } | null = null;
   /** Seconds of darkness left. */
   gloom = 0;
+  /** Seconds left in which every direction is the wrong one. */
+  mirror = 0;
+  ropes: Rope[] = [];
+  /** Which of several bosses is doing something big at the moment, or -1. */
+  turn = -1;
   /** Ultimates that are still going on. */
   acts: Act[] = [];
   /** What makes a repeated boss fight harder. */
@@ -228,6 +234,9 @@ export class World {
     this.mines = [];
     this.drift = null;
     this.gloom = 0;
+    this.mirror = 0;
+    this.ropes = [];
+    this.turn = -1;
     this.seal = null;
     this.scorch = [0, 0];
     this.minds.clear();
@@ -240,6 +249,7 @@ export class World {
     this.beams = this.beams.filter(others);
     this.fields = this.fields.filter(others);
     this.zones = this.zones.filter(others);
+    this.ropes = this.ropes.filter(others);
     this.shots = this.shots.filter((s) => s.owner !== -1);
   }
 
@@ -279,6 +289,7 @@ export class World {
     this.rings = this.rings.filter((o) => o.r < o.max && alive.has(o.owner));
     this.beams = this.beams.filter((o) => o.t < o.dur && alive.has(o.owner));
     this.fields = this.fields.filter((o) => o.t < o.dur && alive.has(o.owner));
+    this.ropes = this.ropes.filter((o) => o.t < o.dur && alive.has(o.owner));
 
     if (this.phase === 'fight' && !this.queue.length && !this.enemies.length) this.endWave();
   }
@@ -417,7 +428,7 @@ export class World {
       target: 0, retarget: 0, dir: 0, ax: x, ay: y, sx: x, sy: y,
       strafe: this.random() < 0.5 ? 1 : -1,
       level: 1, size: 1, power: 1, name: '', awake: true, pack: -1, homeX: x, homeY: y, steady: 0, burn: 0, burnBy: 0, poison: 0, poisonBy: 0, chill: 0, ice: 0, marked: 0, task: -1,
-      stage: 0, z: 0, hidden: false, guard: 0, skirt: 0, bored: 0,
+      stage: 0, z: 0, hidden: false, guard: 0, down: 0, falls: 0, skirt: 0, bored: 0,
       role: '', kin: -1, calm: 0, heat: 0, traits: [], trick: 0, calls: 0, furious: false, shell: 0, shellMax: 0, open: 0, soft: 1, baseHp: 0,
     };
     this.enemies.push(e);
@@ -432,7 +443,7 @@ export class World {
     p.comboWait = tick(p.comboWait);
     p.staminaWait = tick(p.staminaWait);
     for (const id in p.cools) p.cools[id as SkillId] = tick(p.cools[id as SkillId]!);
-    for (const k of ['gale', 'ambush', 'saver', 'fury', 'stone', 'wind', 'ward', 'spreeT', 'shieldT', 'sure', 'shot', 'shaken', 'pricked'] as const) p[k] = tick(p[k]);
+    for (const k of ['gale', 'ambush', 'saver', 'fury', 'stone', 'wind', 'ward', 'spreeT', 'shieldT', 'sure', 'deadly', 'shot', 'shaken', 'pricked'] as const) p[k] = tick(p[k]);
     if (p.shieldT === 0) p.shield = 0;
     if (p.spreeT === 0) p.spree = 0;
     // A press that comes a little early is not lost.
@@ -448,8 +459,9 @@ export class World {
     if (p.build.perks.has('regrow')) p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * 0.007 * STEP);
 
     const len = hypot(c.mx, c.my);
-    const mx = len > 1 ? c.mx / len : c.mx;
-    const my = len > 1 ? c.my / len : c.my;
+    const way = (len > 1 ? 1 / len : 1) * (this.mirror > 0 ? -1 : 1);
+    const mx = c.mx * way;
+    const my = c.my * way;
     const wantsMove = len > 0.15;
 
     if (c.potion && p.potions > 0 && p.hp < this.maxHp(p) && this.mayDrink(p)) {
@@ -563,6 +575,8 @@ export class World {
   canRide(_p: Player): boolean { return false; }
   floats(_p: Player): boolean { return false; }
   protected leap(_p: Player): number { return 1; }
+  /** Share of a blow that reaches somebody who cannot be thrown off, or 0 for everybody else. */
+  protected steady(_p: Player): number { return 0; }
   protected mayDrink(_p: Player): boolean { return true; }
   /** Something a hero has done. */
   feat(_p: Player, _id: FeatId, _n = 1) {}
@@ -736,7 +750,35 @@ export class World {
     this.acts = this.acts.filter((act) => !act.over);
   }
 
+  /** Ropes pull a little, and tear when somebody runs far enough. */
+  private stepRopes() {
+    this.mirror = tick(this.mirror);
+    for (const o of this.ropes) {
+      o.t += STEP;
+      const p = this.players[o.who];
+      const mate = o.to === undefined ? null : this.players[o.to];
+      if (!p.active || p.downed || (mate && (!mate.active || mate.downed))) { o.t = o.dur; continue; }
+      if (mate) { o.x = mate.x; o.y = mate.y; }
+      if (dist(p, o) > o.need) {
+        o.t = o.dur;
+        this.events.push({ type: 'evade', x: p.x, y: p.y, player: p.id }, { type: 'burst', x: (p.x + o.x) / 2, y: (p.y + o.y) / 2, r: 18 });
+        continue;
+      }
+      if (o.t >= o.dur) {
+        this.events.push({ type: 'zap', points: [{ x: o.x, y: o.y - 8 }, { x: p.x, y: p.y - 8 }] });
+        for (const q of mate ? [p, mate] : [p]) this.hurtPlayer(q, o.damage, o, 0, true);
+        continue;
+      }
+      if (mate || p.dodge > 0) continue;
+      const a = angleTo(p, o);
+      p.x += cos(a) * 26 * STEP;
+      p.y += sin(a) * 26 * STEP;
+      this.contain(p, PLAYER.radius, p.air > 0);
+    }
+  }
+
   private stepBlocks() {
+    this.stepRopes();
     this.gloom = tick(this.gloom);
     for (const b of this.blocks) {
       b.t += STEP;
@@ -986,9 +1028,9 @@ export class World {
     return true;
   }
 
-  /** Which of the two ultimates a kind of weapon uses. The second one opens later. */
-  chooseUlt(id: 0 | 1, weapon: WeaponKind, n: 0 | 1): boolean {
-    if (n && this.players[id].level < ULT.second) return false;
+  /** Which of the three ultimates a kind of weapon uses. Two of them open later. */
+  chooseUlt(id: 0 | 1, weapon: WeaponKind, n: 0 | 1 | 2): boolean {
+    if (this.players[id].level < ULT.from[n]) return false;
     this.players[id].hero.ults[weapon] = n;
     return true;
   }
@@ -1097,7 +1139,7 @@ export class World {
     }
     const mate = this.players[p.id === 0 ? 1 : 0];
     const paired = mate.active && !mate.downed && dist(p, mate) < 130 && (p.build.perks.has('bond') || mate.build.perks.has('bond'));
-    damage *= (1 - p.build.armor / 100) * (p.stone > 0 ? STONE.share : 1) * (paired ? 0.88 : 1) * (1 - this.boost.armor);
+    damage *= (1 - p.build.armor / 100) * (this.steady(p) || 1) * (p.stone > 0 ? STONE.share : 1) * (paired ? 0.88 : 1) * (1 - this.boost.armor);
     if (p.build.perks.has('aegis')) {
       const taken = Math.min(p.mana, damage * 0.3);
       p.mana -= taken;
@@ -1122,7 +1164,7 @@ export class World {
       this.events.push({ type: 'saved', player: p.id });
     }
     p.hp = Math.max(0, p.hp - damage);
-    if (damage > 0) { this.unseat(p, 3); if (this.phase === 'fight') { this.bruised[p.id] = true; bitten(this, p); } }
+    if (damage > 0) { if (!this.steady(p)) this.unseat(p, 3); if (this.phase === 'fight') { this.bruised[p.id] = true; bitten(this, p); } }
     p.invuln = Math.max(p.invuln, PLAYER.hurtInvuln + p.build.grace / 100);
     if (p.build.perks.has('frostskin')) for (const e of this.enemies) if (!this.untouchable(e) && dist(p, e) < 85) this.chill(e, 2);
     if (p.build.perks.has('thorns')) {
@@ -1225,7 +1267,7 @@ export class World {
     if (school === 'magic' && b.perks.has('overflow') && by.mana > this.maxMana(by) * 0.7) bonus *= 1.15;
     if (heavy) bonus *= 1 + b.heavy / 100;
     if (e.marked > 0) bonus *= 1.12;
-    const sure = hit.sure || (by.sure > 0 && school !== 'none');
+    const sure = hit.sure || ((by.sure > 0 || by.deadly > 0) && school !== 'none');
     if (sure) by.sure = 0;
     const chance = (b.crit + WEAPONS[by.weapon].crit) / 100;
     const crit = sure || (school !== 'none' && this.random() < chance);
@@ -1322,8 +1364,15 @@ export class World {
     // A boss never skips one of its stages.
     const next = e.boss && !e.role && BOSSES[e.boss].stages[e.stage + 1];
     if (next && next.at > 0) damage = Math.min(damage, Math.max(1, Math.ceil(e.hp - e.maxHp * next.at)));
+    // One of three that falls while another stands will be helped up.
+    const trio = !!e.boss && !e.role && !!BOSSES[e.boss].trio;
+    if (trio && damage >= e.hp && e.falls < TRIO.times && this.lords.some((o) => o !== e && o.down === 0)) {
+      damage = Math.max(1, e.hp - 1);
+      e.down = TRIO.wait;
+      e.falls++;
+    }
     // With this mark a boss gets up once more.
-    if (e.boss && !e.role && e.calls === 0 && this.marks.has('again')) damage = Math.min(damage, Math.max(1, e.hp - 1));
+    if (e.boss && !e.role && !trio && e.calls === 0 && this.marks.has('again')) damage = Math.min(damage, Math.max(1, e.hp - 1));
     const dealt = Math.min(e.hp, damage);
     if (!burn && by.build.perks.has('drain') && !by.downed) by.hp = Math.min(this.maxHp(by), by.hp + dealt * 0.012);
     e.hp -= damage;
@@ -1350,6 +1399,8 @@ export class World {
       if (e.kind === 'puff') this.pop(e, by);
       if (e.traits.length) lastWords(this, e);
       this.killed(e);
+      // The last of three takes along those who lie on the ground.
+      if (trio && !this.lords.some((o) => o.down === 0)) for (const o of this.lords) { o.hp = 0; this.events.push({ type: 'die', x: o.x, y: o.y, kind: o.kind }); this.killed(o); }
       return;
     }
     if (heavy && stats.staggers && e.size <= 1 && e.state !== 'leap' && e.steady === 0) {
@@ -1441,6 +1492,9 @@ export class World {
       else if (e.kind === 'moth') this.thinkMoth(e, target);
       else if (e.kind === 'imp') this.thinkImp(e, target);
       else if (e.kind === 'gaze') this.thinkGaze(e, target);
+      else if (e.kind === 'cog') this.thinkCog(e, target);
+      else if (e.kind === 'sign') this.thinkSign(e, target);
+      else if (e.kind === 'ray') this.thinkRay(e, target);
       else this.thinkWisp(e, target);
     } else if (!target && e.state === 'move') this.idle(e);
     e.x += e.kx * STEP;
@@ -1774,6 +1828,73 @@ export class World {
     } else if (e.state === 'recover' && e.t === 0) e.state = 'move';
   }
 
+  /** Clockwork: wound up, it runs straight ahead, turns by a quarter and runs again. */
+  private thinkCog(e: Enemy, p: Player) {
+    const s = ENEMIES.cog;
+    const a = ATTACKS.cog;
+    const toward = angleTo(e, p);
+    const aim = (dir: number, time: number) => {
+      e.dir = dir;
+      this.begin(e, 'wind', time);
+      this.zones.push({ owner: e.id, shape: 'line', x: e.x, y: e.y, r: a.width * e.size, angle: dir, len: a.speed * a.dash + 12, t: 0, dur: time + a.dash });
+    };
+    if (e.state === 'move') {
+      this.hover(e, p, 70, 150);
+      if (e.cool === 0 && dist(e, p) < a.trigger) { e.ax = a.times + (e.size > 1 ? 1 : 0); aim(toward, s.wind); }
+    } else if (e.state === 'wind' && e.t === 0) {
+      this.begin(e, 'leap', a.dash);
+      this.events.push({ type: 'charge', x: e.x, y: e.y });
+    } else if (e.state === 'leap') {
+      e.x += cos(e.dir) * a.speed * STEP;
+      e.y += sin(e.dir) * a.speed * STEP;
+      for (const q of this.players) if (dist(q, e) < a.width * e.size + 3) this.hurtPlayer(q, s.damage * e.power, { x: e.x - cos(e.dir) * 9, y: e.y - sin(e.dir) * 9 }, 180);
+      if (e.t > 0) return;
+      // It only knows quarters of an hour, and takes the one that leads closer.
+      const side = sin(toward - e.dir) >= 0 ? 1 : -1;
+      if (--e.ax > 0) aim(e.dir + (side * Math.PI) / 2, s.wind * 0.72);
+      else this.rest(e, s.recover, s.cool);
+    } else if (e.state === 'recover' && e.t === 0) e.state = 'move';
+  }
+
+  /** A shop sign that is still lit. Its light falls in a cross and turns. */
+  private thinkSign(e: Enemy, p: Player) {
+    const s = ENEMIES.sign;
+    const a = ATTACKS.sign;
+    if (e.state === 'move') {
+      this.hover(e, p, 70, 120);
+      if (e.cool > 0 || dist(e, p) > 170) return;
+      e.dir = angleTo(e, p);
+      this.begin(e, 'wind', s.wind);
+      const spin = this.random() < 0.5 ? a.turn : -a.turn;
+      const arms = e.size > 1 ? 4 : 2;
+      for (let i = 0; i < arms; i++) this.beams.push({ owner: e.id, x: e.x, y: e.y, angle: e.dir + 0.5 * Math.sign(-spin) + (i / arms) * TAU, spin, len: a.len, t: 0, warn: s.wind, dur: s.wind + 1.35, damage: Math.round(s.damage * e.power) });
+    } else if (e.state === 'wind' && e.t === 0) this.rest(e, s.recover, s.cool);
+    else if (e.state === 'recover' && e.t === 0) e.state = 'move';
+  }
+
+  /** Glides past and leaves stars behind that come down a moment later. */
+  private thinkRay(e: Enemy, p: Player) {
+    const s = ENEMIES.ray;
+    const a = ATTACKS.ray;
+    if (e.state === 'move') {
+      this.hover(e, p, 110, 170);
+      if (e.cool > 0 || dist(e, p) > a.trigger) return;
+      // Not at the player but right past.
+      e.dir = angleTo(e, p) + 0.22 * e.strafe;
+      this.begin(e, 'wind', s.wind);
+    } else if (e.state === 'wind' && e.t === 0) {
+      this.begin(e, 'leap', a.glide);
+      this.events.push({ type: 'charge', x: e.x, y: e.y });
+    } else if (e.state === 'leap') {
+      e.x += cos(e.dir) * a.speed * STEP;
+      e.y += sin(e.dir) * a.speed * STEP;
+      if (Math.floor(e.t / a.every) !== Math.floor((e.t + STEP) / a.every)) this.warnCircle(e, e.x, e.y, a.radius * e.size, a.wait, { boom: { damage: Math.round(s.damage * e.power), push: 130 } });
+      if (e.t > 0) return;
+      e.strafe = this.random() < 0.5 ? 1 : -1;
+      this.rest(e, s.recover, s.cool);
+    } else if (e.state === 'recover' && e.t === 0) e.state = 'move';
+  }
+
   /** Closes its eye, opens it somewhere closer, and sends out a wave. */
   private thinkGaze(e: Enemy, p: Player) {
     const s = ENEMIES.gaze;
@@ -1802,7 +1923,7 @@ export class World {
 
   /** Sends out a wave with openings in it. The first opening can be aimed. */
   addRing(e: Enemy, x: number, y: number, max: number, damage: number, speed: number = WAVE.speed, wait: number = WAVE.wait, turn = this.random() * TAU) {
-    this.rings.push({ id: this.nextId++, owner: e.id, x, y, r: 6, speed, max, damage: Math.round(damage), hits: [], wait, gaps: WAVE.gaps, turn, half: WAVE.half });
+    this.rings.push({ id: this.nextId++, owner: e.id, x, y, r: speed < 0 ? max : 6, speed, max: speed < 0 ? max + 1 : max, damage: Math.round(damage), hits: [], wait, gaps: WAVE.gaps, turn, half: WAVE.half });
   }
 
   addField(e: Enemy, kind: FieldKind, x: number, y: number, r: number, dur: number, damage: number) {
@@ -1817,6 +1938,8 @@ export class World {
         continue;
       }
       o.r += o.speed * STEP;
+      // One that closes in ends in the middle.
+      if (o.speed < 0 && o.r < 9) { o.r = o.max; continue; }
       for (const p of this.players) {
         if (o.hits.includes(p.id) || Math.abs(dist(p, o) - o.r) > 5) continue;
         // Whoever jumps, rolls or stands in an opening is done with this wave.
@@ -1983,6 +2106,13 @@ export class World {
       s.x += s.vx * STEP;
       s.y += s.vy * STEP;
       s.life -= STEP;
+      if (s.bounce) {
+        const f = this.field;
+        const far = dist(s, f);
+        const [nx, ny] = [(s.x - f.x) / far, (s.y - f.y) / far];
+        const out = s.vx * nx + s.vy * ny;
+        if (far > f.r - 5 && out > 0) { s.vx -= 2 * out * nx; s.vy -= 2 * out * ny; s.bounce--; }
+      }
       if (s.x < 8 || s.y < 8 || s.x > this.map.w - 8 || s.y > this.map.h - 8) s.life = 0;
       const wall = this.map.near(s.x, s.y).find((o) => !hollow(o) && !this.gone.has(o) && dist(o, s) < o.r - 2);
       if (wall) {
@@ -2020,6 +2150,7 @@ export class World {
         const dir = atan2(s.vy, s.vx);
         this.strike(e, by, s.damage, { school: s.school ?? 'ranged', heavy: !!s.heavy, dir, skill: s.skill });
         if (s.element === 'ice' && e.hp > 0) this.chill(e, 1);
+        if (s.toxic && e.hp > 0) { e.poison = POISON.time; e.poisonBy = by.id; }
         if (s.chain) this.arc(s, e, by);
         if (s.split) for (const turn of [-0.6, 0.6]) this.addShot(s.owner, s.x, s.y, dir + turn, 330, s.damage * 0.35, 0, { kind: 'arrow', life: 0.3, school: 'ranged', hits: [e.id], skill: true });
         if (s.pierce-- <= 0) { s.life = 0; break; }

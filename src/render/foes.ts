@@ -7,7 +7,7 @@ import { INK, pack, Pix, ramp, type Ramp } from './pix';
 export type Pose = 'move' | 'wind' | 'act';
 export const FOE_FRAMES = 4;
 /** Height of the feet inside each picture, as a share. */
-export const FOE_FOOT: Record<EnemyKind, number> = { moss: 0.92, thorn: 0.93, stump: 0.94, horn: 0.92, wisp: 0.8, sentry: 0.95, shade: 0.93, mimic: 0.93, crab: 0.92, prism: 0.78, moth: 0.74, imp: 0.93, gaze: 0.8, mite: 0.9, puff: 0.92, bat: 0.72, thief: 0.94, nest: 0.92, furnace: 0.95, egg: 0.92, totem: 0.95, arm: 0.95, boss: 0.95 };
+export const FOE_FOOT: Record<EnemyKind, number> = { moss: 0.92, thorn: 0.93, stump: 0.94, horn: 0.92, wisp: 0.8, sentry: 0.95, shade: 0.93, mimic: 0.93, crab: 0.92, prism: 0.78, moth: 0.74, imp: 0.93, gaze: 0.8, cog: 0.94, sign: 0.86, ray: 0.72, mite: 0.9, puff: 0.92, bat: 0.72, thief: 0.94, nest: 0.92, furnace: 0.95, egg: 0.92, totem: 0.95, arm: 0.95, boss: 0.95 };
 
 const WHITE = pack([255, 255, 255]);
 const EYE = pack([255, 214, 96]);
@@ -32,6 +32,12 @@ const COLOURS: Record<Biome, { slime: string; petal: string; bark: string; leaf:
   gloam: { slime: '#7a88e0', petal: '#d0a8ff', bark: '#5a5c90', leaf: '#7a9ae0', shell: '#4a4a98', flame: '#b8c8ff' },
   dark: { slime: '#5c4078', petal: '#c84ad8', bark: '#4a3c5a', leaf: '#6a4a80', shell: '#3c2c54', flame: '#d880f0' },
   blight: { slime: '#a8448c', petal: '#ff5a9a', bark: '#5c3c60', leaf: '#8a3c80', shell: '#6a2458', flame: '#ff8ad0' },
+  clock: { slime: '#e8b45a', petal: '#ff8a5a', bark: '#a87a4a', leaf: '#c8b070', shell: '#c08a3a', flame: '#ffe8a0' },
+  rust: { slime: '#b87a5a', petal: '#d85a3a', bark: '#7a5048', leaf: '#8a9070', shell: '#8a4a38', flame: '#ffb46a' },
+  neon: { slime: '#6a60c8', petal: '#ff5ac0', bark: '#5a5478', leaf: '#4ab0c0', shell: '#4a3c8a', flame: '#5af0ff' },
+  cotton: { slime: '#f4b8d8', petal: '#a8b8ff', bark: '#b890b8', leaf: '#ffd8e8', shell: '#c878b8', flame: '#fff0b8' },
+  comet: { slime: '#a8b8f8', petal: '#ffe08a', bark: '#7a84b8', leaf: '#c8d8ff', shell: '#5a68c0', flame: '#fff4c0' },
+  abyss: { slime: '#6a58c0', petal: '#d8a0ff', bark: '#4c4680', leaf: '#7a68c8', shell: '#3a2f80', flame: '#ffd890' },
 };
 
 export function foe(kind: EnemyKind, biome: Biome, pose: Pose, frame: number): Pix {
@@ -47,6 +53,9 @@ export function foe(kind: EnemyKind, biome: Biome, pose: Pose, frame: number): P
   if (kind === 'moth') return moth(ramp(c.slime), ramp(c.flame), pose, t);
   if (kind === 'imp') return imp(ramp(c.shell), ramp(c.flame), pose, t);
   if (kind === 'gaze') return gaze(ramp(c.petal), ramp(c.bark), pose, t);
+  if (kind === 'cog') return soldier(ramp(c.shell), ramp(c.petal), ramp(c.flame), pose, t);
+  if (kind === 'sign') return board(ramp(c.bark), ramp(c.petal), ramp(c.flame), pose, t);
+  if (kind === 'ray') return ray(ramp(c.shell), ramp(c.flame), pose, t);
   if (kind === 'mite') return mite(ramp(c.shell), ramp(c.petal), pose, t);
   if (kind === 'puff') return puff(ramp(c.petal), ramp(c.slime), pose, t);
   if (kind === 'bat') return bat(ramp(c.shell), ramp(c.flame), pose, t);
@@ -316,6 +325,79 @@ function imp(skin: Ramp, flame: Ramp, pose: Pose, t: number): Pix {
   for (let x = -3; x <= 6; x += 3) p.rect(cx + x, hy + 4, 2, 2, WHITE);
   if (pose === 'wind') { p.ball(cx, foot - 61, 8, 8, ramp('#ff7a30')); p.ball(cx, foot - 61, 4, 4, ramp('#fff0a0')); }
   return p.outline();
+}
+
+/** A tin soldier with a key in its back. */
+function soldier(metal: Ramp, coat: Ramp, glow: Ramp, pose: Pose, t: number): Pix {
+  const p = new Pix(84, 90);
+  const foot = 85;
+  const cx = 42;
+  const lean = pose === 'act' ? 7 : pose === 'wind' ? -3 : 0;
+  // The key turns all the time, and faster before it runs.
+  const turn = Math.abs(Math.cos(t * (pose === 'wind' ? 3 : 1))) * 9 + 2;
+  p.limb(cx - 12, foot - 36, cx - 22, foot - 37, 2.4, 2.4, glow);
+  for (const s of [-1, 1]) p.ball(cx - 25, foot - 37 + s * turn * 0.7, 4, turn * 0.6 + 1.6, glow, { keep: (x, y) => Math.hypot(x - cx + 25, y - foot + 37 - s * turn * 0.7) > 1.6 });
+  for (const s of [-1, 1]) { const k = pose === 'move' ? Math.sin(t) * 5 * s : s * 4; p.limb(cx + s * 6, foot - 20, cx + s * 7 + k, foot - 5, 4.4, 4, metal); p.ball(cx + s * 7 + k + 2, foot - 3, 7, 3.6, [INK, INK, metal[1]]); }
+  p.poly([[cx - 15 + lean, foot - 48], [cx + 15 + lean, foot - 48], [cx + 13, foot - 17], [cx - 13, foot - 17]], coat, (x) => 0.78 - (x - cx + 15) * 0.014);
+  p.rect(cx - 13, foot - 24, 27, 4, [INK, metal[0]][0]);
+  p.ball(cx, foot - 22, 3.4, 3, glow);
+  p.ball(cx + 2 + lean * 0.5, foot - 36, 7, 7, metal);
+  p.ball(cx + 2 + lean * 0.5, foot - 36, 5, 5, ramp('#fff6e0', 0.5));
+  const a = pose === 'move' ? t : -Math.PI / 2;
+  p.line(cx + 2 + lean * 0.5, foot - 36, cx + 2 + lean * 0.5 + Math.cos(a) * 4, foot - 36 + Math.sin(a) * 4, INK);
+  for (const s of [-1, 1]) {
+    const [hx, hy] = pose === 'act' ? [cx + 27, foot - 38 + s * 5] : pose === 'wind' ? [cx + s * 20, foot - 55] : [cx + s * 20, foot - 27 + Math.sin(t) * s * 5];
+    p.ball(cx + s * 15 + lean, foot - 45, 5.4, 5, glow);
+    p.limb(cx + s * 16 + lean, foot - 43, hx, hy, 3.6, 3.4, metal);
+    p.ball(hx, hy, 4.4, 4.4, metal);
+  }
+  const hx = cx + 1 + lean;
+  p.ball(hx, foot - 57, 11, 10, metal);
+  for (const x of [-3, 6]) { p.ball(hx + x, foot - 58, 3.4, 3.6, [INK, INK]); p.ball(hx + x, foot - 58, 2, 2.2, pose === 'move' ? [glow[4], glow[5]] : [ANGER, ANGER]); }
+  for (let i = 0; i < 4; i++) p.rect(hx - 4 + i * 4, foot - 51, 2, 3, INK);
+  // A cogwheel for a hat.
+  for (let i = -3; i <= 3; i++) p.rect(hx + i * 5 - 1, foot - 74 + Math.abs(i), 4, 5, glow[i % 2 ? 2 : 3]);
+  p.poly([[hx - 15, foot - 70], [hx + 15, foot - 70], [hx + 12, foot - 64], [hx - 12, foot - 64]], glow);
+  return p.outline();
+}
+
+/** The sign of a shop nobody has ever seen open. */
+function board(frame: Ramp, tube: Ramp, other: Ramp, pose: Pose, t: number): Pix {
+  const p = new Pix(92, 108);
+  const cx = 46;
+  const top = 14;
+  const sway = Math.sin(t) * 2;
+  const lit = pose === 'wind' ? [WHITE, WHITE, WHITE, WHITE, WHITE, WHITE] : pose === 'act' ? tube : Math.sin(t * 2) > -0.8 ? tube : frame;
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) p.ball(cx + s * 13 + sway * 0.3, top - 8 + i * 4, 1.8, 2.4, frame);
+  p.poly([[cx - 25 + sway, top], [cx + 25 + sway, top], [cx + 25 - sway, top + 66], [cx - 25 - sway, top + 66]], frame, (x) => 0.74 - (x - cx + 25) * 0.008);
+  p.poly([[cx - 20 + sway, top + 5], [cx + 20 + sway, top + 5], [cx + 20 - sway, top + 61], [cx - 20 - sway, top + 61]], [pack([26, 20, 44]), pack([34, 28, 56])]);
+  // Two eyes and a mouth, in glass tubes.
+  for (const s of [-1, 1]) { const [x, y] = [cx + s * 9, top + 21]; for (let a = 0; a < 6.3; a += 0.12) p.rect(x + Math.cos(a) * 6, y + Math.sin(a) * (pose === 'wind' ? 2.4 : 6), 2, 2, lit[4]); p.ball(x + 1, y, 2, pose === 'wind' ? 1 : 2.4, [lit[5], lit[5]]); }
+  for (let i = -11; i <= 11; i++) p.rect(cx + i, top + 40 + (pose === 'act' ? Math.abs(i % 6) - 3 : Math.cos(i * 0.2) * 5), 1, 2, other[4]);
+  for (const [x, y, w] of [[-13, 51, 9], [-1, 51, 5], [7, 51, 7], [-9, 56, 19]]) p.rect(cx + x, top + y, w, 1.6, other[i4(x)]);
+  // Bulbs run around its edge.
+  for (let i = 0; i < 26; i++) { const k = i / 26; const [x, y] = k < 0.25 ? [-22 + k * 176, 2] : k < 0.5 ? [22, 2 + (k - 0.25) * 248] : k < 0.75 ? [22 - (k - 0.5) * 176, 64] : [-22, 64 - (k - 0.75) * 248]; p.ball(cx + x, top + y, 1.7, 1.7, (i + Math.floor(t * 1.3)) % 3 ? other : [WHITE, WHITE]); }
+  for (let i = 0; i < 4; i++) { let [x, y] = [cx - 12 + i * 8, top + 66]; for (let k = 0; k < 5; k++) { const [nx, ny] = [cx - 12 + i * 8 + Math.sin(t + k + i) * 3, top + 70 + k * 4]; p.limb(x, y, nx, ny, 1.2, 1, i % 2 ? frame : tube); [x, y] = [nx, ny]; } }
+  return p.outline();
+}
+const i4 = (n: number) => 3 + (Math.abs(n) % 2);
+
+/** Flat as a kite, with a sky full of stars on its back. */
+function ray(skin: Ramp, star: Ramp, pose: Pose, t: number): Pix {
+  const p = new Pix(120, 86);
+  const [cx, cy] = [62, 36];
+  const flap = pose === 'act' ? -4 : pose === 'wind' ? -15 : Math.sin(t) * 10;
+  for (let k = 0, x = cx - 22, y = cy + 4; k < 9; k++) { const [nx, ny] = [cx - 22 - k * 4.4, cy + 4 + Math.sin(t + k * 0.6) * k * 0.7]; p.limb(x, y, nx, ny, 3 - k * 0.24, 2.6 - k * 0.24, skin); [x, y] = [nx, ny]; }
+  const speck = (x: number, y: number) => (hash(x >> 1, y >> 1, 21) > 0.955 ? 0.8 : 0);
+  p.poly([[cx + 22, cy - 2], [cx + 2, cy - 12], [cx - 24, cy - 26 + flap], [cx - 14, cy - 2]], skin, (x, y) => 0.56 + speck(x, y));
+  p.poly([[cx + 22, cy + 4], [cx + 6, cy + 14], [cx - 16, cy + 36 - flap], [cx - 20, cy + 6]], skin, (x, y) => 0.72 + speck(x, y));
+  p.ball(cx, cy + 1, 27, 12, skin, { bump: speck });
+  p.ball(cx + 4, cy + 7, 18, 5, star, { lift: -0.1 });
+  for (const s of [-1, 1]) p.limb(cx + 22, cy + 1 + s * 5, cx + 33, cy + 1 + s * 8, 3, 1.6, skin);
+  p.ball(cx + 17, cy - 3, 4, 4, [WHITE, WHITE]);
+  p.ball(cx + 18, cy - 3, 2.4, 2.8, pose === 'move' ? [INK, INK] : [ANGER, ANGER]);
+  for (const [x, y] of [[-6, -4], [4, -6], [-14, 1]]) { p.rect(cx + x - 2, cy + y, 5, 1, star[5]); p.rect(cx + x, cy + y - 2, 1, 5, star[5]); }
+  return p.outline(0.8);
 }
 
 /** An eye that left its owner. */

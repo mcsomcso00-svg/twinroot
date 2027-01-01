@@ -1,13 +1,12 @@
 // The bones of each land. Every element is built in its own way, so that no two lands can be walked alike:
 // tree rings, a maze on the sea floor, dunes and a city, islands in the sky, plates on lava, and caves.
 // Everything is first decided on a coarse grid and then turned into distances, which walls, holes and paint all share.
-import { WIDER } from '../data/land';
 import { atan2, cos, hypot, sin } from './exact';
 import { Near } from './near';
 import { hash, noise, rng } from './noise';
 import type { Bridge, FluidKind, Point } from './map';
 
-export type Style = 'plains' | 'rings' | 'maze' | 'city' | 'islands' | 'plates' | 'caves';
+export type Style = 'plains' | 'rings' | 'maze' | 'city' | 'islands' | 'plates' | 'caves' | 'gears' | 'market' | 'spiral';
 /** Ground that moves whoever stands on it: a current along its direction, quicksand towards its middle. */
 export interface Flow extends Point { kind: 'current' | 'quicksand'; r: number; dir: number }
 
@@ -123,6 +122,25 @@ export function shapeLand(plan: ShapePlan): Shape {
   const spans: [Point, Point][] = [];
   const edge = (p: Point) => Math.min(p.x, p.y, plan.w - p.x, plan.h - p.y);
 
+  /** Which islands get a bridge: enough to reach every one, and some more so there is a choice. */
+  const linkIsles = (isles: { x: number; y: number; r: number }[]): [Point, Point][] => {
+    const pairsOf: { a: (typeof isles)[number]; b: (typeof isles)[number]; far: number }[] = [];
+    isles.forEach((a, i) => { for (let k = i + 1; k < isles.length; k++) { const b = isles[k]; const far = gap(a, b) - a.r - b.r; if (far < 520) pairsOf.push({ a, b, far }); } });
+    pairsOf.sort((a, b) => a.far - b.far);
+    const group = new Map(isles.map((s, i) => [s, i]));
+    const linked: [Point, Point][] = [];
+    for (const { a, b, far } of pairsOf) {
+      const [ga, gb] = [group.get(a)!, group.get(b)!];
+      if (ga === gb && far >= 190) continue;
+      const close = (p: Point) => Math.abs(p.x - a.x) < 1500 && Math.abs(p.y - a.y) < 1500;
+      const free = !linked.some(([p, q]) => close(p) && crosses(a, b, p, q)) && isles.every((s) => s === a || s === b || !close(s) || segmentGap(s, a, b) > s.r * 0.9);
+      if (ga === gb ? !(free && rand() < 0.36) : !free && far < 400) continue;
+      linked.push([a, b]);
+      if (ga !== gb) for (const [s, g] of group) if (g === gb) group.set(s, ga);
+    }
+    return linked;
+  };
+
   // ---- one way of building for each land ----
 
   if (style === 'rings') {
@@ -193,7 +211,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       }
     }
     // Large chambers here and there, with a pillar of coral in some.
-    for (let k = 0; k < 26 * WIDER; k++) {
+    for (let k = 0; k < 26; k++) {
       const p = { x: ox + size * (1 + Math.floor(rand() * (nx - 2)) + 0.5), y: oy + size * (1 + Math.floor(rand() * (ny - 2)) + 0.5) };
       disc(p, 176 + rand() * 80);
       if (k % 3 === 0) disc(p, 46, k % 2 ? HOLE : SOLID);
@@ -206,7 +224,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       const from = index({ x: p.x + (lump(p.x, p.y) - 0.5) * 74, y: p.y + (lump(p.y + 500, p.x) - 0.5) * 74 });
       grid[i] = edge(p) < 40 ? SOLID : old[from];
     }
-    for (let k = 0; k < 900 * WIDER && flows.length < 46 * WIDER; k++) {
+    for (let k = 0; k < 900 && flows.length < 46; k++) {
       const x = 1 + Math.floor(rand() * (nx - 2));
       const y = 1 + Math.floor(rand() * (ny - 2));
       const flat = !!right[y * nx + x];
@@ -221,7 +239,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     const wall = plan.w * 0.5;
     const drift = noise(seed + 1, 700);
     const border = (y: number) => wall + (drift(0, y) - 0.5) * 520;
-    for (let k = 0; k < 900 * WIDER; k++) {
+    for (let k = 0; k < 900; k++) {
       const p = { x: rand() * wall * 1.1, y: 120 + rand() * (plan.h - 240) };
       if (p.x > border(p.y) - 170 || !away(p, 110)) continue;
       const r = 90 + rand() * 170;
@@ -264,8 +282,8 @@ export function shapeLand(plan: ShapePlan): Shape {
     const AROUND = 460;
     const around = new Near<(typeof isles)[number]>(AROUND);
     for (const s of isles) around.add(s, AROUND);
-    for (let k = 0; k < 5200 * WIDER; k++) {
-      const p = { x: 200 + rand() * (plan.w - 400), y: 200 + rand() * (plan.h - 400), r: k < 900 * WIDER ? 210 + rand() * 170 : 105 + rand() * 90 };
+    for (let k = 0; k < 5200; k++) {
+      const p = { x: 200 + rand() * (plan.w - 400), y: 200 + rand() * (plan.h - 400), r: k < 900 ? 210 + rand() * 170 : 105 + rand() * 90 };
       if (!isles.slice(0, places.length).every((q) => gap(p, q) > p.r + q.r + 62) || !around.at(p).every((q) => gap(p, q) > p.r + q.r + 62)) continue;
       isles.push(p);
       around.add(p, p.r + AROUND);
@@ -285,21 +303,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     }
     for (const s of places) disc(s, s.r + 10);
     // Bridges of light: enough to reach every island, and some more so there is a choice.
-    const pairsOf: { a: (typeof isles)[number]; b: (typeof isles)[number]; far: number }[] = [];
-    isles.forEach((a, i) => { for (let k = i + 1; k < isles.length; k++) { const b = isles[k]; const far = gap(a, b) - a.r - b.r; if (far < 520) pairsOf.push({ a, b, far }); } });
-    pairsOf.sort((a, b) => a.far - b.far);
-    const group = new Map(isles.map((s, i) => [s, i]));
-    const linked: [Point, Point][] = [];
-    for (const { a, b, far } of pairsOf) {
-      const [ga, gb] = [group.get(a)!, group.get(b)!];
-      if (ga === gb && far >= 190) continue;
-      const close = (p: Point) => Math.abs(p.x - a.x) < 1500 && Math.abs(p.y - a.y) < 1500;
-      const free = !linked.some(([p, q]) => close(p) && crosses(a, b, p, q)) && isles.every((s) => s === a || s === b || !close(s) || segmentGap(s, a, b) > s.r * 0.9);
-      if (ga === gb ? !(free && rand() < 0.36) : !free && far < 400) continue;
-      linked.push([a, b]);
-      if (ga !== gb) for (const [s, g] of group) if (g === gb) group.set(s, ga);
-    }
-    spans.push(...linked);
+    spans.push(...linkIsles(isles));
   } else if (style === 'plates') {
     // Cooled rock floats on what is below. The mountain in the middle is still awake.
     const size = 430;
@@ -338,7 +342,7 @@ export function shapeLand(plan: ShapePlan): Shape {
     disc(peak, 176, HOLE);
     // Two ways up to the crater.
     for (const a of [0.5, 0.5 + Math.PI]) strip({ x: peak.x + cos(a) * 200, y: peak.y + sin(a) * 200 }, { x: peak.x + cos(a) * 420, y: peak.y + sin(a) * 420 }, 50);
-    for (let k = 0; k < 240 * WIDER; k++) {
+    for (let k = 0; k < 240; k++) {
       const p = { x: rand() * plan.w, y: rand() * plan.h };
       if (gap(p, peak) > 1300 && away(p, 150)) { const r = 34 + rand() * 60; for (let i = 0; i < 4; i++) disc({ x: p.x + (rand() - 0.5) * r * 2, y: p.y + (rand() - 0.5) * r }, r * (0.45 + rand() * 0.4), SOLID); }
     }
@@ -362,6 +366,109 @@ export function shapeLand(plan: ShapePlan): Shape {
       const i = Math.min(ch - 1, Math.max(0, Math.floor(q.y / CELL / step))) * cw + Math.min(cw - 1, Math.max(0, Math.floor(q.x / CELL / step)));
       return edge(p) < 50 || rock[i] === 1;
     });
+  } else if (style === 'gears') {
+    // Wheels of brass hang over the works of a clock. The large ones have spokes, and some still turn.
+    const isles = places.map((p) => ({ x: p.x, y: p.y, r: p.r + 60, wheel: 0 }));
+    const AROUND = 700;
+    const around = new Near<(typeof isles)[number]>(AROUND);
+    for (const s of isles) around.add(s, AROUND);
+    for (let k = 0; k < 6400; k++) {
+      const p = { x: 180 + rand() * (plan.w - 360), y: 180 + rand() * (plan.h - 360), r: k < 1500 ? 310 + rand() * 210 : 110 + rand() * 90, wheel: 0 };
+      if (!around.at(p).every((q) => gap(p, q) > p.r + q.r + 46)) continue;
+      if (p.r > 300) p.wheel = 1 + Math.floor(rand() * 3);
+      isles.push(p);
+      around.add(p, AROUND);
+    }
+    paint(HOLE, () => true);
+    for (const s of isles) {
+      const teeth = Math.max(8, Math.round((s.r * TAU) / 104));
+      const turn = rand() * TAU;
+      const spokes = 5 + Math.floor(rand() * 3);
+      const far = s.r + 30;
+      for (let y = Math.max(0, Math.floor((s.y - far) / CELL)); y <= Math.min(H - 1, (s.y + far) / CELL); y++) for (let x = Math.max(0, Math.floor((s.x - far) / CELL)); x <= Math.min(W - 1, (s.x + far) / CELL); x++) {
+        const p = mid(y * W + x);
+        const d = gap(p, s);
+        const a = atan2(p.y - s.y, p.x - s.x) + turn;
+        if (d > s.r + (sin(a * teeth) > 0 ? 14 : -14)) continue;
+        // Between the spokes one can look down.
+        const cut = s.wheel === 1 && d > s.r * 0.4 && d < s.r * 0.72 && Math.abs(sin((a * spokes) / 2)) * d * (2 / spokes) > 40;
+        grid[y * W + x] = cut ? HOLE : s.wheel && d < s.r * 0.13 ? SOLID : OPEN;
+      }
+      if (s.wheel !== 2 || flows.length > 130) continue;
+      // This one turns, and takes along whoever stands on it.
+      const way = rand() < 0.5 ? 1 : -1;
+      const n = Math.floor((s.r * 0.62 * TAU) / 104);
+      for (let i = 0; i < n; i++) { const a = (i / n) * TAU; flows.push({ x: s.x + cos(a) * s.r * 0.62, y: s.y + sin(a) * s.r * 0.62, r: 58, dir: a + (way * Math.PI) / 2, kind: 'current' }); }
+    }
+    spans.push(...linkIsles(isles));
+  } else if (style === 'market') {
+    // Streets that somebody has dreamt: every corner is nearly a right angle, and the harbour runs through the middle.
+    let row = 0;
+    for (let y = 70; y < plan.h - 120; row++) {
+      const tall = 128 + Math.floor(hash(row, 1, seed) * 4) * 32;
+      let col = 0;
+      for (let x = 40 + hash(row, 2, seed) * 200; x < plan.w - 60; col++) {
+        const wide = 208 + Math.floor(hash(row, col + 9, seed) * 6) * 48;
+        const kind = hash(col, row, seed + 3);
+        if (kind > 0.93) box(x + 24, y + 16, wide - 48, tall - 32, HOLE);
+        else if (kind > 0.2) {
+          box(x, y, wide, tall, SOLID);
+          // An alley right through, or a yard behind the shops.
+          if (kind > 0.78) box(x + wide * 0.4, y, 56, tall, OPEN);
+          else if (kind > 0.6 && wide > 300 && tall > 150) { box(x + 40, y + 36, wide - 80, tall - 72, OPEN); box(x + wide * 0.5 - 28, kind > 0.69 ? y : y + tall - 48, 56, 48, OPEN); }
+        }
+        x += wide + 80 + Math.floor(hash(row, col, seed + 5) * 3) * 16;
+      }
+      // Every third street is a wide one, with stalls down its middle.
+      const broad = row % 3 === 1;
+      if (broad) for (let x = 120; x < plan.w - 160; x += 152) if (hash(row, x, seed + 6) < 0.62) box(x, y + tall + 92, 80, 32, SOLID);
+      y += tall + (broad ? 216 : 104);
+    }
+    const lean = noise(seed + 1, 560);
+    const old = grid.slice();
+    for (let i = 0; i < grid.length; i++) {
+      const p = mid(i);
+      const from = index({ x: p.x + (lean(p.x, p.y) - 0.5) * 420, y: p.y + (lean(p.y + 900, p.x) - 0.5) * 420 });
+      grid[i] = edge(p) < 40 ? SOLID : old[from];
+    }
+    const tide = noise(seed + 2, 420);
+    paint(HOLE, (p) => Math.abs(p.y - plan.h * 0.56 - sin((p.x / plan.w) * 5) * 260 - (tide(p.x, 0) - 0.5) * 420) < 96);
+  } else if (style === 'spiral') {
+    // Three arms of stardust turn into the middle. Nothing is between them but night.
+    const c = { x: plan.w * 0.5, y: plan.h * 0.5 };
+    const flat = plan.w / plan.h;
+    const APART = 940;
+    const twist = TAU / 3 / APART;
+    const ragged = noise(seed + 1, 170);
+    const lumps = noise(seed + 2, 120);
+    /** How far it is to the middle of the nearest arm. */
+    const off = (p: Point) => {
+      const [dx, dy] = [(p.x - c.x) / flat, p.y - c.y];
+      const d = hypot(dx, dy);
+      const a = atan2(dy, dx) / twist + d;
+      const n = a / APART;
+      return Math.abs(n - Math.round(n)) * APART;
+    };
+    const near = new Float32Array(W * H);
+    for (let i = 0; i < near.length; i++) near[i] = off(mid(i));
+    paint(HOLE, () => true);
+    paint(OPEN, (p, i) => edge(p) > 60 && near[i] < 178 + (ragged(p.x, p.y) - 0.5) * 190);
+    paint(SOLID, (p, i) => grid[i] === OPEN && near[i] < 120 && lumps(p.x, p.y) > 0.71);
+    for (let k = 0; k < 900; k++) {
+      const p = { x: 120 + rand() * (plan.w - 240), y: 120 + rand() * (plan.h - 240) };
+      const r = 60 + rand() * 70;
+      if (off(p) > 270 + r && away(p, r)) disc(p, r);
+    }
+    // Shortcuts from one arm to the next.
+    for (let k = 0; k < 400 && spans.length < 22; k++) {
+      const a = rand() * TAU;
+      const d = 620 + rand() * (plan.h * 0.5 - 900);
+      const at = (e: number): Point => ({ x: c.x + cos(a) * e * flat, y: c.y + sin(a) * e });
+      const home = d - (atan2(sin(a), cos(a)) / twist + d - Math.round((a / twist + d) / APART) * APART);
+      const [p, q] = [at(home), at(home + APART)];
+      if (off(p) > 30 || off(q) > 30 || edge(p) < 160 || edge(q) < 160 || spans.some(([s]) => gap(s, p) < 700)) continue;
+      spans.push([p, q]);
+    }
   }
 
   // ---- rivers, lakes and the places people go to ----
@@ -558,7 +665,7 @@ export function shapeLand(plan: ShapePlan): Shape {
       // What the new way has opened belongs to the rest from now on.
       for (const p of lead(mid(pocket[pocket.length >> 1]), null)) if (!seen[index(p)] && firm(index(p))) spread(index(p), seen);
       if (!seen[i]) spread(i, seen);
-    } else for (const c of pocket) for (const n of [c, c - 1, c + 1, c - W, c + W]) if (grid[n] === OPEN) grid[n] = style === 'plates' || style === 'islands' ? HOLE : SOLID;
+    } else for (const c of pocket) for (const n of [c, c - 1, c + 1, c - W, c + W]) if (grid[n] === OPEN) grid[n] = style === 'plates' || style === 'islands' || style === 'gears' || style === 'spiral' ? HOLE : SOLID;
   }
 
   // ---- distances ----

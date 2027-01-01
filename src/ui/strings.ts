@@ -6,8 +6,9 @@ import { boardOf, KEYS, type Act } from '../input/keys';
 import type { Biome } from '../sim/map';
 
 export const TEXT = {
+  zoom: (n: number) => `視野 ${n}%`,
   title: '雙根',
-  subtitle: '兩顆種子，七片大地',
+  subtitle: '兩顆種子，十片大地',
   player: ['玩家一', '玩家二'],
   open: '等待加入',
   wave: (n: number, total: number) => `第 ${n} / ${total} 波`,
@@ -34,8 +35,8 @@ export const TEXT = {
   newGameSure: '確定刪除？再按一次',
   steps: (way: string, steps: number) => (steps > 0 ? `${way} ${steps} 步` : '就在旁邊'),
   acts: {
-    fight: (n: string) => `淨化${n}`, cut: () => '割開下一個繭', hold: () => '點亮並守住潮燈', touch: (n: string) => `觸碰${n}`, catch: () => '追上月影兔',
-    break: () => '打碎熔爐', take: () => '找到下一朵餘光', bring: () => '把餘光帶到火盆', gate: (n: string) => `前往${n}`,
+    fight: (n: string) => `淨化${n}`, cut: () => '割開下一個繭', hold: () => '點亮並守住潮燈', touch: (n: string) => `觸碰${n}`, catch: (n: string) => (n === '流星' ? '站到金圈裡接流星' : '追上月影兔'),
+    break: () => '打碎熔爐', take: (n: string) => (n.includes('羊') ? '找到下一隻走失的羊' : '找到下一朵餘光'), bring: (n: string) => (n === '羊圈' ? '把羊帶回羊圈' : '把餘光帶到火盆'), gate: (n: string) => `前往${n}`,
   },
   lastRoot: (name: string) => `${name}開了，去打倒守在那裡的東西`,
   toGate: '這片大地已經淨化',
@@ -86,7 +87,7 @@ export const TEXT = {
   },
   tradePoor: '精華或背包空間不夠', tradeOut: '這一輪已經賣完',
   refill: '寶箱補貨了，全部可以再開一次',
-  newMount: (name: string) => `得到坐騎：${name}`, mountSub: (about: string, key: string) => `${about}\n按 ${key} 騎上去`,
+  newMount: (name: string) => `得到坐騎：${name}`, mountSub: (about: string, gives: string, key: string) => `${about}\n選用牠就有：${gives}　按 ${key} 騎上去`,
   newTitle: (name: string) => `新稱號「${name}」`, titleSub: '在背包的「收藏」裡掛上',
   newSkin: (name: string) => `新造型「${name}」`, skinSub: '在背包的「收藏」裡換上',
   secretHint: '隱藏任務',
@@ -189,6 +190,12 @@ export const REGIONS: Record<Biome, [string, string]> = {
   ember: ['鎔脈', '地面會發紅，別停下來'],
   dark: ['無光地', '有東西一直睜著眼'],
   blight: ['枯痂林', '這裡的花是餓的'],
+  clock: ['黃銅齒輪區', '永遠是四點五十九分'],
+  rust: ['生鏽區', '有東西還在滴答滴答'],
+  neon: ['霓虹街', '每一塊招牌都在看你'],
+  cotton: ['棉花夢', '踩下去是軟的'],
+  comet: ['彗星路', '腳印會發光一陣子'],
+  abyss: ['無聲星海', '這裡連回音都沒有'],
 };
 
 export const REWARDS: Record<Reward, string> = {
@@ -214,7 +221,7 @@ export const BOOK = {
   look: {
     kinds: { mount: '坐騎', skin: '造型', title: '稱號' },
     use: '使用', none: '不掛稱號', plain: '稱號收起來了', earned: '已得到', how: '怎麼得到', gives: '掛著的時候',
-    fromChest: '只有寶箱裡才找得到。寶庫的機會更大', notYet: '還沒有達成條件',
+    fromChest: '只有寶箱裡才找得到。寶庫的機會更大', fromLast: '打贏最後一片大地的終極 Boss，牠就會跟你走', riding: '騎著時', always: '選用時一直有效，不騎也算', notYet: '還沒有達成條件',
     rides: (name: string) => `選了${name}`, called: (name: string) => `從現在起叫你「${name}」`,
     speed: (n: number) => `比走路快 ${n}%`, howTo: (key: string) => `按 ${key} 上去或下來。攻擊、受傷會下來。`,
     onlyLook: '造型只換外表，能力照樣看裝備。', above: '會顯示在頭上，隊友也看得到。',
@@ -224,9 +231,9 @@ export const BOOK = {
       dance: (n) => `贏完跳舞 ${n} 次`, buy: (n) => `在商人那裡買 ${n} 次`, seal: (n) => `解開 ${n} 次 Boss 封印`, clean: (n) => `不受傷打贏 ${n} 個 Boss`, level: (n) => `等級 ${n}`, ride: (n) => `騎行 ${n} 秒`, jump: (n) => `跳 ${n} 次`, land: (n) => `走過 ${n} 片大地`,
     } as Record<FeatId, (n: number) => string>,
   },
-  ultsAbout: '打中敵人、挨打、完美閃避都會累積能量，滿了就能放。每種武器有兩個大招，選一個帶著。',
+  ultsAbout: '打中敵人、挨打、完美閃避都會累積能量，滿了就能放。每種武器有三個大招，選一個帶著。',
   ultNow: '使用中', ultHand: '手上', ultLocked: (n: number) => `等級 ${n} 解鎖`, ultPick: '選這個', ultPicked: (name: string) => `改用${name}`,
-  ultMix: '屬性加成', ultMixAbout: '法杖自帶屬性，裝備的特殊效果也算，最多同時兩種。',
+  ultMix: '屬性加成', ultPlain: '無屬性', ultMixAbout: '同一招，每種屬性的附加效果都不一樣。法杖自帶屬性，裝備的特殊效果也算，最多同時兩種，第二種六成力。',
   ultDuo: '雙根共鳴：兩個人在兩秒內先後放大招，會再炸出一次合體攻擊。',
   slots: { main: '武器一', off: '武器二', head: '頭', body: '身體', feet: '鞋', charm: '飾品', ring: '戒指', relic: '遺物' },
   level: (n: number) => `等級 ${n}`,
@@ -277,7 +284,7 @@ export const ATLAS = {
   counts: { sites: '古根', shrines: '神龕', chests: '寶箱', altars: '祭壇', hunts: '有名字的怪', sparks: '星露' },
   marks: { you: '你們', shrine: '神龕（可傳送）', site: '古根', gate: '大門', chest: '寶箱', altar: '祭壇', merchant: '商人', task: '目標', feature: '可以互動', folk: '村民・鐵匠' },
   go: (name: string) => `傳送到${name}`, here: '你們在這裡', far: '站到神龕旁邊才能傳送',
-  apart: '兩人都要站在神龕旁邊',
+  apart: '兩人都要站在神龕旁邊', me: '我在哪',
   pick: '選神龕', close: '關閉', explored: (n: number) => `已看過 ${n}%`,
 };
 
@@ -316,7 +323,7 @@ export const MENU = {
   lands: '選地圖・重打 Boss', landsSub: '去過的大地隨時可以回去。打倒過的 Boss 可以直接再挑戰，每贏一次就更強、多一種變化，掉的裝備也更好。',
   landNow: '你們在這裡', landLocked: '還沒去過', landGo: '前往這片大地', landWait: '戰鬥中或有人倒下時不能離開',
   notYet: '還沒打倒', fight: '挑戰', wins: (n: number) => `打倒 ${n} 次`, next: (n: number) => `下次等級 ${n}`, marks: '這次會有', beaten: (n: number, all: number) => `Boss ${n} / ${all}`,
-  online: '連線雙人', controls: '操作設定', help: '玩法說明', back: '返回', sound: '音效', music: '音樂', shake: '畫面震動', numbers: '傷害數字', on: '開', off: '關',
+  online: '連線雙人', controls: '操作設定', help: '玩法說明', back: '返回', sound: '音效', music: '音樂', zoom: '視野遠近', shake: '畫面震動', numbers: '傷害數字', on: '開', off: '關',
   keysTitle: '操作設定', keysSub: '點一個按鍵，再按下想用的新按鍵。Esc 取消。每個動作可以有兩個按鍵。',
   press: '按下新按鍵…', pressPad: '按下手把按鈕…', reset: '恢復預設', stick: '搖桿',
   swapped: (key: string, who: string, act: string) => `${key} 原本是${who}的「${act}」，兩個按鍵已經互換`,
@@ -339,6 +346,7 @@ export const HELP: { name: string; lines: string[] }[] = [
     '斷線了不用擔心：房主可以繼續玩，朋友會自動重新連上。',
     '手機：左半邊是搖桿，手指放哪裡就在哪裡。按住攻擊會一直打，往旁邊拖可以瞄準。',
     '手機的背包和地圖：點一下選取，再點一下或按下面的按鈕才會執行。',
+    '縮放：手機用兩指在畫面上張開或合攏，電腦用滑鼠滾輪。大地圖也一樣，放大後拖動就能看別的地方。',
   ] },
   { name: '戰鬥', lines: [
     '攻擊鍵按一下打一下，按住會一直打。弓和法杖按下就射，會自己追向附近的敵人。',
@@ -368,8 +376,8 @@ export const HELP: { name: string; lines: string[] }[] = [
   ] },
   { name: '大招', lines: [
     '左上角的長條是大招能量，滿了會發亮，按大招鍵放出來。',
-    '十二種武器各有兩個大招，第二個在等級 8 解鎖，在裝備畫面的「大招」頁選。',
-    '武器和裝備的屬性會改變大招：火會燒、冰會凍、雷會跳、毒會持續扣血、靈會替兩人補血。',
+    '十二種武器各有三個大招，第二個在等級 8、第三個在等級 20 解鎖，在裝備畫面的「大招」頁選。',
+    '每招在每種屬性下都有自己的附加效果，沒有屬性也有一種。裝備上有烈焰、寒霜、雷光、劇毒、靈息的特殊效果，大招就會帶那種屬性，最多兩種。',
     '兩個人在兩秒內先後放大招，會觸發「雙根共鳴」。',
   ] },
   { name: '魔法與技能', lines: [
@@ -380,17 +388,20 @@ export const HELP: { name: string; lines: string[] }[] = [
   ] },
   { name: '裝備', lines: [
     '八個位置，五種稀有度。綠色箭頭代表比身上的好。',
-    '傳說和遠古裝備帶有特殊效果；遺物的效果是固定的。',
+    '傳說和遠古裝備帶有特殊效果；遺物的效果是固定的。打倒 Boss 有機會掉出牠私藏的遠古寶藏，多一條加成；這次沒掉，下次機會更高。',
     '同一種套裝穿兩件、四件各有加成。',
     '背包可以放 320 件。造型、稱號和坐騎在「收藏」頁換，稱號會加能力。',
     '強化到 +5 和 +10 時會多一項屬性。鐵匠可以把舊武器重鑄到目前等級。',
   ] },
   { name: '大地', lines: [
     '每片大地找首領的方法都不同，看畫面上方的目標。',
-    '森林淨化三條根；巨木跟著蛛絲；海宮守住潮燈；古城依刻痕碰石柱；天島追月影兔；火山打碎熔爐；無光之根護送餘光。',
+    '森林淨化三條根；巨木跟著蛛絲；海宮守住潮燈；古城依刻痕碰石柱；天島追月影兔；火山打碎熔爐；無光之根護送餘光；鐘樓、夢街、星海各有更古怪的規矩。',
+    '第十片大地的最後，有三隻 Boss 一起等著你。三隻要差不多同時打倒，之後牠們會合體。',
     '去過的大地可以從 Esc 選單的「選地圖」隨時回去。',
     '海宮的水流會推著人走，古城的流沙會把人往中間吸。順著走省力，被吸住就翻滾出來。',
-    '寶箱每 15 分鐘重新裝滿一次，裡面可能有坐騎。八隻坐騎各有本領。',
+    '地圖可以放大縮小：打開地圖後用滾輪、+ / - 鍵或兩隻手指。在畫面上用滾輪或兩指，可以拉遠拉近鏡頭。',
+    '寶箱每 15 分鐘重新裝滿一次，裡面可能有坐騎。',
+    '每隻坐騎有一項騎著時的本領，還有一項加成。加成只要選用牠就有，走路和打 Boss 時也算。',
     '商人每 10 分鐘換一個地方，每人每次只能買兩件，第二件更貴。',
     '同一片大地的兩個人可以按「決鬥」切磋，對方答應才開始。輸了不會損失東西。',
     '有些人說的話聽起來怪怪的，不妨照做看看。',
@@ -410,5 +421,5 @@ export const ENDING = {
   ],
   onward: '繼續探索（Enter）',
   again: (n: number) => `開始新遊戲+${n}`,
-  note: '新遊戲+ 保留等級、裝備和技能，敵人接著你的等級往上長，掉落更好。第三輪打完大約 100 級。之後也能從 Esc 選單開始。',
+  note: '新遊戲+ 保留等級、裝備和技能，敵人接著你的等級往上長，掉落更好。第二輪打完大約 100 級。之後也能從 Esc 選單開始。',
 };

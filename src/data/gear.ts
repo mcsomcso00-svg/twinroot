@@ -127,10 +127,13 @@ export const SETS: Record<SetId, GearSet> = {
   night: { name: '無眠', colour: '#b79cff', two: { magic: 14 }, twoAbout: '魔法傷害 +14%', four: ['static', 'overflow'], fourStats: { magic: 16, area: 10 }, fourAbout: '靜電與滿溢，魔法傷害再 +16%，技能範圍 +10%' },
 };
 
+/** What a title or a mount adds, in words. */
+export const gains = (stats: Partial<Record<Stat, number>>) => (Object.entries(stats) as [Stat, number][]).map(([s, v]) => `${STATS[s].name} +${v}${STATS[s].percent ? '%' : ''}`);
+
 export const LOOT = {
   bag: 320,
   /** Chance that an enemy drops something, rolled for each player. Small ones use the second number. */
-  chance: [0.16, 0.06],
+  chance: [0.08, 0.03],
   weights: [54, 31, 12, 2.7, 0.3],
   /** Share of drops that are weapons. */
   weapons: 0.3,
@@ -142,6 +145,12 @@ export const LOOT = {
   life: 90,
   magnet: 58,
 };
+
+/**
+ * Treasure from long ago that only bosses carry, rolled for each player. Whoever leaves without one
+ * is luckier next time, and the very last fight always gives one.
+ */
+export const ANCIENT = { chance: 0.15, luck: 0.1, again: 0.03, /** Levels above the boss, and bonuses more than other gear of its rarity. */ levels: 2, extra: 1 };
 
 /** Every fifth upgrade also adds a new random bonus. */
 export const UPGRADE = { max: 10, stat: 0.05, bonusEvery: 5 };
@@ -163,6 +172,6 @@ export const grown = (level: number) => Math.min(level, GROWTH.soft) - 1 + Math.
 /** Enemies more than `free` levels below the players give less experience, down to a tenth. */
 export const LAGGING = { over: 1, free: 4, each: 0.12, least: 0.1 };
 export const XP: Record<EnemyKind, number> = {
-  moss: 6, thorn: 7, stump: 16, horn: 13, wisp: 10, sentry: 15, shade: 12, mimic: 13, crab: 13, prism: 14, moth: 12, imp: 12, gaze: 15,
+  moss: 6, thorn: 7, stump: 16, horn: 13, wisp: 10, sentry: 15, shade: 12, mimic: 13, crab: 13, prism: 14, moth: 12, imp: 12, gaze: 15, cog: 16, sign: 15, ray: 16,
   mite: 2, puff: 2, bat: 3, thief: 24, nest: 14, furnace: 40, egg: 1, totem: 2, arm: 4, boss: 60,
 };

@@ -36,6 +36,9 @@ const HOUSES: Build[] = [
   { shape: 'dome', walls: ['#9aa0cc', '#8c94c4', '#a8a8d4'], base: '#6c70a0', beam: '#5a5c90', roofs: ['#c8ccf0', '#b0b8e8', '#d0c8f0'], moss: '#8a90d0', glass: [220, 236, 255] },
   { shape: 'metal', walls: ['#6a5a60', '#5e5258', '#74625e'], base: '#4a4048', beam: '#3c343c', roofs: ['#8a4a3a', '#6a4a50', '#9a5a38'], moss: '#5a4a4a', glass: [255, 150, 60] },
   { shape: 'cap', walls: ['#d8c8d4', '#c8b8d0', '#e0d0c8'], base: '#5a4a74', beam: '#7a5a80', roofs: ['#8a4ab8', '#b04a90', '#5a5ac0'], moss: '#7a5ab0', glass: [170, 255, 220] },
+  { shape: 'gable', walls: ['#c89a5c', '#b88850', '#d0a878'], base: '#6a5444', beam: '#8a5a2c', roofs: ['#8a6a8a', '#6a7a88', '#a05a40'], moss: '#d8b060', glass: [255, 236, 150] },
+  { shape: 'flat', walls: ['#6a6490', '#78688c', '#5c6a94'], base: '#4a4668', beam: '#c8c0e0', roofs: ['#ff5ab8', '#3ab8c8', '#f0b84a'], moss: '#8a7ac0', glass: [255, 240, 170] },
+  { shape: 'dome', walls: ['#6a74c0', '#7a6cc8', '#5c80c4'], base: '#4a4c90', beam: '#383a78', roofs: ['#e8eaff', '#c8d4ff', '#ffe8b8'], moss: '#b8a8ff', glass: [255, 246, 190] },
 ];
 export function house(land: number, n: number): Pix {
   const b = HOUSES[land];
@@ -159,6 +162,23 @@ export function house(land: number, n: number): Pix {
     p.ball(cx + 41, line - 80, 4.4, 3, base);
   }
 
+  if (land === 7) {
+    // Every house has a clock, and all of them agree.
+    p.ball(cx, foot - 78, 15, 15, GOLD);
+    p.ball(cx, foot - 78, 12, 12, ramp('#fff6e0', 0.5));
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; p.rect(cx + Math.cos(a) * 9.6 - 0.5, foot - 78.5 + Math.sin(a) * 9.6, 2, 2, INK); }
+    p.limb(cx, foot - 78, cx + 3.6, foot - 73, 1, 1, [INK, INK]);
+    p.limb(cx, foot - 78, cx - 1, foot - 87, 0.9, 0.9, [INK, INK]);
+  }
+  if (land === 8) {
+    const rand = rng(90 + n);
+    for (const [x, y, w, h, colour] of [[wide - 4, 104, 22, 46, '#ff5ac0'], [-wide - 16, 88, 20, 32, '#5af0ff']] as const) {
+      const glow = ramp(colour, 0.5);
+      p.rect(cx + x - 2, foot - y - 2, w + 4, h + 4, glow[3]);
+      p.rect(cx + x, foot - y, w, h, pack([30, 24, 50]));
+      for (let i = 0; i < h / 3; i++) { const [sx, sy] = [cx + x + 3 + rand() * (w - 10), foot - y + 3 + rand() * (h - 9)]; p.rect(sx, sy, i % 2 ? 6 : 1, i % 2 ? 1 : 6, glow[5]); }
+    }
+  }
   // A lantern beside the door, growth at the feet, and a barrel at the largest house.
   p.limb(cx + 14, foot - 48, cx + 20, foot - 48, 1.2, 1.2, IRON);
   p.ball(cx + 20, foot - 42, 3.6, 4.4, ramp('#ffd06a'));
@@ -597,3 +617,64 @@ export const manaDrop = () => {
   return p.outline();
 };
 export const essenceGem = () => gem(ramp('#c77af0'), [[8, 1], [14, 8], [12, 16], [8, 20], [4, 16], [2, 8]], 17, 22);
+
+/** A clock on a post, without its hand: that one is drawn while it turns. */
+export function bigClock(done: boolean): Pix {
+  const p = new Pix(112, 172);
+  const [cx, cy, foot] = [56, 58, 166];
+  const metal = ramp(done ? '#ffcf60' : '#b0803c');
+  p.poly([[cx - 22, foot], [cx - 14, foot - 14], [cx + 14, foot - 14], [cx + 22, foot]], STONE);
+  p.limb(cx, foot - 12, cx, cy + 40, 8, 6, metal, (_, y) => (y % 13 === 0 ? -0.3 : 0));
+  for (const s of [-1, 1]) p.limb(cx, foot - 40, cx + s * 20, foot - 58, 3, 2, metal);
+  for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; p.ball(cx + Math.cos(a) * 48, cy + Math.sin(a) * 48, 4.4, 4.4, metal); }
+  p.ball(cx, cy, 48, 48, metal);
+  p.ball(cx, cy, 41, 41, ramp(done ? '#fffbe8' : '#e8dcc4', 0.5));
+  for (let i = 0; i < 60; i++) { const a = (i / 60) * Math.PI * 2; const big = i % 5 === 0; p.limb(cx + Math.cos(a) * (big ? 33 : 37), cy + Math.sin(a) * (big ? 33 : 37), cx + Math.cos(a) * 38.5, cy + Math.sin(a) * 38.5, big ? 1.4 : 0.5, big ? 1.4 : 0.5, [INK, INK]); }
+  p.ball(cx, cy, 4, 4, metal);
+  return p.outline();
+}
+
+/** A sheep that somebody is counting. */
+export function sheep(n: number, frame: number): Pix {
+  const p = new Pix(64, 56);
+  const foot = 51;
+  const step = frame ? 3 : -3;
+  const wool = ramp(['#fff6fa', '#ffd8e8', '#d8e4ff', '#fff0c8', '#dcf4e0'][n % 5], 0.7);
+  for (const [x, s] of [[20, 1], [27, -1], [38, 1], [44, -1]]) p.limb(x, foot - 12, x + step * s * 0.6, foot - 1, 2.2, 1.8, [INK, pack([70, 58, 86])]);
+  for (const [x, y, r] of [[20, 22, 10], [30, 18, 11], [41, 21, 10], [24, 27, 9], [37, 28, 9], [31, 26, 11]]) p.ball(x, foot - y + 3 - (frame ? 1 : 0), r, r * 0.86, wool, { bump: (px, py) => (hash(px >> 1, py >> 1, n) - 0.5) * 0.16 });
+  const face = ramp('#5a4a68');
+  p.ball(51, foot - 25, 7.4, 7.8, face);
+  p.limb(46, foot - 29, 41, foot - 27, 2.6, 1.6, face);
+  p.ball(49, foot - 33, 6, 4, wool);
+  p.rect(51, foot - 27, 4, 1, WHITE);
+  p.ball(55, foot - 22, 1.6, 1.2, ramp('#ff9ab8'));
+  return p.outline();
+}
+
+/** The fold in the middle of the market, seen from above. */
+export function fold(): Pix {
+  const p = new Pix(300, 210);
+  const [cx, cy] = [150, 112];
+  p.ball(cx, cy, 128, 76, ramp('#b8dc9a', 0.6), { bump: (x, y) => (hash(x >> 1, y >> 1, 5) - 0.5) * 0.2 });
+  for (let i = 0; i < 40; i++) { const a = hash(i, 1, 6) * 6.28; const d = Math.sqrt(hash(i, 2, 6)) * 0.86; p.ball(cx + Math.cos(a) * 120 * d, cy + Math.sin(a) * 70 * d, 2, 1.6, ramp(['#ffffff', '#ffb0d0', '#ffe88a'][i % 3])); }
+  const posts: [number, number][] = [];
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2 - Math.PI / 2; if (Math.abs(Math.cos(a)) < 0.3 && Math.sin(a) > 0) continue; posts.push([cx + Math.cos(a) * 130, cy + Math.sin(a) * 78]); }
+  posts.sort((a, b) => a[1] - b[1]);
+  for (const [x, y] of posts) for (const [u, v] of posts) if (Math.hypot(x - u, y - v) < 36 && x < u) for (const h of [9, 17]) p.limb(x, y - h, u, v - h, 1.8, 1.8, ramp('#f0dcc0'));
+  for (const [x, y] of posts) { p.limb(x, y, x, y - 23, 3, 2.6, ramp('#d8a878')); p.ball(x, y - 24, 3, 2.4, ramp('#fff0d8')); }
+  return p.outline(0.6);
+}
+
+/** A round floor of dark glass that looks at the sky. */
+export function starFloor(on: boolean): Pix {
+  const p = new Pix(260, 190);
+  const [cx, cy] = [130, 95];
+  p.ball(cx, cy + 5, 122, 82, STONE);
+  p.ball(cx, cy, 120, 80, ramp(on ? '#5a68c8' : '#363a74', 0.6), { bump: (x, y) => (hash(x, y, 8) > 0.988 ? 1 : 0) });
+  const line = pack(on ? [255, 240, 170] : [130, 140, 210]);
+  for (const k of [0.94, 0.62, 0.3]) for (let a = 0; a < 6.283; a += 0.008) p.set(cx + Math.cos(a) * 120 * k, cy + Math.sin(a) * 80 * k, line);
+  const stars = [[-0.6, -0.3], [-0.28, -0.5], [0.05, -0.34], [0.3, -0.05], [0.18, 0.36], [0.62, 0.42], [0.72, -0.02]];
+  stars.forEach(([x, y], i) => { const next = stars[i + 1]; if (next) p.line(cx + x * 120, cy + y * 80, cx + next[0] * 120, cy + next[1] * 80, line); });
+  for (const [x, y] of stars) { p.ball(cx + x * 120, cy + y * 80, 4, 3.4, ramp('#fff0a8', 0.5)); p.ball(cx + x * 120, cy + y * 80, 1.6, 1.4, [WHITE, WHITE]); }
+  return p.outline();
+}

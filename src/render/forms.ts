@@ -255,6 +255,66 @@ export const BODIES: Record<BossId, Body[]> = {
       before: (p, { cx, foot, t, pose }) => { for (let i = 0; i < 7; i++) { const u = i / 3 - 1; p.limb(cx + u * 16, foot - 18, cx + u * 74, foot - 2 + Math.sin(t + i), 7, 2, ramp('#3a1c38')); } maw(p, cx, foot - 42, 19, pose === 'act' ? 13 : 8, ramp('#a02858')); each((s) => flame(p, cx + s * 14, foot - 122, 26, 6, t + s, ramp('#ff4a8a'), ramp('#ffe0b0'))); },
     },
   ],
+  tick: [
+    {
+      dye: { hue: 0.04, pull: 0.6, sat: 1.2, val: 0.94 },
+      behind: (p, { cx, foot, t }) => each((s) => { for (let i = 0; i < 3; i++) { const [x, y, r] = [cx + s * (40 + i * 13), foot - 118 + i * 27, 19 - i * 4]; const metal = ramp(i % 2 ? '#c8783a' : '#e8b04a'); for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU + t * 0.17 * s; p.ball(x + Math.cos(a) * r, y + Math.sin(a) * r, 3.4, 3.4, metal); } p.ball(x, y, r, r, metal); p.ball(x, y, r * 0.4, r * 0.4, [INK, INK]); } }),
+      before: (p, { cx, foot, t }) => { const coil = ramp('#ffe6a0'); let [x, y] = [cx + 6, foot - 84]; for (let i = 1; i < 26; i++) { const a = i * 0.9; const [nx, ny] = [cx + 6 + Math.cos(a) * (5 + i * 0.9) + i, foot - 84 + Math.sin(a) * (4 + i * 0.4) + Math.sin(t) * i * 0.2]; p.limb(x, y, nx, ny, 1.5, 1.5, coil); [x, y] = [nx, ny]; } crack(p, [[cx - 20, foot - 146], [cx - 10, foot - 134], [cx - 17, foot - 122], [cx - 6, foot - 112]], [INK, INK, INK, INK, INK, INK]); },
+    },
+    {
+      dye: { hue: 0.64, pull: 0.85, sat: 0.85, val: 0.82 },
+      behind: (p, { cx, foot, t }) => { halo(p, cx, foot - 118, 78, 6, ramp('#a8c8ff')); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; spike(p, cx + Math.cos(a) * 66, foot - 118 + Math.sin(a) * 66, a + Math.PI, i % 3 ? 9 : 17, 3, ramp('#e8f2ff')); } p.limb(cx, foot - 118, cx + Math.cos(t) * 62, foot - 118 + Math.sin(t) * 62, 4, 1.4, ramp('#ffe6a0')); },
+      before: (p, { cx, foot }) => { stare(p, cx + 1, foot - 62, 7, pack([255, 226, 130])); each((s) => spike(p, cx + s * 24, foot - 160, -Math.PI / 2 + s * 0.5, 36, 7, ramp('#e8f2ff'))); },
+    },
+  ],
+  neon: [
+    {
+      dye: { hue: 0.52, pull: 0.55, sat: 1.2, val: 1.02 },
+      behind: (p, { cx, foot, t }) => { for (let i = 0; i < 9; i++) { const x = cx - 74 + i * 18; const y = foot - 128 - Math.sin((i / 8) * Math.PI) * 16 + Math.sin(t + i) * 2; if (i) p.line(x - 18, y, x, y, pack([60, 50, 90])); p.ball(x, y + 7, 7, 8, ramp(['#ff5a6a', '#ffe45a', '#5af0ff', '#ff8ae0'][i % 4], 0.5)); p.rect(x - 3, y - 1, 7, 2, INK); } },
+      before: (p, { cx, foot, t }) => { for (let i = 0; i < 11; i++) p.ball(cx - 48 + i * 9, foot - 34 + Math.sin(i * 0.6) * 6, 3, 3, (i + Math.floor(t * 1.3)) % 3 ? ramp('#ffe45a', 0.5) : [WHITE, WHITE]); },
+    },
+    {
+      dye: { hue: 0.76, pull: 0.85, sat: 1.25, val: 0.74 },
+      behind: (p, { cx, foot, t }) => { p.ball(cx - 6, foot - 88, 74, 66, ramp('#6a3ad0'), { bump: (x, y) => Math.sin(Math.hypot(x - cx + 6, y - foot + 88) * 0.34 - t) * 0.22 }); each((s) => wing(p, cx - 6 + s * 12, foot - 82, s, 96, 82, Math.sin(t) * 0.2, ramp('#ff5ac0'), ramp('#ffd8f4'), 5)); },
+      before: (p, { cx, foot, t }) => { for (const [x, y, r] of [[-44, 62, 6], [-22, 78, 7], [2, 66, 6], [-30, 46, 5], [22, 74, 5]]) stare(p, cx + x, foot - y + Math.sin(t + x) * 1.4, r, pack([255, 140, 240])); },
+    },
+  ],
+  red: [{
+    dye: { hue: 0.05, pull: 0.3, sat: 1.25, val: 1.02 },
+    behind: (p, { cx, foot, t }) => { for (let i = 0; i < 9; i++) flame(p, cx + (i - 4) * 14 - 6, foot - 84 + Math.abs(i - 4) * 10, 62 - Math.abs(i - 4) * 6, 12, t + i, ramp('#ff6a2a'), ramp('#ffe07a')); },
+    before: (p, { cx, foot }) => crack(p, [[cx - 30, foot - 84], [cx - 20, foot - 70], [cx - 26, foot - 56], [cx - 14, foot - 40]], ramp('#ffb04a')),
+  }],
+  green: [{
+    dye: { hue: 0.17, pull: 0.4, sat: 1.2, val: 1.08 },
+    behind: (p, { cx, foot, t }) => { halo(p, cx - 6, foot - 76, 72, 9, ramp('#ffd84a')); for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU + t * 0.16; p.ball(cx - 6 + Math.cos(a) * 68, foot - 76 + Math.sin(a) * 68, 9, 9, ramp('#ffe07a')); p.rect(cx - 9 + Math.cos(a) * 68, foot - 79 + Math.sin(a) * 68, 6, 6, INK); } },
+    before: (p, { cx, foot, t }) => { for (let i = 0; i < 7; i++) p.ball(cx - 36 + i * 12, foot - 5 - (i % 2) * 4, 8, 5, ramp('#ffd84a')); p.ball(cx - 6, foot - 30 + Math.sin(t), 5, 5, ramp('#ff5a4a')); },
+  }],
+  white: [{
+    dye: { hue: 0.75, pull: 0.55, sat: 1.4, val: 0.98 },
+    behind: (p, { cx, foot, t }) => { for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (i - 3) * 0.42; const [x, y] = [cx - 6 + Math.cos(a) * 76, foot - 72 + Math.sin(a) * 76 + Math.sin(t + i) * 3]; p.poly([[x - 9, y - 13], [x + 9, y - 13], [x + 9, y + 13], [x - 9, y + 13]], ramp('#f4ecff'), () => 0.8); p.rect(x - 6, y - 10, 12, 1.4, pack([110, 90, 220])); p.rect(x - 6, y + 8, 12, 1.4, pack([110, 90, 220])); } },
+    before: (p, { cx, foot }) => { for (const [x, y] of [[-16, 66], [2, 66], [-7, 48]]) p.ball(cx + x, foot - y, 4, 5, [INK, INK]); },
+  }],
+  triad: [
+    {
+      dye: { hue: 0.93, pull: 0.3, sat: 1.15, val: 1.02 },
+      behind: (p, { cx, foot, t }) => { for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + t * 0.08; const far = i % 2 ? 98 : 112; p.poly([[cx + Math.cos(a - 0.2) * 60, foot - 96 + Math.sin(a - 0.2) * 60], [cx + Math.cos(a) * far, foot - 96 + Math.sin(a) * far], [cx + Math.cos(a + 0.2) * 60, foot - 96 + Math.sin(a + 0.2) * 60]], ramp(i % 2 ? '#ff8ac8' : '#ffd0e8'), () => 0.7); } },
+      before: (p, { cx, foot, t }) => each((s) => p.ball(cx + s * 40, foot - 24 + Math.sin(t + s) * 2, 8, 8, ramp('#ff8ac8'))),
+    },
+    {
+      dye: { hue: 0.66, pull: 0.7, sat: 1.1, val: 0.8 },
+      behind: (p, { cx, foot, t }) => { each((s) => { wing(p, cx + s * 20, foot - 100, s, 128, 104, Math.sin(t) * 0.16, ramp('#4a4ad0'), ramp('#c8d0ff'), 6); }); halo(p, cx, foot - 106, 92, 5, ramp('#c8d0ff')); },
+      before: (p, { cx, foot }) => { const hot = ramp('#c8e0ff'); crack(p, [[cx - 40, foot - 112], [cx - 26, foot - 98], [cx - 36, foot - 80], [cx - 22, foot - 62], [cx - 34, foot - 42]], hot); stare(p, cx - 24, foot - 34, 7, pack([200, 220, 255])); },
+    },
+    {
+      dye: { hue: 0.98, pull: 0.6, sat: 1.3, val: 0.76 },
+      // Thirteen tiles that all wait for the same one.
+      behind: (p, { cx, foot, t }) => {
+        for (let i = 0; i < 9; i++) flame(p, cx + (i - 4) * 24, foot - 96 + Math.abs(i - 4) * 13, 92 - Math.abs(i - 4) * 9, 17, t + i, ramp('#c81a3a'), ramp('#ffb04a'));
+        for (let i = 0; i < 13; i++) { const a = -Math.PI / 2 + (i - 6) * 0.3; const [x, y] = [cx + Math.cos(a) * 118, foot - 92 + Math.sin(a) * 112 + Math.sin(t + i) * 3]; p.poly([[x - 9, y - 13], [x + 9, y - 13], [x + 9, y + 13], [x - 9, y + 13]], ramp('#fff4e0'), () => 0.82); p.rect(x - 9, y + 11, 18, 3, pack([40, 150, 90])); p.ball(x, y - 1, 4, 4, ramp(['#e0382c', '#1f9a54', '#3f7ad0'][i % 3])); }
+      },
+      before: (p, { cx, foot, pose }) => { maw(p, cx, foot - 34, 24, pose === 'act' ? 13 : 8, ramp('#8a1a34')); each((s) => stare(p, cx + s * 30, foot - 60, 6, pack([255, 220, 90]))); },
+    },
+  ],
 };
 
 /** Puts a later body together. The feet stay the given share down the first picture. */

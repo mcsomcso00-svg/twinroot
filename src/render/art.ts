@@ -17,7 +17,7 @@ import { mount } from './rides';
 import type { MountId } from '../data/joy';
 import type { LegendId } from '../data/secrets';
 import {
-  bath, beacon, bell, brazier, cage, cocoon, dew, digSpot, essenceGem, firefly, folk, glimmer, house, iceBlock, iceShot, kettle, manaDrop, meteor, pillar, raceStone, smith,
+  bath, beacon, bell, bigClock, fold, sheep, starFloor, brazier, cage, cocoon, dew, digSpot, essenceGem, firefly, folk, glimmer, house, iceBlock, iceShot, kettle, manaDrop, meteor, pillar, raceStone, smith,
   snare, sparkShot, spiritShot, totem, tower, treant, well,
 } from './places';
 import { block, bossShot, egg, falling, FALLING, helperTotem, limb, mine } from './props';
@@ -104,7 +104,9 @@ export function createArt(scene: Phaser.Scene) {
     for (let k = 0; k < 4; k++) add(`brazier${k}${n}`, brazier(k, n));
     for (let k = 1; k < 5; k++) add(`pillar${k}${n}`, pillar(k, !!n));
   }
-  for (let l = 0; l < 7; l++) for (let i = 0; i < 3; i++) add(`house${l}-${i}`, house(l, i));
+  for (let n = 0; n < 2; n++) { add(`bigclock${n}`, bigClock(!!n)); add(`starfloor${n}`, starFloor(!!n)); for (let k = 0; k < 5; k++) add(`sheep${k}${n}`, sheep(k, n)); }
+  add('fold', fold());
+  for (let l = 0; l < 10; l++) for (let i = 0; i < 3; i++) add(`house${l}-${i}`, house(l, i));
   for (let i = 0; i < 4; i++) add(`treant${i}`, treant(i, false));
   add('treantS', treant(0, true));
   add('cocoonC', cocoon(true, 0));

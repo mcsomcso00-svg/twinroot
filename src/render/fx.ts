@@ -112,6 +112,17 @@ export class Fx {
       if (this.lit) this.signal.oval(z.x, z.y, z.r, z.r, ink(0xff8a7a), 1, (a) => Math.sin((a + spin) * 8) > -0.4);
       return;
     }
+    if (z.shape === 'line' && z.tile) {
+      // It fills from its middle, like a tile being turned over.
+      const half = z.len / 2;
+      this.floor.strip(z.x, z.y, z.angle, z.len, z.r, (along, across, i, j) => {
+        const d = Math.max(Math.abs(along - half), Math.abs(across));
+        if (d > z.r - 2.4) return D.edge;
+        if (d > z.r - 5) return D.dark;
+        return Math.abs(d - z.r * t) < 1.8 ? D.edge : ((i + j) & 7) < 2 ? D.deep : d < z.r * t ? D.mid : D.faint;
+      });
+      return;
+    }
     if (z.shape === 'line') {
       this.floor.strip(z.x + Math.cos(z.angle) * 8, z.y + Math.sin(z.angle) * 8, z.angle, z.len - 8, z.r, (along, across, i, j) => {
         if (Math.abs(across) > z.r - 1.8) return (Math.floor(along / 6) + run) % 3 ? D.edge : D.dark;
@@ -225,12 +236,16 @@ export class Fx {
     }
     if (waiting) {
       const beat = Math.floor(now * 12) % 3;
+      if (o.speed < 0) { this.floor.round(o.x, o.y, o.r - 9, o.r, (d, a, i, j) => (gap(a) ? 0 : d < o.r - 6.5 + beat * 2 ? W.crest : grain(i, j) < 0.6 ? W.body : 0)); return; }
       this.floor.round(o.x, o.y, 18, 27, (d, a, i, j) => (gap(a) ? 0 : d > 24.5 - beat * 2 ? W.crest : grain(i, j) < 0.6 ? W.body : 0));
       return;
     }
     const thick = Math.min(17, 6 + o.r * 0.12);
-    this.floor.round(o.x, o.y, Math.max(0, o.r - thick), o.r + 4, (d, a, i, j) => {
+    const inward = o.speed < 0;
+    this.floor.round(o.x, o.y, Math.max(0, o.r - (inward ? 4 : thick)), o.r + (inward ? thick : 4), (d0, a, i, j) => {
       if (gap(a)) return 0;
+      // One that closes in has its crest on the inside.
+      const d = inward ? 2 * o.r - d0 : d0;
       // A crest that never looks the same twice, foam behind it, deep water at the back.
       const n = Math.floor((a * o.r) / 5);
       const top = o.r + 1 + fuzz(n, Math.floor(now * 14), o.id) * 3.2;
@@ -336,6 +351,29 @@ export class Fx {
         for (let d = 0; d < long; d += CELL) this.over.dot(x - cos * d, y - sin * d, ink(d < 5 ? 0xffffff : 0xcfeaf6, 0.8 * (1 - d / long)), d < 8 && n % 3 === 0 ? 2 : 1);
       }
     }
+    for (const o of w.ropes) {
+      const p = w.players[o.who];
+      const [x0, y0, x1, y1] = [o.x, o.y - 8, p.x, p.y - 8];
+      const long = Math.hypot(x1 - x0, y1 - y0);
+      const k = Math.min(1, long / o.need);
+      const late = o.dur - o.t < 0.8 && Math.floor(now * 14) % 2 === 0;
+      // The tighter it gets, the straighter it is.
+      const colour = late ? 0xffffff : k > 0.75 ? 0x7affb0 : 0xff5ac0;
+      for (let d = 0; d < long; d += CELL) { const u = d / Math.max(1, long); const s = Math.sin(u * 14 + now * 16) * 7 * (1 - k) + (fuzz(Math.floor(d / 5), Math.floor(now * 20), 4) - 0.5) * 4; this.over.dot(x0 + (x1 - x0) * u - ((y1 - y0) / Math.max(1, long)) * s, y0 + (y1 - y0) * u + ((x1 - x0) / Math.max(1, long)) * s, ink(colour), 2); }
+      if (o.to === undefined) {
+        this.floor.oval(o.x, o.y, o.need, o.need, ink(0x7affb0, 0.8), 1, (a) => Math.sin(a * 24 + now * 3) > 0);
+        this.floor.round(o.x, o.y, 0, 6, () => ink(colour));
+      }
+      const left = 1 - o.t / o.dur;
+      for (let d = -12; d <= 12; d += CELL) this.over.dot(p.x + d, p.y - 38, d / 12 < left * 2 - 1 ? ink(0xff5ac0) : ink(0x2a1a34), 1);
+    }
+    if (w.mirror > 0) for (const p of w.players) {
+      if (!p.active || p.downed) continue;
+      const beat = Math.sin(now * 7) * 2;
+      const c = ink(w.mirror < 1 && Math.floor(now * 10) % 2 ? 0xffffff : 0xc88aff);
+      for (const s of [-1, 1]) for (let d = 0; d < 6; d++) { this.over.dot(p.x + s * (18 + beat - d), p.y - 56 - d * 0.8, c, 3); this.over.dot(p.x + s * (18 + beat - d), p.y - 56 + d * 0.8, c, 3); }
+      for (let d = -14; d < 14; d += CELL) this.over.dot(p.x + d, p.y - 56, c, 2);
+    }
     if (w.gloom > 0) {
       const deep = Math.min(1, w.gloom);
       // Middle and one over the squared reach of everything that gives light.
@@ -357,7 +395,114 @@ export class Fx {
 
   // ---- ultimates that stay for a while ----
 
+  /** What an ultimate puts into the world: hammers, moons, dolls, pools. */
+  private marks(w: World, a: Act, now: number) {
+    for (const m of a.marks) {
+      const c = steps(m.colour);
+      const { x, y, r } = m;
+      const shade = (wide: number) => this.floor.round(x, y + 3, 0, wide, (_d, _t, i, j) => (grain(i, j) < 0.6 ? ink(0x1a1028, 0.5) : 0), 0.45);
+      switch (m.shape) {
+        case 'pool':
+          this.floor.round(x, y, 0, r, (d, t, i, j) => {
+            const edge = r - 3 + Math.sin(t * 5 + x + now * 2) * 2.4;
+            if (d > edge) return 0;
+            if (d > edge - 2.2) return c[1];
+            const swirl = (d - now * 16 + t * 5 + 200) % 11;
+            return swirl < 1.8 ? ink(m.colour, 0.75) : grain(i, j) < 0.55 ? ink(m.colour, 0.34) : 0;
+          });
+          if (Math.random() < 0.12) this.s.puff(x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r, 1, m.colour, 40, 0.5);
+          break;
+        case 'ball':
+          shade(r);
+          this.over.round(x, y - 8, 0, r + 2, (d, _t, i, j) => (d < r * 0.45 ? c[0] : d < r * 0.8 ? c[1] : d < r ? c[2] : grain(i, j) < 0.5 ? c[3] : 0));
+          break;
+        case 'blade':
+          shade(r * 0.8);
+          // A crescent that spins.
+          this.over.round(x, y - 10, 0, r, (d, t) => {
+            const turn = Math.cos(t - m.angle);
+            const inner = r * (0.86 - 0.5 * Math.max(0, turn));
+            return turn < -0.25 || d < inner ? 0 : d > r - 2.2 ? c[0] : d > inner + 2 ? c[1] : c[3];
+          });
+          break;
+        case 'hammer': {
+          shade(r);
+          const p = w.players[a.by];
+          const [bx, by] = Math.hypot(p.x - x, p.y - y) < 90 ? [p.x, p.y - 10] : [x - Math.cos(m.angle) * 26, y - 10 - Math.sin(m.angle) * 26];
+          this.over.line(bx, by, x, y - 10, ink(0x8a5a34), 4);
+          this.over.round(x, y - 10, 0, r, (d, t) => (d > r * (0.8 + 0.2 * Math.abs(Math.cos((t - m.angle) * 2))) ? 0 : d > r * 0.72 ? c[1] : Math.sin(t) < -0.2 ? ink(0xb8b4cc) : ink(0x7a7690)));
+          break;
+        }
+        case 'nail': {
+          const [cx, sx] = [Math.cos(m.angle), Math.sin(m.angle)];
+          const blink = Math.floor(now * 12) % 2;
+          this.over.line(x - cx * r, y - sx * r, x + cx * 3, y + sx * 3, ink(0xe8e4f4), 2);
+          this.over.dot(x - cx * r, y - sx * r, blink ? c[0] : c[2], 4);
+          break;
+        }
+        case 'snow':
+          shade(r);
+          this.over.round(x, y - r * 0.7, 0, r, (d, t, i, j) => {
+            if (d > r - 1.6) return ink(0x9ac0e0);
+            const spot = fuzz(Math.floor((t + m.angle) * 3), Math.floor(d / 5), 3) < 0.2;
+            return spot ? ink(0xc0dcf0) : Math.sin(t) > 0.35 && d > r * 0.45 ? ink(0xb8d8ee) : grain(i, j) < 0.1 ? ink(0xd8ecf8) : ink(0xffffff);
+          });
+          if (Math.random() < 0.5) this.s.puff(x, y, 1, 0xffffff, 60, 0.4);
+          break;
+        case 'pole':
+          shade(6);
+          this.over.line(x, y, x, y - 24, ink(0x6a6488), 4);
+          this.over.line(x - 1, y, x - 1, y - 24, ink(0xb0acd0), 1);
+          this.over.round(x, y - 27, 0, 5 + Math.sin(now * 18 + r) * 0.8, (d) => (d < 2.4 ? c[0] : c[1]));
+          break;
+        case 'doll': {
+          shade(5);
+          const bob = Math.sin(now * 9 + r) * 2;
+          const paper = ink(0xfff6e4);
+          for (const [dx, dy, s] of [[0, -20, 7], [0, -13, 5], [0, -9, 7], [-5, -13, 3], [5, -13, 3], [-3, -4, 3], [3, -4, 3]]) this.over.dot(x + dx, y + dy + bob, paper, s / CELL | 0 || 1);
+          this.over.dot(x, y - 10 + bob, c[1], 2);
+          break;
+        }
+        case 'spear': {
+          shade(12);
+          this.over.line(x, y + 2, x, y - 74, ink(0x8a5a34), 5);
+          this.over.line(x - 1.4, y + 2, x - 1.4, y - 74, ink(0xc89058), 1);
+          for (let k = 0; k < 9; k++) this.over.line(x - 9 + k, y - 74 - k * 2.4, x + 9 - k, y - 74 - k * 2.4, k < 2 ? c[2] : ink(k % 2 ? 0xd8e0f0 : 0xffffff), 2);
+          for (const s of [-1, 1]) this.over.line(x, y - 70, x + s * 12, y - 60 + Math.sin(now * 5) * 2, c[1], 3);
+          break;
+        }
+        case 'cart': {
+          shade(15);
+          const [cx, sx] = [Math.cos(m.angle), Math.sin(m.angle)];
+          for (const s of [-1, 1]) this.over.round(x + s * 10, y - 2, 0, 6, (d) => (d > 4.2 ? ink(0x5a3a22) : d < 1.4 ? c[1] : ink(0xa8743e)));
+          this.over.line(x - 9, y - 8, x + 9, y - 8, ink(0x7a4e2a), 4);
+          this.over.line(x - cx * 12, y - 13 - sx * 12, x + cx * 16, y - 13 + sx * 16, ink(0xc89058), 4);
+          for (const s of [-1, 1]) this.over.line(x + cx * 13, y - 13 + sx * 13, x + cx * 2 - sx * s * 15, y - 13 + sx * 2 + cx * s * 15, c[2], 2);
+          this.over.line(x, y - 13, x + cx * 18, y - 13 + sx * 18, ink(0xffffff), 1);
+          break;
+        }
+        case 'hero': {
+          shade(7);
+          const lean = Math.cos(m.angle) * 5;
+          // A shadow of its owner in one colour, leg first.
+          this.over.round(x - lean, y - 17, 0, 6, () => ink(m.colour, 0.75));
+          this.over.line(x - lean * 0.6, y - 12, x, y - 5, ink(m.colour, 0.7), 6);
+          this.over.line(x, y - 6, x + Math.cos(m.angle) * 13, y - 6 + Math.sin(m.angle) * 9, ink(m.colour, 0.85), 3);
+          this.over.dot(x - lean + Math.sign(lean) * 2, y - 18, ink(0xffffff), 1);
+          break;
+        }
+        case 'edge': {
+          const [cx, sx] = [Math.cos(m.angle), Math.sin(m.angle)];
+          for (let k = 0; k < r; k += CELL * 2) this.over.dot(x + cx * (12 + k), y - 12 + sx * (12 + k), Math.random() < 0.5 ? c[0] : c[1], 3);
+          this.over.line(x + cx * 10, y - 12 + sx * 10, x + cx * (10 + r), y - 12 + sx * (10 + r), c[0], 2);
+          break;
+        }
+      }
+    }
+  }
+
   private act(w: World, a: Act, now: number) {
+    if (a.marks.length) this.marks(w, a, now);
     if (a.id === 'serpent') {
       const c = steps(a.colour === 0xffffff ? 0xff8a3a : a.colour);
       for (let k = 21; k >= 0; k--) {

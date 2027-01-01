@@ -890,8 +890,7 @@ input.code::placeholder { color: #6b5a8c; }
 .fingers .boss.great .bar b { font-size: 11px; line-height: 15px; }
 .fingers .boss.great em { height: 19px; margin-top: 1px; font-size: 14px; }
 .fingers .marks .gift small { display: none; }
-.fingers .sealed { bottom: calc(env(safe-area-inset-bottom) + 14px); min-width: 0; max-width: 40vw; text-align: center; padding: 3px 11px 5px; font-size: 13px; }
-.fingers .sealed b { font-size: 11px; }
+.fingers .sealed { min-width: 0; }
 .fingers .marks span { font-size: 12px; line-height: 17px; padding: 0 6px; }
 .fingers .asks { bottom: auto; top: 56%; max-width: 46vw; }
 .fingers .asks p { padding: 4px 11px; font-size: 13px; }
@@ -972,7 +971,6 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
   .fingers { --u: clamp(.7px, 100vw / 470, 1px); }
   .touch .zone { width: 42%; height: 60%; }
   .tk.interact { --x: 62; --y: 278; }
-  .fingers .sealed { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 318); max-width: 88vw; }
   .tops { right: calc(var(--right) + 0px); top: calc(env(safe-area-inset-top) + 112px); }
   .fingers .top { top: calc(env(safe-area-inset-top) + 142px); left: var(--left); transform: none; width: 64vw; justify-items: start; }
   .fingers .asks { max-width: 86vw; top: 48%; }
@@ -1176,15 +1174,15 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
 .fingers .fighting .top { left: var(--left); right: auto; top: calc(env(safe-area-inset-top) + var(--fy)); transform: none; width: 176px; gap: 3px; justify-items: start; }
 .fingers .fighting .bosses { gap: 3px; justify-items: start; }
 .fingers .fighting .boss, .fingers .fighting .boss.great { width: 100%; font-size: 11px; line-height: 15px; letter-spacing: 0; text-align: left; white-space: nowrap; }
-.fingers .fighting .boss .bar, .fingers .fighting .boss.great .bar { height: 8px; }
-.fingers .fighting .boss.great .bar b { display: none; }
+.fingers .fighting .boss .bar { height: 8px; }
+.fingers .fighting .boss.great .bar { height: 14px; }
+.fingers .fighting .boss.great .bar b { font-size: 11px; line-height: 14px; letter-spacing: 0; }
 /* The name of an attack takes the place of the boss's own for as long as it is shown. */
 .fingers .fighting .boss { position: relative; }
 .fingers .fighting .boss em, .fingers .fighting .boss.great em { position: absolute; left: 0; top: 0; right: auto; height: 15px; margin: 0; font-size: 13px; line-height: 15px; letter-spacing: .04em; }
 .fingers .fighting .boss:has(em.on) > span { visibility: hidden; }
-/* Several at once: only their bars. The ground's task is more urgent than any announcement. */
+/* Several at once: only their bars. */
 .fingers .fighting .boss:has(~ .boss.great) .limbs, .fingers .fighting .boss.great ~ .boss .limbs { display: none; }
-.fingers .fighting .sealed:not([hidden]) ~ .banner { display: none; }
 .fingers .fighting .boss .poise { width: 100%; height: 3px; margin: 3px 0 0; }
 .fingers .fighting .boss .limbs { justify-content: flex-start; gap: 2px; margin-top: 3px; opacity: .85; }
 .fingers .fighting .boss .limbs span, .fingers .fighting .marks span { padding: 0 4px; font-size: 10px; line-height: 14px; }
@@ -1199,14 +1197,21 @@ button.big { min-width: 190px; min-height: 48px; font-size: 20px; }
 .fingers .fighting .toasts { bottom: calc(env(safe-area-inset-bottom) + 62px); gap: 4px; }
 .fingers .fighting .toasts p { font-size: 11px; padding: 2px 7px; gap: 5px; max-width: 34vw; }
 .fingers .fighting .toasts img { width: 16px; height: 16px; }
-.fingers .fighting .sealed { padding: 2px 9px 4px; font-size: 12px; }
+.fingers .fighting .many .boss.great > span, .fingers .fighting .many .boss.great em { position: absolute; z-index: 2; left: 4px; top: 0; font-size: 10px; line-height: 14px; letter-spacing: 0; }
+.fingers .fighting .many .boss.great .bar b { font-size: 10px; text-align: right; padding-right: 4px; box-sizing: border-box; }
+.fingers .fighting .many .boss.great .poise { margin-top: 2px; }
+/* The task: right under the bar of the boss. While there is one, the labels make room for it. */
+.fingers .fighting .bosses { order: -2; }
+.fingers .sealed { position: static; order: -1; transform: none; box-sizing: border-box; width: 100%; max-width: none; justify-items: start; gap: 0; padding: 2px 7px 4px; text-align: left; font-size: 12px; line-height: 1.3; }
+.fingers .fighting .sealed b { font-size: 11px; }
+.fingers .fighting .sealed .track { height: 5px; margin-top: 2px; }
+.fingers .fighting .sealed:not([hidden]) ~ .marks, .fingers .fighting .bosses:has(~ .sealed:not([hidden])) .limbs { display: none; }
 @media (orientation: portrait) and (max-width: 640px) {
   .fingers .fighting { --fy: 100px; }
   .fingers .fighting:has(.panel.p2:not(.empty)) { --fy: 164px; }
   .fingers .fighting .top { width: 148px; }
   .fingers .fighting .meter { width: 148px; }
-  .fingers .fighting .sealed, .fingers .fighting .banner, .fingers .fighting .toasts { left: var(--left); right: auto; top: auto; transform: none; max-width: 46vw; text-align: left; justify-items: start; }
-  .fingers .fighting .sealed { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168); }
+  .fingers .fighting .banner, .fingers .fighting .toasts { left: var(--left); right: auto; top: auto; transform: none; max-width: 46vw; text-align: left; justify-items: start; }
   .fingers .fighting .banner { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168); }
   .fingers .fighting .toasts { bottom: calc(env(safe-area-inset-bottom) + var(--u) * 168 + 64px); }
   .fingers .fighting .toasts p { max-width: 46vw; }

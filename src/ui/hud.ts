@@ -120,7 +120,10 @@ export class Hud {
     track.append(this.sealFill);
     this.seal.append(this.sealName, this.sealText, track);
     top.append(this.quest, this.story, this.meter, this.bosses, this.marks, this.duel);
-    root.append(this.party, top, this.seal, this.toasts, this.hint, this.asks, this.banner, this.centre);
+    // On phones the task of a fight stands right under the boss's bar, so that the middle stays free.
+    const small = document.body.classList.contains('fingers');
+    if (small) this.bosses.after(this.seal);
+    root.append(this.party, top, ...(small ? [] : [this.seal]), this.toasts, this.hint, this.asks, this.banner, this.centre);
   }
 
   private buildPanel(id: 0 | 1): Panel {
@@ -565,7 +568,8 @@ export class Hud {
       row.append(el('span'), bar, el('em'), poise, el('div', 'limbs'));
       this.bosses.append(row);
     }
-    this.bosses.classList.toggle('many', w.lords.length > 2);
+    const many = w.lords.length > 2;
+    this.bosses.classList.toggle('many', many);
     // On phones a fight has its own layout: small words at the side, nothing over the boss.
     const fighting = w.phase === 'fight' || named.some((e) => e.boss);
     if (!fighting) this.fightFrom = now;
@@ -589,7 +593,8 @@ export class Hud {
       }
       const plan = e.boss && !e.role ? BOSSES[e.boss] : null;
       const name = e.boss ? bodyOf(e.boss, e.stage).name : e.name;
-      put(title, plan ? TEXT.bossLine(e.level, name, e.stage + 1, plan.stages.length) : TEXT.hunterLine(e.level, name));
+      // Three at once on a phone: one line each, with the name inside the bar.
+      put(title, plan && many && document.body.classList.contains('fingers') ? name : plan ? TEXT.bossLine(e.level, name, e.stage + 1, plan.stages.length) : TEXT.hunterLine(e.level, name));
       row.classList.toggle('great', !!plan);
       // A boss that has made its bar longer shows it.
       row.style.setProperty('--long', String(plan ? Math.min(1.3, e.maxHp / e.baseHp) : 1));

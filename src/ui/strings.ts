@@ -341,7 +341,7 @@ export const NET = {
   joining: '正在連線…', retry: '還沒找到房間，繼續嘗試中。請確認房間號，並請房主把遊戲留在畫面上。',
   playing: (ms: number) => `連線中，延遲約 ${ms} 毫秒`, broken: '連線斷了，正在重新連線…',
   copy: '複製連結', share: '分享連結', copied: '已複製', leave: '離開房間', cancel: '取消', first: '開始', guestLeave: '離開房間，帶著收穫回自己的世界',
-  problems: { missing: '找不到這個房間，請檢查房間號', full: '這個房間已經有兩個人了', version: '兩邊的遊戲版本不同，請兩邊都重新整理網頁', network: '連不上配對服務，請檢查網路後再試' },
+  problems: { missing: '找不到這個房間，請檢查房間號', full: '這個房間已經有兩個人了', version: '兩邊的遊戲版本不同，請兩邊都重新整理網頁', network: '連不上配對服務，請檢查網路後再試', blocked: '找到對方了，但兩邊的網路不讓你們直接連線。請兩部裝置連同一個 Wi-Fi，或其中一部開熱點給另一部用，再試一次。' },
   came: '兩個人到齊了', cameAbout: '從最近的神龕一起出發', near: (level: number, might: number) => `實力調到約 ${might} 級（你是 ${level} 級）`, nearAbout: '經驗和裝備照你自己的等級拿，會存回你的角色', gone: '朋友離線了', goneAbout: '你可以繼續玩，朋友用同一個房間號就能回來', wait: '等待朋友的訊號…', mate: '朋友',
   privacy: '配對使用公共的 PeerJS 服務。連線時，對方的裝置會看到你的網路位址，請只和認識的人玩。',
 };

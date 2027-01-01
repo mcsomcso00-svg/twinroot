@@ -4,6 +4,7 @@ import type { DataConnection, Peer } from 'peerjs';
 import { readCharacter } from '../sim/gear';
 import type { OpenWorld } from '../sim/openworld';
 import type { Character } from '../sim/types';
+import { ICE } from './ice';
 import { Lockstep, type Message } from './lockstep';
 
 declare const __BUILD__: string;
@@ -15,10 +16,10 @@ const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const LENGTH = 5;
 const MEMORY = 'twinroot-room';
 /** A phone may need a while to build a new land, and says nothing meanwhile. */
-const PATIENCE = { silent: 40, open: 12000, again: 3500, tries: 40 };
+const PATIENCE = { silent: 40, open: 20000, again: 3500, tries: 40 };
 
 export type RoomState = 'off' | 'opening' | 'waiting' | 'joining' | 'playing' | 'broken';
-export type Problem = '' | 'missing' | 'full' | 'version' | 'network';
+export type Problem = '' | 'missing' | 'full' | 'version' | 'network' | 'blocked';
 type Note = Message | { k: 'hello'; build: string; who: string; hero: Character; back?: boolean } | { k: 'no'; why: Problem } | { k: 'bye' };
 
 export interface RoomHooks {
@@ -73,7 +74,7 @@ export class Room {
 
   private async load(id?: string): Promise<Peer> {
     const { Peer } = await import('peerjs');
-    return id ? new Peer(id) : new Peer();
+    return id ? new Peer(id, { config: ICE }) : new Peer({ config: ICE });
   }
 
   /** Opens a room. After reloading the page it is the same one again, so the friend finds back by themself. */
@@ -95,7 +96,11 @@ export class Room {
       if (e.type === 'unavailable-id') void this.open(true);
       else { this.close(); this.set('off', 'network'); }
     });
-    peer.on('connection', (conn) => conn.on('data', (raw) => this.hear(conn, raw)));
+    peer.on('connection', (conn) => {
+      conn.on('data', (raw) => this.hear(conn, raw));
+      // A friend has found the room, but no way leads from them to here.
+      setTimeout(() => { if (this.peer === peer && this.state === 'waiting' && !conn.open) this.set('waiting', 'blocked'); }, PATIENCE.open);
+    });
   }
 
   async join(code: string, back = false) {
@@ -113,7 +118,9 @@ export class Room {
   private async dial() {
     const { code } = this;
     if (this.state !== 'joining' && this.state !== 'broken') return;
-    if (this.tries++ > PATIENCE.tries) { this.close(); this.set('off', 'missing'); return; }
+    // The host answered, yet the line never opened: the networks keep the two apart.
+    if (this.conn && !this.conn.open && this.conn.peerConnection?.remoteDescription) this.set(this.state, 'blocked');
+    if (this.tries++ > PATIENCE.tries) { const why = this.problem === 'blocked' ? 'blocked' : 'missing'; this.close(); this.set('off', why); return; }
     this.peer?.destroy();
     this.peer = this.conn = null;
     let peer: Peer;
@@ -128,6 +135,7 @@ export class Room {
       conn.on('open', () => this.tell({ k: 'hello', build: BUILD, who: this.who, hero: this.hooks.hero(), back: this.back }));
       conn.on('data', (raw) => this.hear(conn, raw));
       conn.on('close', () => { if (this.conn === conn) this.lost(); });
+      conn.on('error', (e) => { if (this.conn === conn && e.type === 'negotiation-failed') this.fail('blocked'); });
     });
     peer.on('error', (e) => { if (this.peer === peer) this.fail(e.type === 'peer-unavailable' ? 'missing' : 'network'); });
   }
